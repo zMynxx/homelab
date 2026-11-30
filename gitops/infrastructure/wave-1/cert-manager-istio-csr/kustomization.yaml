@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name cert-manager-istio-csr
     repo: https://charts.jetstack.io
-    version: v0.17.0
+    version: v0.19.1
     releaseName: *name
     namespace: cert-manager
     valuesFile: values.yaml
