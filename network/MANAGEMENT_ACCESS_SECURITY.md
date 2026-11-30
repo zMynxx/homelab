@@ -38,11 +38,11 @@ Following security best practices and Zero Trust principles:
 - **API**: HTTPS
 - **Access Restriction**: Network-level (only accessible from Management VLAN)
 
-### UniFi USW-Flex Switch (Planned)
-- **Management IP**: 192.168.10.11 (planned)
-- **Web UI**: HTTPS
-- **SSH**: Port 22
-- **Access Restriction**: Native VLAN 10 for management
+### UniFi USW-Flex-2.5G-5 Switch
+- **Management IP**: 192.168.10.20 (DHCP static mapping, management VLAN 10)
+- **Managed by**: UniFi Network Server on 192.168.1.14 (no local web UI)
+- **Access Restriction**: Management VLAN 10
+- See [UNIFI_MAIN_SWITCH_MIGRATION.md](./UNIFI_MAIN_SWITCH_MIGRATION.md#controller--adoption-2026-11-30)
 
 ---
 
@@ -111,7 +111,7 @@ Rule 2: PASS to any (internet only)
 
 ## Access Control Matrix
 
-| From VLAN ↓ / To → | OPNsense Web UI (10.1:443) | Ruckus AP (10.10:80) | TinyCA (10.37) | UniFi Switch (10.11) |
+| From VLAN ↓ / To → | OPNsense Web UI (10.1:443) | Ruckus AP (10.10:80) | TinyCA (10.37) | UniFi Switch (10.20) |
 |---------------------|----------------------------|----------------------|----------------|----------------------|
 | **Management (10)** | ✅ **ALLOWED**             | ✅ **ALLOWED**       | ✅ **ALLOWED** | ✅ **ALLOWED**       |
 | **DMZ/Guest (20)**  | ❌ **BLOCKED**             | ❌ **BLOCKED**       | ❌ **BLOCKED** | ❌ **BLOCKED**       |
