@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name kyverno
     repo: https://kyverno.github.io/kyverno/
-    version: 3.9.0
+    version: 3.10.0
     releaseName: *name
     namespace: *name
     valuesFile: values.yaml
