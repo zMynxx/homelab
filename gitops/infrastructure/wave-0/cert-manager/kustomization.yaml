@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name cert-manager
     repo: https://charts.jetstack.io
-    version: v1.21.1
+    version: v1.21.3
     releaseName: *name
     namespace: *name
     valuesFile: values.yaml
