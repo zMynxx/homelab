@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name opentelemetry-collector
     repo: https://open-telemetry.github.io/opentelemetry-helm-charts
-    version: 0.172.0
+    version: 0.183.2
     releaseName: *name
     namespace: monitoring
     valuesFile: values.yaml
