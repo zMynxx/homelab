@@ -61,6 +61,13 @@ talos-generate:
 	PY
 	done
 
+	# talhelper 3.1.17 rejects VolumeConfig/ETCD; add it with talosctl (Talos 1.14 machinery).
+	# Running nodes reject it unless etcd already lives on a dedicated partition.
+	echo "Adding dedicated ETCD VolumeConfig..."
+	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-*.yaml; do
+	  talosctl machineconfig patch "$cfg" --patch @"{{TALOS_DIR}}/patches/etcd-volume.yaml" -o "$cfg"
+	done
+
 	echo "Done. Configs written to infra/talos/clusterconfig/"
 
 # Apply machine configs to all nodes (nodes must be in Talos maintenance mode)

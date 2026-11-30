@@ -1,0 +1,13 @@
+---
+# Dedicated ETCD partition on the NVMe (Talos 1.14+): eMMC fsync latency caused
+# leader timeouts. Only honored at node provisioning — existing nodes must be
+# reset (one at a time) to move etcd off EPHEMERAL.
+# Applied by `just talos-generate` via talosctl (talhelper 3.1.17 rejects ETCD VolumeConfig).
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: ETCD
+provisioning:
+  diskSelector:
+    match: disk.transport == "nvme"
+  minSize: 4GB
+  maxSize: 8GB
