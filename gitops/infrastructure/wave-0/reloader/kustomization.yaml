@@ -3,6 +3,6 @@ kind: Kustomization
 helmCharts:
   - name: &name reloader
     repo: https://stakater.github.io/stakater-charts
-    version: 2.2.16
+    version: 2.2.21
     releaseName: *name
     namespace: *name
