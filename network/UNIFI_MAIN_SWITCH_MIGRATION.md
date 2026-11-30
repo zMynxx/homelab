@@ -67,7 +67,7 @@ UniFi Port 4 (trunk). This is the permanent wiring.
 | **2** | TuringPi 2 (Talos cluster) | Access — VLAN 30 |
 | **3** | RPi-TinyCA | Access — VLAN 10 (Management) |
 | **4** | PoE injector → Ruckus R720 | Trunk (VLANs 10/20/30) |
-| **5** | Proxmox | Access — VLAN 30 (Internal) |
+| **5** | Proxmox (`192.168.30.50`, NIC `enp3s0` → `vmbr0`) | Access — VLAN 30 (Internal) |
 
 - UniFi management IP: `192.168.10.20` (Management VLAN 10, DHCP via OPNsense static mapping).
 - Port 1 must be a **trunk** allowing untagged (native) + tagged VLANs 10, 20, 30 to carry the
@@ -270,4 +270,5 @@ Port 3=TinyCA VLAN 10, Port 4=trunk→CUDY→Ruckus. UniFi mgmt `192.168.10.20`,
 (VLAN 30); Port 3 = RPi-TinyCA (VLAN 10); Port 4 = trunk → PoE injector → Ruckus R720;
 Port 5 = Proxmox (VLAN 30). UniFi mgmt `192.168.10.20`, Ruckus mgmt `192.168.10.10`.
 Managed by UniFi Network Server on `192.168.1.14` (re-adopted 2026-11-30).
-Remaining: VLAN isolation re-verification; re-IP Proxmox from `192.168.1.2` to VLAN 30.
+Proxmox moved from `192.168.1.2` to static `192.168.30.50` (outside the DHCP pool) on 2026-11-30.
+Remaining: VLAN isolation re-verification.
