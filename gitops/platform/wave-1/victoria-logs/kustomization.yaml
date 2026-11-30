@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name victoria-logs-single
     repo: https://victoriametrics.github.io/helm-charts/
-    version: 0.13.9
+    version: 0.13.14
     releaseName: *name
     namespace: monitoring
     valuesFile: values.yaml
