@@ -3,6 +3,6 @@ kind: Kustomization
 helmCharts:
   - name: &name dragonfly-operator
     repo: oci://ghcr.io/dragonflydb/dragonfly-operator/helm
-    version: v1.6.1
+    version: v1.8.0
     releaseName: *name
     namespace: dragonfly-operator-system
