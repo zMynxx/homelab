@@ -39,6 +39,35 @@ talos-generate:
 	  --secret-file "$TALSECRET_PLAIN" \
 	  --out-dir clusterconfig
 
+	# Talos 1.14 names the secretbox key "key1"; data in etcd is tagged "key2" (pre-1.14
+	# layout). Keep key2 first (used for writes), key1 as an alias, plus identity fallback —
+	# otherwise kube-apiserver cannot decrypt existing Secrets.
+	echo "Fixing KubeEtcdEncryptionConfig key name..."
+	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-*.yaml; do
+	python3 -I - "$cfg" <<-'PY'
+	import re, sys
+	p = sys.argv[1]; s = open(p).read()
+	pat = re.compile(r'(kind: KubeEtcdEncryptionConfig\nconfig:\n  resources:\n    - providers:\n        - secretbox:\n            keys:\n)              - name: key1\n                secret: (\S+)\n(      resources:\n)')
+	def rep(m):
+	    sec = m.group(2)
+	    return (m.group(1)
+	            + f"              - name: key2\n                secret: {sec}\n"
+	            + f"              - name: key1\n                secret: {sec}\n"
+	            + "        - identity: {}\n" + m.group(3))
+	s2, n = pat.subn(rep, s)
+	if n != 1:
+	    sys.exit(f"{p}: KubeEtcdEncryptionConfig layout changed (matches={n}) — fix manually")
+	open(p, "w").write(s2)
+	PY
+	done
+
+	# talhelper 3.1.17 rejects VolumeConfig/ETCD; add it with talosctl (Talos 1.14 machinery).
+	# Running nodes reject it unless etcd already lives on a dedicated partition.
+	echo "Adding dedicated ETCD VolumeConfig..."
+	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-*.yaml; do
+	  talosctl machineconfig patch "$cfg" --patch @"{{TALOS_DIR}}/patches/etcd-volume.yaml" -o "$cfg"
+	done
+
 	echo "Done. Configs written to infra/talos/clusterconfig/"
 
 # Apply machine configs to all nodes (nodes must be in Talos maintenance mode)
@@ -104,6 +133,29 @@ talos-health:
 	echo "=== etcd members ==="
 	talosctl --talosconfig "{{TALOSCONFIG}}" \
 	  -n {{BOOTSTRAP_NODE}} etcd members
+
+# Defragment etcd one member at a time, leader last (run monthly and before upgrades)
+talos-etcd-defrag:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	TC=(talosctl --talosconfig "{{TALOSCONFIG}}")
+	STATUS=$("${TC[@]}" -n {{CP_NODES}} etcd status)
+	# Columns: NODE MEMBER DB-SIZE ... LEADER ... — the leader is the 2nd member-ID-shaped field
+	LEADER_ID=$(echo "$STATUS" | awk 'NR>1{n=0; for(i=2;i<=NF;i++) if(length($i)==16 && $i ~ /^[0-9a-f]+$/ && ++n==2){print $i; exit}}')
+	LEADER_NODE=$(echo "$STATUS" | awk -v id="$LEADER_ID" '$2==id{print $1}')
+	[[ -n "$LEADER_NODE" ]] || { echo "Could not determine etcd leader"; exit 1; }
+	ORDER=$(echo {{CP_NODES}} | tr ',' '\n' | grep -vx "$LEADER_NODE"; echo "$LEADER_NODE")
+	for NODE in $ORDER; do
+	  echo "Defragmenting $NODE$([[ $NODE == "$LEADER_NODE" ]] && echo ' (leader)')..."
+	  "${TC[@]}" -n "$NODE" etcd defrag
+	  for i in $(seq 1 24); do
+	    HEALTHY=$("${TC[@]}" -n {{CP_NODES}} service etcd | grep -c 'HEALTH *OK' || true)
+	    [[ "$HEALTHY" == 3 ]] && break
+	    sleep 5
+	  done
+	  [[ "$HEALTHY" == 3 ]] || { echo "etcd not healthy after defrag of $NODE — stopping"; exit 1; }
+	done
+	"${TC[@]}" -n {{CP_NODES}} etcd status
 
 # Rolling Talos upgrade (usage: just talos-upgrade v1.9.5)
 talos-upgrade version:

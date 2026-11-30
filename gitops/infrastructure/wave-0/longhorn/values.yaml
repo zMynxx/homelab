@@ -7,7 +7,9 @@ defaultSettings:
   autoSalvage: true
   autoDeletePodWhenVolumeDetachedUnexpectedly: true
   allowVolumeCreationWithDegradedAvailability: true
-  replicaSoftAntiAffinity: true
+  # Hard anti-affinity: never place two replicas of a volume on the same node
+  # (soft mode let every replica land on turingpi-1 when other disks were not ready).
+  replicaSoftAntiAffinity: false
   orphanAutoDeletion: true
   concurrentReplicaRebuildPerNodeLimit: 1
   v2DataEngine: false

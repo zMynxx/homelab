@@ -18,14 +18,22 @@ just talos-upgrade v1.x.y # Rolling Talos OS upgrade (one node at a time, --wait
 
 ## Talos Version Tracking
 
-**Target version**: v1.13.9  
-**Schematic**: `2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b invoke7` (fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn)
+**Target version**: v1.14.7  
+**Schematic**: `2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b076d7` (fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools)
 
-| Node | IP | Status as of 2026-09-02 |
-|---|---|---|
-| turingpi-1 | 192.168.30.103 | v1.13.9 — current |
-| turingpi-3 | 192.168.30.104 | v1.13.9 — current |
-| turingpi-4 | 192.168.30.105 | v1.13.9 — current |
+| Node | IP | Physical slot | Status as of 2026-11-30 |
+|---|---|---|---|
+| turingpi-1 | 192.168.30.103 | 1 | v1.14.7 — current |
+| turingpi-3 | 192.168.30.104 | 4 | v1.14.7 — current |
+| turingpi-4 | 192.168.30.105 | 3 | v1.14.7 — current |
+
+BMC: `192.168.30.102` (`turingpi.local`). Hostnames do not match physical slots (turingpi-3 is in slot 4, turingpi-4 in slot 3).
+
+**Upgrade pitfalls (2026-11-30)**:
+- `just talos-upgrade` loops all nodes without health checks — upgrade one node at a time and verify etcd/Longhorn between nodes.
+- Defrag etcd first (`talosctl -n <ip> etcd defrag`, leader last). On eMMC an 880 MB DB caused "slow disk" leader timeouts that failed the drain.
+- A faulted Longhorn volume whose replicas all sit on one node blocks that node's drain (`node-drain-policy: block-if-contains-last-replica`). Temporarily set `always-allow`, then revert.
+- CrowdSec on OPNsense banned a node (`pf-scan-multi_ports`), killing DNS/NTP → 1970 clock → etcd TLS failure → quorum loss. VLAN 30 is now allowlisted (`homelab-internal`).
 
 **Why nodes keep reverting to v1.13.6**:
 - The talosctl client certificate in `~/.talos/config` (and `infra/talos/clusterconfig/talosconfig`) expires annually.
@@ -33,9 +41,9 @@ just talos-upgrade v1.x.y # Rolling Talos OS upgrade (one node at a time, --wait
 - Cert expired: 2026-08-23. Regenerated: 2026-09-02. Next expiry: 2027-09-02.
 - **Before any upgrade**: verify cert is valid with `talosctl config info` → check "Certificate expires".
 
-**Upgrade command** (only upgrades nodes not already at target):
+**Upgrade command** (loops all nodes blindly — check each node's version first and prefer per-node `talosctl upgrade`):
 ```bash
-just talos-upgrade v1.13.9
+just talos-upgrade v1.14.7
 ```
 Verify after: `talosctl -n 192.168.30.103,192.168.30.104,192.168.30.105 version | grep -E "NODE|Tag"`
 

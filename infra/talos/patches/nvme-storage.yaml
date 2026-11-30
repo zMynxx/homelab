@@ -22,4 +22,6 @@ provisioning:
   diskSelector:
     match: disk.transport == "nvme"
   minSize: 10GB
+  # Capped so the dedicated ETCD partition (patches/controlplane.yaml) fits on the NVMe.
+  maxSize: 240GB
   grow: true
