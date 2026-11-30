@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name cilium
     repo: https://helm.cilium.io/
-    version: 1.20.1
+    version: 1.20.5
     releaseName: *name
     namespace: kube-system
     valuesFile: values.yaml
