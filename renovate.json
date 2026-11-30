@@ -1,0 +1,82 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":dependencyDashboard",
+    "schedule:weekly"
+  ],
+  "labels": ["dependencies"],
+  "ignorePaths": ["old/**", "infra/talos/_out/**", "infra/talos/roles/**", "infra/talos/inventory/**"],
+  "kubernetes": {
+    "managerFilePatterns": ["/^gitops/.+\\.yaml$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Talos and Kubernetes versions in talconfig.yaml",
+      "managerFilePatterns": ["/(^|/)talconfig\\.yaml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\w+: (?<currentValue>\\S+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Major updates need explicit approval from the Dependency Dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Group Istio charts and images so versions stay in lockstep",
+      "matchRegistryUrls": ["https://istio-release.storage.googleapis.com/charts"],
+      "groupName": "istio"
+    },
+    {
+      "description": "Core cluster components: never automerge, always labelled",
+      "matchPackageNames": [
+        "cilium",
+        "longhorn",
+        "kyverno",
+        "argo-cd",
+        "cert-manager",
+        "gateway",
+        "siderolabs/talos",
+        "kubernetes/kubernetes"
+      ],
+      "automerge": false,
+      "addLabels": ["core-infra"]
+    },
+    {
+      "description": "Talos/Kubernetes upgrades are manual and gated (see CLAUDE.md Talos section)",
+      "matchPackageNames": ["siderolabs/talos", "kubernetes/kubernetes"],
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "⚠️ Before upgrading: verify the talosctl client cert with `talosctl config info`, check Talos ↔ Kubernetes support matrix, and never re-run an upgrade against a node already at target."
+      ]
+    },
+    {
+      "description": "oxlorg.opnsense must match the running OPNsense version",
+      "matchPackageNames": ["oxlorg.opnsense"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Automerge patch updates for low-risk charts",
+      "matchDatasources": ["helm"],
+      "matchPackageNames": [
+        "reloader",
+        "metrics-server",
+        "kiali-server",
+        "grafana",
+        "tempo",
+        "victoria-logs-single",
+        "victoria-metrics-single",
+        "opentelemetry-collector"
+      ],
+      "matchUpdateTypes": ["patch"],
+      "minimumReleaseAge": "3 days",
+      "automerge": true,
+      "ignoreTests": true
+    }
+  ]
+}
