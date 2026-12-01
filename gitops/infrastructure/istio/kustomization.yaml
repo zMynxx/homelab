@@ -6,27 +6,27 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 helmCharts:
   - name: base
-    repo: &repo https://istio-release.storage.googleapis.com/charts
-    version: &version 1.29.2
+    repo: https://istio-release.storage.googleapis.com/charts
+    version: 1.30.8
     releaseName: istio-base
-    namespace: &ns istio-system
+    namespace: istio-system
     includeCRDs: true
     valuesFile: values-base.yaml
   - name: istiod
-    repo: *repo
-    version: *version
+    repo: https://istio-release.storage.googleapis.com/charts
+    version: 1.30.8
     releaseName: istiod
-    namespace: *ns
+    namespace: istio-system
     valuesFile: values-istiod.yaml
   - name: cni
-    repo: *repo
-    version: *version
+    repo: https://istio-release.storage.googleapis.com/charts
+    version: 1.30.8
     releaseName: istio-cni
-    namespace: *ns
+    namespace: istio-system
     valuesFile: values-cni.yaml
   - name: ztunnel
-    repo: *repo
-    version: *version
+    repo: https://istio-release.storage.googleapis.com/charts
+    version: 1.30.8
     releaseName: ztunnel
-    namespace: *ns
+    namespace: istio-system
     valuesFile: values-ztunnel.yaml
