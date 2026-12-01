@@ -6,6 +6,7 @@ Manages homelab servers outside the Talos cluster:
 - **LXC** — deploy containers on Proxmox from [community-scripts](https://github.com/community-scripts/ProxmoxVE)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
+- **Unbound** — resolver behind AdGuard (DoT upstreams, DNSSEC, host overrides) on OPNsense
 
 ## Layout
 
@@ -20,7 +21,8 @@ inventory/
 vars/
   lxc.yaml               # desired LXC containers
   routes.yaml            # desired Caddy routes
-  adguard.yaml           # AdGuard settings, VLAN wildcards, exact DNS records
+  adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
+  unbound.yaml           # Unbound general settings, DoT forwarders, host overrides
 roles/
   admin_user/            # ansible user, authorized keys, NOPASSWD sudo
   step_cli/              # step CLI + trust TinyCA root (pinned fingerprint)
@@ -29,9 +31,10 @@ roles/
   updates/               # apt dist-upgrade, autoremove, optional reboot
   proxmox_lxc/           # (stub) run community-script unattended, idempotent by ctid
   adguard/               # merge owned keys into AdGuardHome.yaml, validate, restart, verify, rollback
+  opnsense_model/         # set OPNsense MVC model fields over SSH (GUI validation, config backup)
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  lxc.yaml  routes.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  lxc.yaml  routes.yaml
 ```
 
 ## Setup
@@ -67,17 +70,19 @@ just ansible-lxc
 just ansible-routes
 just ansible-adguard --check                      # preview AdGuard changes
 just ansible-adguard
+just ansible-unbound --check                      # preview Unbound changes
+just ansible-unbound
 ```
 
 ## Status
 
-- Maintenance, Caddy routes, AdGuard: working (routes: firewall, ntop, argocd, kanidm, adguard)
+- Maintenance, Caddy routes, AdGuard, Unbound: working (routes: firewall, ntop, argocd, kanidm, adguard)
 - LXC: stubbed (prints what it would do)
 
 AdGuard details: [network/ADGUARD_SETUP.md](../../network/ADGUARD_SETUP.md).
 Ad-hoc `ansible` commands need `SOPS_AGE_KEY_FILE=<repo>/key.txt.secret` (the `just`
 recipes set it) because `group_vars/firewalls/` holds a SOPS file.
 
-DNS: `*.opnsense.internal` resolves to the OPNsense address of the client's own VLAN
-(`vars/adguard.yaml` → `adguard_vlans`), so new Caddy routes need no DNS step. Never add
-an Ansible-managed host in the caddy-os GUI too (duplicate site error).
+DNS: `just ansible-routes` also gives each route a per-VLAN AdGuard answer (the client's
+own VLAN `.1`), so new Caddy routes need no DNS step. Never add an Ansible-managed host in
+the caddy-os GUI too (duplicate site error).

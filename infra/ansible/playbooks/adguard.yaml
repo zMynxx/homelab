@@ -6,5 +6,6 @@
   become: true
   vars_files:
     - ../vars/adguard.yaml
+    - ../vars/routes.yaml  # Caddy hosts get per-VLAN DNS answers
   roles:
     - adguard

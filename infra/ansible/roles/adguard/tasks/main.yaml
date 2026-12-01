@@ -4,6 +4,20 @@
     src: "{{ adguard_config }}"
   register: adguard_slurp
 
+- name: Reset Caddy rewrites
+  ansible.builtin.set_fact:
+    adguard_caddy_rules: []
+
+# One rule per Caddy host and VLAN: answer with that VLAN's OPNsense address
+- name: Build per-VLAN rewrites for Caddy hosts
+  ansible.builtin.set_fact:
+    adguard_caddy_rules: "{{ adguard_caddy_rules + [rule] }}"
+  vars:
+    rule: "||{{ item.0 }}.{{ homelab_domain }}^$dnsrewrite=NOERROR;A;{{ item.1.answer }},client={{ item.1.cidr }}"
+  loop: "{{ adguard_caddy_hosts | product(adguard_vlans) | list }}"
+  loop_control:
+    label: "{{ item.0 }} ({{ item.1.name }})"
+
 - name: Build Ansible-owned settings
   ansible.builtin.set_fact:
     adguard_current: "{{ adguard_slurp.content | b64decode | from_yaml }}"
@@ -19,6 +33,8 @@
         upstream_dns: "{{ adguard_upstream_dns }}"
         bootstrap_dns: "{{ adguard_bootstrap_dns }}"
         fallback_dns: "{{ adguard_fallback_dns }}"
+        local_ptr_upstreams: "{{ adguard_local_ptr_upstreams }}"
+        use_private_ptr_resolvers: "{{ adguard_use_private_ptr_resolvers }}"
         upstream_mode: "{{ adguard_upstream_mode }}"
         enable_dnssec: "{{ adguard_enable_dnssec }}"
         cache_enabled: true
@@ -27,13 +43,7 @@
         ratelimit: "{{ adguard_ratelimit }}"
       filters: "{{ adguard_filters }}"
       whitelist_filters: "{{ adguard_whitelist_filters }}"
-      user_rules: >-
-        {{ adguard_vlans
-           | map(attribute='answer')
-           | zip(adguard_vlans | map(attribute='cidr'))
-           | map('join', ',client=')
-           | map('regex_replace', '^', '||' ~ adguard_wildcard_domain ~ '^$dnsrewrite=NOERROR;A;')
-           | list + adguard_user_rules }}
+      user_rules: "{{ adguard_caddy_rules + adguard_user_rules }}"
       filtering:
         rewrites: "{{ adguard_records | map('combine', {'enabled': true}) | list }}"
         rewrites_enabled: true
@@ -113,7 +123,7 @@
       ansible.builtin.command: configctl adguardhome start
       changed_when: true
 
-    - name: Verify wildcard resolves per VLAN
+    - name: Verify Caddy hosts resolve per VLAN
       ansible.builtin.command: >-
         dig +short +time=2 +tries=1 -b {{ item.answer }} @{{ item.answer }} {{ adguard_probe_host }} A
       register: adguard_probe
@@ -124,6 +134,12 @@
       loop: "{{ adguard_vlans }}"
       loop_control:
         label: "{{ item.name }} -> {{ item.answer }}"
+
+    - name: Verify Unbound-served names resolve
+      ansible.builtin.command: dig +short +time=2 +tries=1 @127.0.0.1 {{ adguard_unbound_probe_host }} A
+      register: adguard_unbound_probe
+      failed_when: adguard_unbound_probe.stdout_lines | length == 0
+      changed_when: false
 
     - name: Verify upstream resolution
       ansible.builtin.command: dig +short +time=2 +tries=1 @127.0.0.1 example.com A

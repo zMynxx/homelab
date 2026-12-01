@@ -24,12 +24,29 @@ vars file instead.
 
 ## Internal DNS
 
-- **Per-VLAN wildcard:** `*.opnsense.internal` (and the apex) answers with the OPNsense
-  address of the client's own VLAN, via `$dnsrewrite` user rules with `client=<cidr>`
-  (`adguard_vlans`). Caddy listens on all of them, so new Caddy routes need no DNS step.
-  DMZ (VLAN 20) has no wildcard. Unknown names also resolve to the VLAN `.1`.
-- **Exact records** (`adguard_records`, e.g. tinyca, turing) are legacy rewrites and take
-  precedence over the wildcard.
+Follows the AdGuard + Unbound layout from
+[windgate.net](https://windgate.net/setup-adguard-home-opnsense-adblocker/):
+clients → AdGuard (:53, filtering) → Unbound (`127.0.0.1:5353`: DNSSEC, DNS-over-TLS to
+Quad9/Cloudflare, DHCP-registered hostnames). Private reverse DNS also goes to Unbound;
+Quad9 DoH is only a fallback.
+
+- **Caddy hosts:** every route in `infra/ansible/vars/routes.yaml` (plus
+  `adguard_extra_caddy_hosts`, e.g. the GUI-defined `oauth2proxy`) gets a `$dnsrewrite` rule
+  per VLAN answering with that VLAN's OPNsense address (`adguard_vlans`).
+  `just ansible-routes` updates Caddy and these rules together. DMZ gets no answers.
+- **Everything else** under `opnsense.internal` (DHCP leases like `pve`, `turingpi-1`) is
+  answered by Unbound; unknown names are NXDOMAIN.
+- **Static hosts** without a DHCP lease (tinyca, turing) are Unbound host overrides in
+  `infra/ansible/vars/unbound.yaml`; `adguard_records` (exact AdGuard rewrites) is empty.
+
+## Unbound (Ansible-managed)
+
+`infra/ansible/vars/unbound.yaml` → `just ansible-unbound` (`--check` to preview):
+port 5353, DNSSEC, DHCP lease + static mapping registration, the 6 DNS-over-TLS forwarders
+(Quad9 + Cloudflare) and host overrides. Applied over SSH through OPNsense's own Unbound
+model (`roles/opnsense_model`: same validation as the GUI, `config.xml` backup on save),
+then `configctl dns reload` + `unbound restart`. The DoT list and host overrides are
+exclusive: entries added in the GUI are removed on the next run.
 
 ## How Ansible applies changes
 
