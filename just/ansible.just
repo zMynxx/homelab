@@ -35,6 +35,10 @@ ansible-lxc *ARGS:
 ansible-adguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml {{ARGS}}
 
-# Sync Caddy routes in infra/ansible/vars/routes.yaml to OPNsense
+# Apply Unbound DNS config from infra/ansible/vars/unbound.yaml (restarts Unbound only on change; use --check to preview)
+ansible-unbound *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/unbound.yaml {{ARGS}}
+
+# Sync Caddy routes in infra/ansible/vars/routes.yaml to OPNsense, then their AdGuard DNS answers
 ansible-routes *ARGS:
-	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/routes.yaml --diff {{ARGS}}
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/routes.yaml playbooks/adguard.yaml --diff {{ARGS}}

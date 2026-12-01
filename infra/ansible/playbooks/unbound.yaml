@@ -1,0 +1,33 @@
+---
+# Restarts Unbound only when the config changes (AdGuard falls back to Quad9 DoH meanwhile).
+- name: Manage Unbound DNS on OPNsense
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/unbound.yaml
+  roles:
+    - role: opnsense_model
+      vars:
+        opnsense_model_spec:
+          class: OPNsense\Unbound\Unbound
+          fields: "{{ dict(unbound_general | dict2items | map(attribute='key') | map('regex_replace', '^', 'general.')
+                     | zip(unbound_general.values())) }}"
+          collections:
+            - path: dots.dot
+              key: [server, port]
+              exclusive: true
+              items: >-
+                {{ unbound_dot_servers
+                   | map('combine', {'enabled': '1', 'type': 'dot', 'domain': '', 'port': '853'})
+                   | list }}
+            - path: hosts.host
+              key: [hostname, domain, rr]
+              exclusive: true
+              items: >-
+                {{ unbound_host_overrides | map('combine', {'enabled': '1', 'rr': 'A'}) | list }}
+        # Same as the GUI "Apply" on the General page
+        opnsense_model_reload:
+          - dns reload
+          - unbound restart
+        opnsense_model_verify: dig +short +time=2 +tries=1 -p {{ unbound_general.port }} @127.0.0.1 opnsense.{{ homelab_domain }} A

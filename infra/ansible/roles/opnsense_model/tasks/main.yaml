@@ -1,0 +1,71 @@
+---
+# Inputs:
+#   opnsense_model_spec     class, fields, collections (see files/opnsense_model.php)
+#   opnsense_model_reload   configctl commands to run after a saved change
+#   opnsense_model_verify   optional command that must exit 0 with output after reload
+- name: Install model helper
+  ansible.builtin.copy:
+    src: opnsense_model.php
+    dest: "{{ opnsense_model_helper }}"
+    owner: root
+    group: wheel
+    mode: "0600"
+  check_mode: false
+  changed_when: false  # temporary helper, not a config change
+
+- name: Plan changes
+  ansible.builtin.command:
+    cmd: php {{ opnsense_model_helper }}
+    chdir: /usr/local/opnsense/mvc
+    stdin: "{{ opnsense_model_spec | combine({'apply': false}) | to_json }}"
+  register: opnsense_model_plan
+  changed_when: false
+  failed_when: opnsense_model_plan.rc not in [0, 1]
+  check_mode: false
+
+- name: Parse plan
+  ansible.builtin.set_fact:
+    opnsense_model_result: "{{ opnsense_model_plan.stdout | from_json }}"
+
+- name: Refuse invalid settings
+  ansible.builtin.assert:
+    that: opnsense_model_result.errors | length == 0
+    fail_msg: "OPNsense validation failed: {{ opnsense_model_result.errors }}"
+
+- name: Show planned changes
+  ansible.builtin.debug:
+    msg: "{{ opnsense_model_result.changes }}"
+  when: opnsense_model_result.changes | length > 0
+
+- name: Apply changes
+  when:
+    - opnsense_model_result.changes | length > 0
+    - not ansible_check_mode
+  block:
+    - name: Save model to config.xml (OPNsense keeps a backup)
+      ansible.builtin.command:
+        cmd: php {{ opnsense_model_helper }}
+        chdir: /usr/local/opnsense/mvc
+        stdin: "{{ opnsense_model_spec | combine({'apply': true}) | to_json }}"
+      changed_when: true
+
+    - name: Reload services
+      ansible.builtin.command: configctl {{ item }}
+      loop: "{{ opnsense_model_reload }}"
+      changed_when: true
+
+    - name: Verify service
+      ansible.builtin.command: "{{ opnsense_model_verify }}"
+      register: opnsense_model_verify_result
+      until: opnsense_model_verify_result.rc == 0 and opnsense_model_verify_result.stdout | length > 0
+      retries: 10
+      delay: 2
+      changed_when: false
+      when: opnsense_model_verify | default('') | length > 0
+
+- name: Remove model helper
+  ansible.builtin.file:
+    path: "{{ opnsense_model_helper }}"
+    state: absent
+  check_mode: false
+  changed_when: false

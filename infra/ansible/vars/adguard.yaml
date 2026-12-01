@@ -8,14 +8,22 @@
 adguard_http_address: 127.0.0.1:3000
 adguard_theme: dark  # auto | light | dark
 
+# Forward everything to Unbound on OPNsense (127.0.0.1:5353): it does DNSSEC
+# validation, DNS-over-TLS to Quad9/Cloudflare and serves DHCP-registered hostnames.
 adguard_upstream_dns:
-  - https://dns10.quad9.net/dns-query
+  - 127.0.0.1:5353
+# Reverse (PTR) lookups for private ranges also go to Unbound, so clients show by name
+adguard_local_ptr_upstreams:
+  - 127.0.0.1:5353
+adguard_use_private_ptr_resolvers: true
 adguard_bootstrap_dns:
   - 9.9.9.10
   - 149.112.112.10
   - 2620:fe::10
   - 2620:fe::fe:10
-adguard_fallback_dns: []
+# Only used when Unbound doesn't answer
+adguard_fallback_dns:
+  - https://dns10.quad9.net/dns-query
 adguard_upstream_mode: load_balance  # load_balance | parallel | fastest_addr
 adguard_enable_dnssec: true
 adguard_cache_size: 4194304
@@ -55,8 +63,10 @@ adguard_filters:
 # Allowlists, same shape as adguard_filters
 adguard_whitelist_filters: []
 
-# *.<homelab_domain> answers with the OPNsense address of the client's own VLAN
-# (Caddy listens on all of them). VLANs not listed (DMZ) get no answer.
+# Every Caddy host (vars/routes.yaml + adguard_extra_caddy_hosts) resolves to the
+# OPNsense address of the client's own VLAN (Caddy listens on all of them). Other
+# <homelab_domain> names (DHCP leases, host overrides) are answered by Unbound.
+# VLANs not listed (DMZ) get no Caddy answers.
 adguard_vlans:
   - name: LAN
     cidr: 192.168.1.0/24
@@ -68,16 +78,15 @@ adguard_vlans:
     cidr: 192.168.30.0/24
     answer: 192.168.30.1
 
-# Exact records for hosts not behind Caddy. These take precedence over the wildcards.
-adguard_records:
-  - domain: tinyca.opnsense.internal
-    answer: 192.168.10.37
-  - domain: turing.opnsense.internal
-    answer: 192.168.30.102
-  - domain: turingpi.opnsense.internal
-    answer: 192.168.30.102
+# Caddy sites not defined in vars/routes.yaml (caddy-os GUI)
+adguard_extra_caddy_hosts:
+  - oauth2proxy
 
-# Extra custom filtering rules (Adblock syntax), appended after the VLAN wildcards
+# Exact AdGuard rewrites (take precedence over everything else). Prefer Unbound for
+# local names: host overrides in vars/unbound.yaml, or DHCP static mappings.
+adguard_records: []
+
+# Extra custom filtering rules (Adblock syntax), appended after the Caddy rewrites
 adguard_user_rules: []
 
 # Use AdGuard's own duration format (e.g. 90d) — it rewrites the file on start,

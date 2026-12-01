@@ -1,7 +1,7 @@
 ---
 # Caddy routes on OPNsense, rendered to caddy.d/<host>.conf as <host>.<homelab_domain>.
-# TLS comes from TinyCA via caddy.d/homelab.global. DNS is covered by the per-VLAN
-# *.opnsense.internal wildcard in vars/adguard.yaml. Remove a route with `state: absent` — deleting the entry
+# TLS comes from TinyCA via caddy.d/homelab.global. DNS: each present route gets
+# per-VLAN AdGuard answers (playbooks/adguard.yaml, run by `just ansible-routes`). Remove a route with `state: absent` — deleting the entry
 # here leaves the file in place.
 #
 # Fields: host, upstream, state (present|absent)

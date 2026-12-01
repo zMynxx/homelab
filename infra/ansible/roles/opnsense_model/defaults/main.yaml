@@ -1,0 +1,4 @@
+---
+opnsense_model_helper: /tmp/ansible-opnsense-model.php
+opnsense_model_reload: []
+opnsense_model_verify: ""
