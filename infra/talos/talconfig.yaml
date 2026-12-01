@@ -3,7 +3,7 @@ clusterName: turingpi
 # renovate: datasource=github-releases depName=siderolabs/talos
 talosVersion: v1.14.7
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-kubernetesVersion: v1.36.2
+kubernetesVersion: v1.36.7
 endpoint: https://192.168.30.99:6443
 allowSchedulingOnControlPlanes: true
 cniConfig:
