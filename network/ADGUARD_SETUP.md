@@ -75,18 +75,31 @@ silently dropped on start.
 
 ## Filter Lists
 
-Defined in `adguard_filters` (ids = HostlistsRegistry `filterId`):
+Defined in `adguard_filters` (ids = HostlistsRegistry `filterId`; custom lists use ids ≥ 1000000).
+About 1.5M rules total.
 
 | Name | Purpose |
 |---|---|
 | AdGuard DNS filter | Core ad/tracker blocking |
-| HaGeZi's Pro Blocklist | Ads/trackers (broad, low false-positive) |
+| HaGeZi's Pro++ Blocklist | Ads/trackers (aggressive, few false positives) |
+| AdGuard DNS Popup Hosts filter | Popup ads |
+| ph00lt0 Blocklist (custom) | Privacy-first: trackers, ad infra, scams, malware |
 | HaGeZi's Threat Intelligence Feeds | Malware, phishing, C2 |
 | Phishing URL Blocklist (PhishTank/OpenPhish) | Phishing |
+| Phishing Army | Phishing |
 | Dandelion Sprout's Anti-Malware List | Malware |
+| ShadowWhisperer's Malware List | Malware |
+| HaGeZi's Badware Hoster Blocklist | Badware hosting |
+| HaGeZi's The World's Most Abused TLDs | Abused TLDs |
 | Scam Blocklist by DurableNapkin | Scam sites |
 
-Avoid stacking overlapping general lists (HaGeZi Pro/Pro++/Ultimate, OISD Big).
+Not enabled on purpose (breakage): HaGeZi DNS Rebind (plex.direct, nip.io), Encrypted
+DNS/VPN Bypass (iCloud Private Relay, VPN apps), DynDNS. Avoid stacking OISD Big on top of
+Pro++. False positive → add `'@@||domain^$important'` to `adguard_user_rules`.
+
+Block-rate note: the Talos nodes generate most queries (pod search-domain expansion, e.g.
+`*.svc.cluster.local.opnsense.internal`, answered NXDOMAIN locally by Unbound), which keeps
+the dashboard's overall block % low. Judge filtering per real client in the query log.
 
 ## Known Gaps
 
