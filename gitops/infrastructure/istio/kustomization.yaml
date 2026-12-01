@@ -7,26 +7,26 @@ kind: Kustomization
 helmCharts:
   - name: base
     repo: https://blob.istio.io/istio-release/charts
-    version: 1.31.4
+    version: 1.32.0
     releaseName: istio-base
     namespace: istio-system
     includeCRDs: true
     valuesFile: values-base.yaml
   - name: istiod
     repo: https://blob.istio.io/istio-release/charts
-    version: 1.31.4
+    version: 1.32.0
     releaseName: istiod
     namespace: istio-system
     valuesFile: values-istiod.yaml
   - name: cni
     repo: https://blob.istio.io/istio-release/charts
-    version: 1.31.4
+    version: 1.32.0
     releaseName: istio-cni
     namespace: istio-system
     valuesFile: values-cni.yaml
   - name: ztunnel
     repo: https://blob.istio.io/istio-release/charts
-    version: 1.31.4
+    version: 1.32.0
     releaseName: ztunnel
     namespace: istio-system
     valuesFile: values-ztunnel.yaml
