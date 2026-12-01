@@ -7,6 +7,7 @@ import 'just/talos.just'
 import 'just/observability.just'
 import 'just/sso.just'
 import 'just/network.just'
+import 'just/ansible.just'
 
 # default recipe to display help information
 default:
@@ -16,18 +17,6 @@ default:
 	@echo "Initiating chooser...."
 	@sleep 3
 	@just --choose
-
-# Test ansible's connection to the targets
-[script("bash")]
-ansible-ping:
-	cd ./Ansible/00-Init/ 
-	ansible -m ping
-
-# Run the main Ansible playbook
-[script("bash")]
-ansible-playbook:
-	cd ./Ansible/00-Init/
-	ansible-playbook playbook.yaml
 
 # Run terraform Apply to set up OPNsense
 [script("bash")]

@@ -1,0 +1,86 @@
+---
+# AdGuard Home on OPNsense. Keys set here are owned by Ansible (UI changes to them
+# are reverted on the next run); everything else in AdGuardHome.yaml stays as-is.
+# Admin credentials: inventory/group_vars/firewalls/secrets.sops.yaml
+
+# Web UI only on localhost — reach it via https://adguard.opnsense.internal (Caddy).
+# Break-glass: ssh -L 3000:127.0.0.1:3000 ansible@192.168.30.1
+adguard_http_address: 127.0.0.1:3000
+adguard_theme: dark  # auto | light | dark
+
+adguard_upstream_dns:
+  - https://dns10.quad9.net/dns-query
+adguard_bootstrap_dns:
+  - 9.9.9.10
+  - 149.112.112.10
+  - 2620:fe::10
+  - 2620:fe::fe:10
+adguard_fallback_dns: []
+adguard_upstream_mode: load_balance  # load_balance | parallel | fastest_addr
+adguard_enable_dnssec: true
+adguard_cache_size: 4194304
+adguard_cache_optimistic: false
+adguard_ratelimit: 20
+
+# Blocklists from AdGuard's HostlistsRegistry (https://adguardteam.github.io/HostlistsRegistry/assets/filters.json).
+# `id` = registry filterId: unique and stable (AdGuard caches each list by id).
+# Avoid stacking overlapping general lists (e.g. HaGeZi Pro + OISD Big).
+adguard_filters:
+  # Ads / trackers
+  - id: 1
+    name: AdGuard DNS filter
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
+    enabled: true
+  - id: 48
+    name: HaGeZi's Pro Blocklist
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_48.txt
+    enabled: true
+  # Security
+  - id: 44
+    name: HaGeZi's Threat Intelligence Feeds
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_44.txt
+    enabled: true
+  - id: 30
+    name: Phishing URL Blocklist (PhishTank and OpenPhish)
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_30.txt
+    enabled: true
+  - id: 12
+    name: Dandelion Sprout's Anti-Malware List
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_12.txt
+    enabled: true
+  - id: 10
+    name: Scam Blocklist by DurableNapkin
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_10.txt
+    enabled: true
+# Allowlists, same shape as adguard_filters
+adguard_whitelist_filters: []
+
+# *.<homelab_domain> answers with the OPNsense address of the client's own VLAN
+# (Caddy listens on all of them). VLANs not listed (DMZ) get no answer.
+adguard_vlans:
+  - name: LAN
+    cidr: 192.168.1.0/24
+    answer: 192.168.1.1
+  - name: VLAN10_Management
+    cidr: 192.168.10.0/24
+    answer: 192.168.10.1
+  - name: VLAN30_Internal
+    cidr: 192.168.30.0/24
+    answer: 192.168.30.1
+
+# Exact records for hosts not behind Caddy. These take precedence over the wildcards.
+adguard_records:
+  - domain: tinyca.opnsense.internal
+    answer: 192.168.10.37
+  - domain: turing.opnsense.internal
+    answer: 192.168.30.102
+  - domain: turingpi.opnsense.internal
+    answer: 192.168.30.102
+
+# Extra custom filtering rules (Adblock syntax), appended after the VLAN wildcards
+adguard_user_rules: []
+
+# Use AdGuard's own duration format (e.g. 90d) — it rewrites the file on start,
+# and any other spelling would show up as a change on every run.
+adguard_querylog_interval: 90d
+adguard_statistics_interval: 1d

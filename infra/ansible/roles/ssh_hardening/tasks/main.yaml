@@ -1,0 +1,15 @@
+---
+# Debian includes sshd_config.d/*.conf at the top of sshd_config, so these values win.
+- name: Disable password and root login
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-ansible-hardening.conf
+    content: |
+      # {{ ansible_managed }}
+      PermitRootLogin {{ ssh_hardening_permit_root_login }}
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    owner: root
+    group: root
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Reload sshd

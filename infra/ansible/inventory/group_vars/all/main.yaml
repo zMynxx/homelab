@@ -1,0 +1,19 @@
+---
+# Secrets (API tokens, passwords) go in inventory/group_vars/all/secrets.sops.yaml
+# and are decrypted at runtime by the community.sops vars plugin.
+
+homelab_domain: opnsense.internal
+timezone: Asia/Jerusalem
+
+# Day-to-day connection user, created by playbooks/bootstrap.yaml (become is enabled automatically)
+ansible_user: ansible
+
+# Public keys allowed to log in as {{ admin_user }}. Public keys are safe to commit.
+admin_user: ansible
+# Private key lives in KeePassXC (loaded via its SSH agent), never in the repo.
+admin_authorized_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFmL/qfH9HOQ10BaevqwhYjCuC8HgSAid6mJGIj7pLh9 ansible@homelab
+
+# TinyCA (Step-CA). Fingerprint = SHA256 of the root cert ("Homelab Root CA", expires 2036-04-19)
+stepca_url: https://192.168.10.37:8443
+stepca_fingerprint: ded8941c2c3260a6d65a40147a7fe8af9034f24c927cc782ad8ac7d234bd7736

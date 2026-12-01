@@ -1,0 +1,53 @@
+{% set oauth2_upstream = route.oauth2_upstream | default(caddy_route_oauth2_proxy_upstream) %}
+{% set oauth2_cookie = route.oauth2_cookie | default(caddy_route_oauth2_cookie_name) %}
+{% set signin_host = (route.host ~ '.' ~ homelab_domain) if route.oauth2_local | default(false) else ('oauth2proxy.' ~ homelab_domain) %}
+# {{ ansible_managed }}
+# Do not add this host in the caddy-os GUI — it would cause a duplicate site error.
+{{ route.host }}.{{ homelab_domain }} {
+    @private {
+        not client_ip {{ route.allowed_cidrs | default([caddy_route_allowed_cidr]) | join(' ') }}
+    }
+    handle @private {
+        abort
+    }
+
+{% if route.sso | default(false) %}
+{% if route.oauth2_local | default(false) %}
+    # Dedicated oauth2-proxy instance served on this host
+    handle /oauth2/* {
+        reverse_proxy {{ oauth2_upstream }}
+    }
+
+{% endif %}
+    # No auth cookie -> redirect to sign-in (handle_errors 401 does not work with forward_auth)
+    @unauth {
+        not header_regexp Cookie {{ oauth2_cookie }}=
+    }
+    handle @unauth {
+        redir https://{{ signin_host }}/oauth2/sign_in?rd={scheme}://{host}{uri} 302
+    }
+
+{% endif %}
+    handle {
+{% if route.sso | default(false) %}
+        forward_auth {{ oauth2_upstream }} {
+            uri /oauth2/auth
+            copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+        }
+{% endif %}
+{% if route.tls_skip_verify | default(false) or route.tls_server_name is defined %}
+        reverse_proxy {{ route.upstream }} {
+            transport http {
+{% if route.tls_skip_verify | default(false) %}
+                tls_insecure_skip_verify
+{% endif %}
+{% if route.tls_server_name is defined %}
+                tls_server_name {{ route.tls_server_name }}
+{% endif %}
+            }
+        }
+{% else %}
+        reverse_proxy {{ route.upstream }}
+{% endif %}
+    }
+}

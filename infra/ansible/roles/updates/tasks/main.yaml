@@ -1,0 +1,38 @@
+---
+- name: Package updates (Debian family only)
+  when: ansible_os_family == "Debian"
+  block:
+    - name: Upgrade all packages
+      ansible.builtin.apt:
+        upgrade: dist
+        update_cache: true
+        cache_valid_time: 3600
+      register: updates_result
+
+    - name: Remove unused packages and clean cache
+      ansible.builtin.apt:
+        autoremove: true
+        autoclean: true
+
+    - name: Report upgrade output
+      ansible.builtin.debug:
+        msg: "{{ updates_result.stdout_lines | default([]) | select('match', '^(Inst|Setting up) ') | list }}"
+
+    - name: Check whether a reboot is required
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: updates_reboot_required
+
+    - name: Reboot is required but not allowed
+      ansible.builtin.debug:
+        msg: "Reboot required on {{ inventory_hostname }} — rerun with -e updates_allow_reboot=true"
+      when:
+        - updates_reboot_required.stat.exists
+        - not (updates_allow_reboot | bool)
+
+    - name: Reboot host
+      ansible.builtin.reboot:
+        reboot_timeout: "{{ updates_reboot_timeout }}"
+      when:
+        - updates_reboot_required.stat.exists
+        - updates_allow_reboot | bool

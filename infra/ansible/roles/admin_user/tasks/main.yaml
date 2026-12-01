@@ -1,0 +1,34 @@
+---
+- name: Require at least one authorized key
+  ansible.builtin.assert:
+    that: admin_authorized_keys | length > 0
+    fail_msg: Set admin_authorized_keys in inventory/group_vars/all/main.yaml first.
+
+- name: Install sudo (missing on Proxmox by default)
+  ansible.builtin.apt:
+    name: sudo
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create admin user
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    password: "!"  # locked: key-only login
+    update_password: on_create
+
+- name: Install authorized keys
+  ansible.posix.authorized_key:
+    user: "{{ admin_user }}"
+    key: "{{ admin_authorized_keys | join('\n') }}"
+    exclusive: true
+
+- name: Allow passwordless sudo
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ admin_user }}"
+    content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s

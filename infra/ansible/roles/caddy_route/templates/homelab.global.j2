@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+# Imported inside the caddy-os global options block.
+cert_issuer acme {
+    dir {{ stepca_url }}/acme/acme/directory
+    trusted_roots {{ caddy_route_tinyca_root }}
+}

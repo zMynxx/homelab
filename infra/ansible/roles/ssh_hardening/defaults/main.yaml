@@ -1,0 +1,3 @@
+---
+# Proxmox uses root SSH internally (migration, cluster joins) — override to prohibit-password there
+ssh_hardening_permit_root_login: "no"

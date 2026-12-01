@@ -1,0 +1,4 @@
+---
+# Reboot only when /var/run/reboot-required exists AND this is true
+updates_allow_reboot: false
+updates_reboot_timeout: 600

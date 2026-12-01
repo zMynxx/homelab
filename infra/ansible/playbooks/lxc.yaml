@@ -1,0 +1,13 @@
+---
+- name: Deploy LXC containers from community-scripts
+  hosts: proxmox
+  vars_files:
+    - ../vars/lxc.yaml
+  tasks:
+    - name: Ensure LXC container state
+      ansible.builtin.include_role:
+        name: proxmox_lxc
+      loop: "{{ lxc_containers }}"
+      loop_control:
+        loop_var: container
+        label: "{{ container.name }}"

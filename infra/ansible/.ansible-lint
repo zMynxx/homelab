@@ -1,0 +1,4 @@
+---
+exclude_paths:
+  - collections/
+  - "**/*.sops.yaml"  # SOPS-encrypted: long ciphertext lines

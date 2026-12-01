@@ -1,0 +1,40 @@
+---
+# One-time bootstrap of a host, one host at a time, with its own password:
+#   just ansible-bootstrap <host> [user]
+# Connects as root (or `bootstrap_user`) with a password prompt, creates the
+# admin user + key + sudo, trusts TinyCA, verifies key login, then disables
+# password/root SSH login. OPNsense is not covered (create the user in its GUI).
+- name: Preflight
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require --limit to a single host
+      ansible.builtin.assert:
+        that: ansible_limit is defined
+        fail_msg: Run per host with --limit (root passwords differ per host).
+
+- name: Bootstrap host
+  hosts: linux
+  serial: 1
+  vars:
+    ansible_user: "{{ bootstrap_user | default('root') }}"
+  become: "{{ (bootstrap_user | default('root')) != 'root' }}"
+  roles:
+    - admin_user
+    - step_cli
+  post_tasks:
+    - name: Capture target address for the delegated check
+      ansible.builtin.set_fact:
+        bootstrap_target: "{{ ansible_host }}"
+
+    - name: Verify admin user key login and sudo before hardening SSH
+      ansible.builtin.command: >-
+        ssh -o BatchMode=yes -o ConnectTimeout=10
+        {{ admin_user }}@{{ bootstrap_target }} sudo -n true
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Harden SSH
+      ansible.builtin.include_role:
+        name: ssh_hardening
