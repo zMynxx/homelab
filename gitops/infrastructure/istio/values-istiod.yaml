@@ -1,0 +1,28 @@
+profile: ambient
+global:
+  # Workload certificates come from cert-manager via istio-csr, not istiod's built-in CA.
+  caAddress: cert-manager-istio-csr.cert-manager.svc:443
+pilot:
+  env:
+    ENABLE_CA_SERVER: "false"
+    ISTIO_META_CERT_SIGNER: istio-ca
+meshConfig:
+  trustDomain: cluster.local
+  # ext-authz provider for oauth2-proxy (was patched in by `just sso`)
+  extensionProviders:
+    - name: oauth2-proxy
+      envoyExtAuthz:
+        service: oauth2-proxy.oauth2-proxy.svc.cluster.local
+        port: 4180
+        includeRequestHeadersInCheck:
+          - cookie
+          - authorization
+        headersToUpstreamOnAllow:
+          - authorization
+          - x-auth-request-user
+          - x-auth-request-email
+        headersToDownstreamOnDeny:
+          - set-cookie
+          - content-type
+        headersToDownstreamOnAllow:
+          - set-cookie

@@ -1,0 +1,2 @@
+# No default-revision validating webhook: istiod's own istio-validator-istio-system is used.
+defaultRevision: ""

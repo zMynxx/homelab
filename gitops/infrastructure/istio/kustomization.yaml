@@ -1,0 +1,32 @@
+# Istio ambient control plane + node agents. Previously installed with istioctl
+# (IstioOperator from 52857a2^:infra/k8s/istio); ArgoCD adopts the same resources.
+# Upgrade one minor version at a time: bump all four charts together
+# (istiod before cni/ztunnel — they tolerate a control plane one minor ahead).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+helmCharts:
+  - name: base
+    repo: &repo https://istio-release.storage.googleapis.com/charts
+    version: &version 1.29.2
+    releaseName: istio-base
+    namespace: &ns istio-system
+    includeCRDs: true
+    valuesFile: values-base.yaml
+  - name: istiod
+    repo: *repo
+    version: *version
+    releaseName: istiod
+    namespace: *ns
+    valuesFile: values-istiod.yaml
+  - name: cni
+    repo: *repo
+    version: *version
+    releaseName: istio-cni
+    namespace: *ns
+    valuesFile: values-cni.yaml
+  - name: ztunnel
+    repo: *repo
+    version: *version
+    releaseName: ztunnel
+    namespace: *ns
+    valuesFile: values-ztunnel.yaml
