@@ -39,9 +39,14 @@ adguard_filters:
     name: AdGuard DNS filter
     url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
     enabled: true
-  - id: 48
-    name: HaGeZi's Pro Blocklist
-    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_48.txt
+  # Pro++: more aggressive than Pro, still few false positives (replaces Pro, id 48)
+  - id: 51
+    name: HaGeZi's Pro++ Blocklist
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_51.txt
+    enabled: true
+  - id: 59
+    name: AdGuard DNS Popup Hosts filter
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_59.txt
     enabled: true
   # Security
   - id: 44
@@ -60,6 +65,33 @@ adguard_filters:
     name: Scam Blocklist by DurableNapkin
     url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_10.txt
     enabled: true
+  - id: 18
+    name: Phishing Army
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_18.txt
+    enabled: true
+  - id: 42
+    name: ShadowWhisperer's Malware List
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_42.txt
+    enabled: true
+  - id: 55
+    name: HaGeZi's Badware Hoster Blocklist
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_55.txt
+    enabled: true
+  - id: 56
+    name: HaGeZi's The World's Most Abused TLDs
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_56.txt
+    enabled: true
+  # Custom lists (not in the registry): ids >= 1000000 to avoid collisions.
+  # ph00lt0: privacy-first (trackers, ad infra, scams, malware). May break Facebook,
+  # TikTok, link shorteners, email tracking — allow exceptions via adguard_user_rules.
+  - id: 1000001
+    name: ph00lt0 Blocklist
+    url: https://raw.githubusercontent.com/ph00lt0/blocklist/master/blocklist.txt
+    enabled: true
+  # Considered, not enabled (breakage risk):
+  #   71 HaGeZi DNS Rebind Protection  — breaks plex.direct, nip.io/sslip.io style names
+  #   52 HaGeZi Encrypted DNS/VPN/TOR/Proxy Bypass — breaks iCloud Private Relay / VPN apps
+  #   54 HaGeZi DynDNS — breaks legit dynamic-DNS hostnames
 # Allowlists, same shape as adguard_filters
 adguard_whitelist_filters: []
 
@@ -86,7 +118,8 @@ adguard_extra_caddy_hosts:
 # local names: host overrides in vars/unbound.yaml, or DHCP static mappings.
 adguard_records: []
 
-# Extra custom filtering rules (Adblock syntax), appended after the Caddy rewrites
+# Extra custom filtering rules (Adblock syntax), appended after the Caddy rewrites.
+# Unblock a false positive: '@@||example.com^$important'
 adguard_user_rules: []
 
 # Use AdGuard's own duration format (e.g. 90d) — it rewrites the file on start,
