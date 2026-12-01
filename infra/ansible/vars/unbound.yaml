@@ -19,7 +19,7 @@ unbound_dot_servers:
   - {server: "2620:fe::fe", verify: dns.quad9.net, description: Quad9}
   - {server: "2620:fe::9", verify: dns.quad9.net, description: Quad9}
   - {server: 1.1.1.1, verify: cloudflare-dns.com, description: Cloudflare}
-  - {server: 1.1.1.3, verify: cloudflare-dns.com, description: Cloudflare}
+  - {server: 1.0.0.1, verify: cloudflare-dns.com, description: Cloudflare}
 
 # Host overrides for static hosts without DHCP leases. Exclusive: others are removed.
 unbound_host_overrides:
