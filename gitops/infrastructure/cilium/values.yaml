@@ -1,5 +1,5 @@
 # Cilium Helm values for Talos on Turing Pi 2 (RK1 nodes)
-# Works with Cilium 1.20.1, Talos 1.13.6, Kubernetes 1.36.2
+# Works with Cilium 1.20.5, Talos 1.14.7, Kubernetes 1.36.7
 # kube-proxy is disabled in Talos; Cilium replaces it via eBPF.
 # Istio Ambient runs alongside via istio-cni (non-exclusive CNI mode).
 

@@ -4,7 +4,7 @@
 - **Platform**: Talos Linux v1.13.6 on Turing Pi 2 (RK1 ARM64 nodes)
 - **Nodes**: 3 control planes (turingpi-1/3/4) at 192.168.30.103/.104/.105
 - **VIP**: 192.168.30.99
-- **Kubernetes**: v1.36.2
+- **Kubernetes**: v1.36.7
 - **Cilium**: v1.20.1 (with kube-proxy, not kube-proxy replacement)
 - **Istio**: Ambient mode with cert-manager-istio-csr
 - **Cert-manager**: v1.21.1 with step-issuer (ACME to step-ca at 192.168.10.37:8443)

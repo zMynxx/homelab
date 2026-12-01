@@ -99,7 +99,7 @@ Not a networking or Cilium issue.
 3. cert-manager
 4. Create PKI Secrets (`istio-ca` TLS in cert-manager ns, `istio-root-ca` in cert-manager ns)
 5. cert-manager-istio-csr
-6. Istio Ambient (`istioctl install -f infra/k8s/istio/istio-ambient-csr.yaml`)
+6. Istio Ambient — ArgoCD app `istio` (`gitops/infrastructure/istio`, Helm charts from blob.istio.io; bump one minor at a time, then `kubectl -n istio-ingress rollout restart deploy/istio-ingressgateway`)
 
 ## Cluster Details
 - Nodes: turingpi-1 (192.168.30.103), turingpi-3 (192.168.30.104), turingpi-4 (192.168.30.105)
