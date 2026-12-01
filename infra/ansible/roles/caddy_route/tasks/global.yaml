@@ -1,0 +1,71 @@
+---
+# Manages caddy.d/homelab.global: TinyCA as the explicit issuer for every site.
+# (`acme_ca` alone leaves an issuer-less policy for *.internal names, which Caddy
+# then serves from its internal "Caddy Local Authority".)
+- name: Check TinyCA ACME directory from OPNsense
+  ansible.builtin.uri:
+    url: "{{ stepca_url }}/acme/acme/directory"
+    ca_path: "{{ caddy_route_tinyca_root }}"
+    timeout: 10
+  register: caddy_route_tinyca
+  failed_when: false
+  check_mode: false
+
+- name: Skip issuer change while TinyCA is unhealthy
+  ansible.builtin.debug:
+    msg: >-
+      TinyCA ACME is not usable ({{ caddy_route_tinyca.msg | default('unknown error') }}) —
+      leaving homelab.global unchanged so existing certificates keep being served.
+  when: caddy_route_tinyca.status | default(0) != 200
+
+- name: Manage homelab.global
+  when: caddy_route_tinyca.status | default(0) == 200
+  block:
+    - name: Check existing global file
+      ansible.builtin.slurp:
+        src: "{{ caddy_route_global_file }}"
+      register: caddy_route_global_existing
+      failed_when: false
+
+    - name: Refuse to replace a hand-written global file
+      ansible.builtin.assert:
+        that: >-
+          caddy_route_global_existing.content is not defined
+          or 'Ansible managed' in (caddy_route_global_existing.content | b64decode)
+          or caddy_route_adopt | bool
+        fail_msg: "{{ caddy_route_global_file }} is not Ansible-managed. Review it, then re-run with -e caddy_route_adopt=true."
+
+    - name: Render homelab.global
+      ansible.builtin.template:
+        src: homelab.global.j2
+        dest: "{{ caddy_route_global_file }}"
+        owner: root
+        group: wheel
+        mode: "0644"
+        backup: true
+      register: caddy_route_global
+      notify: Reload Caddy
+
+    # Not a handler: must run inside this block so a failure triggers the rollback
+    - name: Validate full Caddy config  # noqa: no-handler
+      ansible.builtin.command: caddy validate --config {{ caddy_route_caddyfile }} --adapter caddyfile
+      changed_when: false
+      when: caddy_route_global is changed
+
+    - name: Remove global backup after successful validation
+      ansible.builtin.file:
+        path: "{{ caddy_route_global.backup_file }}"
+        state: absent
+      when: caddy_route_global.backup_file is defined
+  rescue:
+    - name: Restore previous homelab.global
+      ansible.builtin.copy:
+        src: "{{ caddy_route_global.backup_file }}"
+        dest: "{{ caddy_route_global_file }}"
+        remote_src: true
+        mode: "0644"
+      when: caddy_route_global.backup_file is defined
+
+    - name: Fail after rollback
+      ansible.builtin.fail:
+        msg: Caddy rejected homelab.global — previous version restored.

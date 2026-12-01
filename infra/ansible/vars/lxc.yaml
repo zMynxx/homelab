@@ -1,0 +1,15 @@
+---
+# Desired LXC containers on Proxmox, created from community-scripts
+# (https://github.com/community-scripts/ProxmoxVE). ctid is the idempotency key.
+lxc_containers: []
+#  - name: adguard
+#    app: adguard              # community-script slug: ct/<app>.sh
+#    ctid: 110
+#    cores: 1
+#    memory: 512               # MiB
+#    disk: 4                   # GiB
+#    ip: 192.168.20.10/24
+#    gateway: 192.168.20.1
+#    vlan: 20
+#    unprivileged: true
+#    state: present

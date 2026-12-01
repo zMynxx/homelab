@@ -1,0 +1,10 @@
+---
+# bootstrap.yaml is intentionally excluded — run it once per host via `just ansible-bootstrap`.
+- name: Maintenance
+  ansible.builtin.import_playbook: maintenance.yaml
+
+- name: LXC containers
+  ansible.builtin.import_playbook: lxc.yaml
+
+- name: Caddy routes
+  ansible.builtin.import_playbook: routes.yaml

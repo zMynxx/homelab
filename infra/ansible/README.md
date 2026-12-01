@@ -1,0 +1,83 @@
+# Ansible
+
+Manages homelab servers outside the Talos cluster:
+
+- **Maintenance** — baseline config + package updates on Debian/Ubuntu/Proxmox hosts
+- **LXC** — deploy containers on Proxmox from [community-scripts](https://github.com/community-scripts/ProxmoxVE)
+- **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
+- **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
+
+## Layout
+
+```
+ansible.cfg              # inventory, roles path, community.sops vars plugin
+requirements.yaml        # collections
+inventory/
+  hosts.yaml             # groups: linux (proxmox, debian_hosts, lxc), firewalls (opnsense)
+  group_vars/all/        # main.yaml + secrets.sops.yaml (SOPS-encrypted)
+  group_vars/proxmox.yaml
+  group_vars/firewalls/  # secrets.sops.yaml (AdGuard admin credentials)
+vars/
+  lxc.yaml               # desired LXC containers
+  routes.yaml            # desired Caddy routes
+  adguard.yaml           # AdGuard settings, VLAN wildcards, exact DNS records
+roles/
+  admin_user/            # ansible user, authorized keys, NOPASSWD sudo
+  step_cli/              # step CLI + trust TinyCA root (pinned fingerprint)
+  ssh_hardening/         # no password login, no root login (prohibit-password on Proxmox)
+  base/                  # timezone, base packages, unattended security upgrades
+  updates/               # apt dist-upgrade, autoremove, optional reboot
+  proxmox_lxc/           # (stub) run community-script unattended, idempotent by ctid
+  adguard/               # merge owned keys into AdGuardHome.yaml, validate, restart, verify, rollback
+  caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
+playbooks/
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  lxc.yaml  routes.yaml
+```
+
+## Setup
+
+```bash
+brew install ansible
+just ansible-deps            # ansible-galaxy collection install -r requirements.yaml
+```
+
+Hosts live in `inventory/hosts.yaml`. Secrets go in
+`inventory/group_vars/all/secrets.sops.yaml`; the `just` recipes set
+`SOPS_AGE_KEY_FILE` to the repo-root `key.txt.secret`.
+
+## Bootstrap (once per host)
+
+1. Add your public key to `admin_authorized_keys` in `inventory/group_vars/all/main.yaml`.
+2. SSH to the host once so its host key is in `~/.ssh/known_hosts`.
+3. `just ansible-bootstrap <host>` (prompts for that host's root password), or
+   `just ansible-bootstrap <host> <user>` for a sudo user (also prompts for the sudo password).
+
+It creates the `ansible` user, trusts TinyCA, checks that key login + sudo work,
+and only then disables password/root SSH login. OPNsense is excluded — follow
+[docs/opnsense-bootstrap.md](docs/opnsense-bootstrap.md) (GUI).
+
+## Usage
+
+```bash
+just ansible-ping
+just ansible-update-check                         # dry run
+just ansible-update --limit debian_hosts
+just ansible-update -e updates_allow_reboot=true  # reboot if /var/run/reboot-required
+just ansible-lxc
+just ansible-routes
+just ansible-adguard --check                      # preview AdGuard changes
+just ansible-adguard
+```
+
+## Status
+
+- Maintenance, Caddy routes, AdGuard: working (routes: firewall, ntop, argocd, kanidm, adguard)
+- LXC: stubbed (prints what it would do)
+
+AdGuard details: [network/ADGUARD_SETUP.md](../../network/ADGUARD_SETUP.md).
+Ad-hoc `ansible` commands need `SOPS_AGE_KEY_FILE=<repo>/key.txt.secret` (the `just`
+recipes set it) because `group_vars/firewalls/` holds a SOPS file.
+
+DNS: `*.opnsense.internal` resolves to the OPNsense address of the client's own VLAN
+(`vars/adguard.yaml` → `adguard_vlans`), so new Caddy routes need no DNS step. Never add
+an Ansible-managed host in the caddy-os GUI too (duplicate site error).

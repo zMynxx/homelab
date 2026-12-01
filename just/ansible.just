@@ -1,0 +1,40 @@
+# ── Ansible — server maintenance, Proxmox LXC, Caddy routes ────────────────
+
+INFRA_ANSIBLE_DIR := justfile_directory() + "/infra/ansible"
+
+# Install required Ansible collections
+ansible-deps:
+	cd "{{INFRA_ANSIBLE_DIR}}" && ansible-galaxy collection install -r requirements.yaml -p ./collections --force
+
+# Test connectivity to all inventory hosts
+ansible-ping *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible all -m ping {{ARGS}}
+
+# One-time bootstrap: admin user + SSH key + sudo + TinyCA trust, then SSH hardening (prompts for the host's password)
+ansible-bootstrap host user="root":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	cd "{{INFRA_ANSIBLE_DIR}}"
+	extra=(); [ "{{user}}" != "root" ] && extra+=(--ask-become-pass)
+	SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/bootstrap.yaml \
+	  --limit "{{host}}" -e bootstrap_user="{{user}}" --ask-pass ${extra[@]+"${extra[@]}"} --diff
+
+# Run baseline config + package updates (e.g. just ansible-update --limit pve -e updates_allow_reboot=true)
+ansible-update *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/maintenance.yaml --diff {{ARGS}}
+
+# Dry-run of ansible-update
+ansible-update-check *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/maintenance.yaml --diff --check {{ARGS}}
+
+# Create LXC containers listed in infra/ansible/vars/lxc.yaml
+ansible-lxc *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lxc.yaml --diff {{ARGS}}
+
+# Apply AdGuard Home config from infra/ansible/vars/adguard.yaml (restarts AdGuard only on change; use --check to preview)
+ansible-adguard *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml {{ARGS}}
+
+# Sync Caddy routes in infra/ansible/vars/routes.yaml to OPNsense
+ansible-routes *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/routes.yaml --diff {{ARGS}}

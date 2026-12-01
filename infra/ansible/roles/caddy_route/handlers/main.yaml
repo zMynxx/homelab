@@ -1,0 +1,5 @@
+---
+# Same action as the caddy-os GUI "Apply": regenerates the GUI Caddyfile, then reloads
+- name: Reload Caddy
+  ansible.builtin.command: configctl caddy reload
+  changed_when: true

@@ -1,0 +1,16 @@
+---
+# Baseline config + package updates. Guests first, Proxmox host last, one at a time.
+- name: Maintain guests and servers
+  hosts: linux:!proxmox
+  serial: "50%"
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - base
+    - updates
+
+- name: Maintain Proxmox hosts
+  hosts: proxmox
+  serial: 1
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - updates

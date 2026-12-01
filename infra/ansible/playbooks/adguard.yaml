@@ -1,0 +1,10 @@
+---
+# Restarts AdGuard (a few seconds of DNS downtime) only when the config changes.
+- name: Manage AdGuard Home on OPNsense
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/adguard.yaml
+  roles:
+    - adguard

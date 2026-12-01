@@ -1,0 +1,20 @@
+---
+- name: Manage Caddy routes on OPNsense
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/routes.yaml
+  tasks:
+    - name: Ensure TinyCA is the certificate issuer
+      ansible.builtin.include_role:
+        name: caddy_route
+        tasks_from: global
+
+    - name: Ensure Caddy route state
+      ansible.builtin.include_role:
+        name: caddy_route
+      loop: "{{ caddy_routes }}"
+      loop_control:
+        loop_var: route
+        label: "{{ route.host }}"

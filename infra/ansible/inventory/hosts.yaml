@@ -1,0 +1,26 @@
+---
+# Homelab inventory.
+# TODO: dedicated Ansible user + SSH key per host (currently ansible_user: root from group_vars/all).
+all:
+  children:
+    linux:
+      children:
+        proxmox:
+          hosts:
+            pve:
+              ansible_host: 192.168.30.50
+        debian_hosts:
+          hosts: {}
+        lxc:
+          # LXC containers created by playbooks/lxc.yaml are added here
+          hosts: {}
+    firewalls:
+      hosts:
+        opnsense:
+          ansible_host: 192.168.30.1
+          ansible_python_interpreter: /usr/local/bin/python3
+    # Not targeted by any playbook. SSH is disabled on purpose — maintain from the console.
+    offline:
+      hosts:
+        rpi:
+          ansible_host: 192.168.10.37  # Raspberry Pi — TinyCA (Step-CA)

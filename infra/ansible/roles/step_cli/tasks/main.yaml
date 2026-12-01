@@ -1,0 +1,42 @@
+---
+- name: Install apt prerequisites
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gpg]
+    state: present
+
+- name: Ensure apt keyrings directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add Smallstep apt signing key
+  ansible.builtin.get_url:
+    url: https://packages.smallstep.com/keys/apt/repo-signing-key.gpg
+    dest: /etc/apt/keyrings/smallstep.asc
+    mode: "0644"
+
+- name: Add Smallstep apt repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/smallstep.sources
+    content: |
+      Types: deb
+      URIs: https://packages.smallstep.com/stable/debian
+      Suites: debs
+      Components: main
+      Signed-By: /etc/apt/keyrings/smallstep.asc
+    mode: "0644"
+
+- name: Install step CLI
+  ansible.builtin.apt:
+    name: step-cli
+    state: present
+    update_cache: true
+
+# Downloads the root from TinyCA, verifies it against the pinned fingerprint,
+# and installs it into the system trust store.
+- name: Trust TinyCA root
+  ansible.builtin.command: >-
+    step ca bootstrap --ca-url {{ stepca_url }} --fingerprint {{ stepca_fingerprint }} --install --force
+  args:
+    creates: /root/.step/certs/root_ca.crt

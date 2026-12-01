@@ -1,0 +1,48 @@
+---
+# Caddy routes on OPNsense, rendered to caddy.d/<host>.conf as <host>.<homelab_domain>.
+# TLS comes from TinyCA via caddy.d/homelab.global. DNS is covered by the per-VLAN
+# *.opnsense.internal wildcard in vars/adguard.yaml. Remove a route with `state: absent` — deleting the entry
+# here leaves the file in place.
+#
+# Fields: host, upstream, state (present|absent)
+#   sso: true            oauth2-proxy forward_auth with cookie pre-check
+#   oauth2_upstream      override the shared oauth2-proxy (default 192.168.30.203:4180)
+#   oauth2_cookie        override the cookie name (default _oauth2_proxy_homelab)
+#   oauth2_local: true   serve /oauth2/* on this host and sign in here (dedicated proxy)
+#   tls_skip_verify      skip upstream TLS verification
+#   tls_server_name      SNI/hostname sent to an HTTPS upstream
+#   allowed_cidrs        list of client networks allowed (default [192.168.0.0/16])
+caddy_routes:
+  # OPNsense web GUI (lighttpd on 127.0.0.1:8443, self-signed). Requires
+  # firewall.opnsense.internal in System → Settings → Administration → Alternate Hostnames.
+  - host: firewall
+    upstream: https://127.0.0.1:8443
+    tls_skip_verify: true
+    allowed_cidrs:
+      - 192.168.10.0/24
+      - 192.168.30.0/24
+
+  # ntopng plugin on OPNsense (HTTPS 3031, Web GUI self-signed cert; 3030 redirects to 127.0.0.1)
+  - host: ntop
+    upstream: https://127.0.0.1:3031
+    tls_skip_verify: true
+    allowed_cidrs:
+      - 192.168.10.0/24
+      - 192.168.30.0/24
+
+  - host: argocd
+    upstream: 192.168.30.202:80
+    sso: true
+
+  - host: kanidm
+    upstream: https://192.168.30.201
+    tls_skip_verify: true
+    tls_server_name: kanidm.opnsense.internal
+
+  # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
+  - host: adguard
+    upstream: localhost:3000
+    # sso: true
+    # oauth2_upstream: http://192.168.30.204:4180
+    # oauth2_cookie: _oauth2_proxy_adguard
+    # oauth2_local: true

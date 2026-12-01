@@ -1,0 +1,7 @@
+---
+adguard_dir: /usr/local/AdGuardHome
+adguard_config: "{{ adguard_dir }}/AdGuardHome.yaml"
+adguard_bin: "{{ adguard_dir }}/AdGuardHome"
+adguard_wildcard_domain: "{{ homelab_domain }}"
+# Name that must resolve via the wildcard after a restart (checked from each VLAN address)
+adguard_probe_host: "adguard.{{ homelab_domain }}"

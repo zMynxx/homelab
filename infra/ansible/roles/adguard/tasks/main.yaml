@@ -1,0 +1,152 @@
+---
+- name: Read current AdGuard config
+  ansible.builtin.slurp:
+    src: "{{ adguard_config }}"
+  register: adguard_slurp
+
+- name: Build Ansible-owned settings
+  ansible.builtin.set_fact:
+    adguard_current: "{{ adguard_slurp.content | b64decode | from_yaml }}"
+    adguard_managed:
+      http:
+        address: "{{ adguard_http_address }}"
+      theme: "{{ adguard_theme }}"
+      # Top-level in schema v35 (not under http) — misplaced keys are silently dropped
+      users:
+        - name: "{{ adguard_admin_user }}"
+          password: "{{ adguard_admin_password_hash }}"
+      dns:
+        upstream_dns: "{{ adguard_upstream_dns }}"
+        bootstrap_dns: "{{ adguard_bootstrap_dns }}"
+        fallback_dns: "{{ adguard_fallback_dns }}"
+        upstream_mode: "{{ adguard_upstream_mode }}"
+        enable_dnssec: "{{ adguard_enable_dnssec }}"
+        cache_enabled: true
+        cache_size: "{{ adguard_cache_size }}"
+        cache_optimistic: "{{ adguard_cache_optimistic }}"
+        ratelimit: "{{ adguard_ratelimit }}"
+      filters: "{{ adguard_filters }}"
+      whitelist_filters: "{{ adguard_whitelist_filters }}"
+      user_rules: >-
+        {{ adguard_vlans
+           | map(attribute='answer')
+           | zip(adguard_vlans | map(attribute='cidr'))
+           | map('join', ',client=')
+           | map('regex_replace', '^', '||' ~ adguard_wildcard_domain ~ '^$dnsrewrite=NOERROR;A;')
+           | list + adguard_user_rules }}
+      filtering:
+        rewrites: "{{ adguard_records | map('combine', {'enabled': true}) | list }}"
+        rewrites_enabled: true
+        filtering_enabled: true
+        protection_enabled: true
+      querylog:
+        interval: "{{ adguard_querylog_interval }}"
+      statistics:
+        interval: "{{ adguard_statistics_interval }}"
+
+- name: Merge into current config
+  ansible.builtin.set_fact:
+    adguard_desired: "{{ adguard_current | combine(adguard_managed, recursive=True, list_merge='replace') }}"
+
+# AdGuard reformats the file on start, so compare parsed content, not text.
+# Password hashes are hidden: users are shown as names only.
+- name: Prepare change summary
+  ansible.builtin.set_fact:
+    adguard_show_current: "{{ adguard_current | combine({'users': current_users}) }}"
+    adguard_show_desired: "{{ adguard_desired | combine({'users': desired_users}) }}"
+  vars:
+    current_users: "{{ adguard_current.users | default([]) | map(attribute='name') | list }}"
+    desired_users: "{{ adguard_desired.users | map(attribute='name') | list }}"
+  when: adguard_desired != adguard_current
+
+- name: Show settings that would change
+  ansible.builtin.debug:
+    msg: |-
+      {% for key in adguard_managed if adguard_desired[key] != adguard_current[key] %}
+      --- {{ key }} (current)
+      {{ adguard_show_current[key] | to_nice_yaml(indent=2) }}
+      +++ {{ key }} (desired)
+      {{ adguard_show_desired[key] | to_nice_yaml(indent=2) }}
+      {% endfor %}
+  when: adguard_desired != adguard_current
+
+- name: Apply config
+  when:
+    - adguard_desired != adguard_current
+    - not ansible_check_mode
+  block:
+    - name: Back up live config
+      ansible.builtin.copy:
+        src: "{{ adguard_config }}"
+        dest: "{{ adguard_config }}.ansible-bak"
+        remote_src: true
+        mode: "0600"
+
+    - name: Write candidate config
+      ansible.builtin.copy:
+        content: "{{ adguard_desired | to_nice_yaml(indent=2, sort_keys=False) }}"
+        dest: "{{ adguard_config }}.candidate"
+        owner: root
+        group: wheel
+        mode: "0600"
+
+    - name: Validate candidate config
+      ansible.builtin.command: >-
+        {{ adguard_bin }} -c {{ adguard_config }}.candidate -w {{ adguard_dir }}
+        --check-config --no-check-update
+      changed_when: false
+
+    - name: Stop AdGuard Home
+      ansible.builtin.command: configctl adguardhome stop
+      changed_when: true
+
+    - name: Install candidate config
+      ansible.builtin.copy:
+        src: "{{ adguard_config }}.candidate"
+        dest: "{{ adguard_config }}"
+        remote_src: true
+        owner: root
+        group: wheel
+        mode: "0600"
+
+    - name: Start AdGuard Home
+      ansible.builtin.command: configctl adguardhome start
+      changed_when: true
+
+    - name: Verify wildcard resolves per VLAN
+      ansible.builtin.command: >-
+        dig +short +time=2 +tries=1 -b {{ item.answer }} @{{ item.answer }} {{ adguard_probe_host }} A
+      register: adguard_probe
+      until: adguard_probe.stdout_lines == [item.answer]
+      retries: 10
+      delay: 2
+      changed_when: false
+      loop: "{{ adguard_vlans }}"
+      loop_control:
+        label: "{{ item.name }} -> {{ item.answer }}"
+
+    - name: Verify upstream resolution
+      ansible.builtin.command: dig +short +time=2 +tries=1 @127.0.0.1 example.com A
+      register: adguard_upstream_probe
+      failed_when: adguard_upstream_probe.stdout_lines | length == 0
+      changed_when: false
+  rescue:
+    - name: Restore previous config
+      ansible.builtin.copy:
+        src: "{{ adguard_config }}.ansible-bak"
+        dest: "{{ adguard_config }}"
+        remote_src: true
+        mode: "0600"
+
+    - name: Restart AdGuard Home with previous config
+      ansible.builtin.command: configctl adguardhome restart
+      changed_when: true
+
+    - name: Fail after rollback
+      ansible.builtin.fail:
+        msg: AdGuard config rejected or DNS checks failed — previous config restored.
+  always:
+    - name: Remove candidate config
+      ansible.builtin.file:
+        path: "{{ adguard_config }}.candidate"
+        state: absent

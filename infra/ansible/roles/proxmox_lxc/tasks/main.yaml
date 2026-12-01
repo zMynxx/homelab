@@ -1,0 +1,11 @@
+---
+# TODO: implement. Plan (input: `container`, one item of lxc_containers):
+#   1. `pct status {{ container.ctid }}` — skip if it exists (scripts are not idempotent);
+#      on state: absent, `pct stop` + `pct destroy` (destructive — gate behind a confirm var).
+#   2. Run `bash -c "$(curl -fsSL {{ proxmox_lxc_scripts_base_url }}/ct/{{ container.app }}.sh)"`
+#      unattended with var_* env overrides (var_ctid, var_cpu, var_ram, var_disk, var_net, ...).
+#      Verify the exact unattended-mode variables against the upstream build.func first.
+#   3. Add the new container to the `lxc` inventory group.
+- name: Placeholder
+  ansible.builtin.debug:
+    msg: "proxmox_lxc not implemented yet — would create {{ container.name }} (ctid {{ container.ctid }}) from ct/{{ container.app }}.sh"

@@ -1,40 +1,46 @@
 # AdGuard Home Setup
 
-AdGuard Home v0.107.74 running as an OPNsense plugin.
+AdGuard Home v1.0.0 running as an OPNsense plugin, **managed by Ansible**:
+`infra/ansible/vars/adguard.yaml` → `just ansible-adguard` (`--check` to preview).
+Settings owned by Ansible (upstreams, blocklists, rules, rewrites, users, UI address,
+theme, log retention) are reverted on the next run if changed in the UI — edit the
+vars file instead.
 
 ## Access
 
 | | |
 |---|---|
-| **Web UI** | `http://192.168.10.1:3000` (MGMT VLAN only) |
-| **DNS** | `192.168.1.1:53` (all VLANs) |
-| **Credentials** | `$ADGUARD_USER` / `$ADGUARD_PASSWORD` |
+| **Web UI** | `https://adguard.opnsense.internal` (Caddy → `127.0.0.1:3000`) |
+| **Break-glass** | `ssh -L 3000:127.0.0.1:3000 ansible@192.168.30.1`, then `http://localhost:3000` |
+| **DNS** | port 53 on each VLAN gateway (`192.168.1.1`, `192.168.10.1`, `192.168.30.1`) |
+| **Credentials** | user `admin`; password in `infra/ansible/inventory/group_vars/firewalls/secrets.sops.yaml` (+ KeePassXC) |
 
 > DNS (port 53) is intentionally accessible from all VLANs.
-> Web UI (port 3000) is restricted to MGMT VLAN (`192.168.10.0/24`).
+> The web UI only listens on localhost; Caddy restricts it to `192.168.0.0/16`.
+> SSO (oauth2-proxy) for the UI is currently disabled in `vars/routes.yaml`.
+>
+> VLAN 30 hosts must use the VLAN gateway `192.168.30.1` as their resolver — `192.168.1.1`
+> does not answer DNS from VLAN 30 (verified 2026-11-30 on Proxmox `192.168.30.50`).
 
-## Security Hardening (2026-04-22)
+## Internal DNS
 
-### 1. Web UI bind address
-Changed `address` in `/usr/local/AdGuardHome/AdGuardHome.yaml` from `0.0.0.0:3000` to `192.168.10.1:3000`.
-AdGuard Home now only serves the web UI on the MGMT VLAN interface.
+- **Per-VLAN wildcard:** `*.opnsense.internal` (and the apex) answers with the OPNsense
+  address of the client's own VLAN, via `$dnsrewrite` user rules with `client=<cidr>`
+  (`adguard_vlans`). Caddy listens on all of them, so new Caddy routes need no DNS step.
+  DMZ (VLAN 20) has no wildcard. Unknown names also resolve to the VLAN `.1`.
+- **Exact records** (`adguard_records`, e.g. tinyca, turing) are legacy rewrites and take
+  precedence over the wildcard.
 
-### 2. Local authentication
-Added a dedicated local user to the YAML (`users` section).
-Previously `users: []` — the OPNsense plugin passed auth through without any local credentials.
-Password is bcrypt-hashed (`auth_attempts: 5`, `block_auth_min: 15`).
+## How Ansible applies changes
 
-### 3. DNS rewrites updated
-`adguard.opnsense.internal` and `adguardhome.opnsense.internal` updated from `192.168.1.1` → `192.168.10.1` to match the new bind address.
+Merges the owned keys into `/usr/local/AdGuardHome/AdGuardHome.yaml` (compares parsed YAML,
+since AdGuard reformats the file on start) → backup (`AdGuardHome.yaml.ansible-bak`) →
+`AdGuardHome --check-config` → stop/start via `configctl adguardhome` → verifies the
+wildcard from each VLAN address and upstream resolution → restores the backup on failure.
+A few seconds of DNS downtime per applied change; no restart when nothing changed.
 
-### 4. Firewall rule — VLAN 30 (opt5)
-Added BLOCK rule on opt5 (VLAN 30): `any → 192.168.1.1:3000/tcp`, logging enabled.
-Belt-and-suspenders: VLAN 20 (opt4) was already blocked via the `Internal_Networks` alias.
-
-## Config Backup
-
-`network/adguard-backups/AdGuardHome.yaml` — canonical config with credentials redacted.
-Restore by copying to `/usr/local/AdGuardHome/AdGuardHome.yaml` and filling in real credentials, then `service adguardhome restart`.
+Schema v35 gotcha: `users` is a **top-level** key (not under `http`); misplaced keys are
+silently dropped on start.
 
 ## Install Directory (OPNsense)
 
@@ -50,33 +56,23 @@ Restore by copying to `/usr/local/AdGuardHome/AdGuardHome.yaml` and filling in r
     └── stats.db         # statistics
 ```
 
-## Filter Lists (active)
+## Filter Lists
+
+Defined in `adguard_filters` (ids = HostlistsRegistry `filterId`):
 
 | Name | Purpose |
 |---|---|
 | AdGuard DNS filter | Core ad/tracker blocking |
-| AdGuard DNS Popup Hosts filter | Popup domains |
-| HaGeZi's Pro / Pro++ / Ultimate | Tiered ad+tracker blocking |
-| OISD Blocklist Big | Broad ad/tracker/malware |
-| HaGeZi's Threat Intelligence Feeds | Threat intel |
-| Malicious URL Blocklist (URLHaus) | Malware URLs |
-| HaGeZi's The World's Most Abused TLDs | Abused TLD blocking |
-| uBlock₀ filters – Badware risks | Badware |
-| HaGeZi's Encrypted DNS/VPN/TOR/Proxy Bypass | Bypass detection |
-| The Big List of Hacked Malware Web Sites | Compromised sites |
-| HaGeZi's DynDNS Blocklist | Dynamic DNS abuse |
-| Stalkerware Indicators List | Stalkerware |
-| HaGeZi's DNS Rebind Protection | DNS rebind attacks |
-| ShadowWhisperer's Malware List | Malware |
-| Scam Blocklist by DurableNapkin | Scam sites |
-| HaGeZi's Badware Hoster Blocklist | Badware hosting |
-| Phishing Army | Phishing |
-| Dandelion Sprout's Anti-Malware List | Malware |
-| NoCoin Filter List | Cryptomining |
+| HaGeZi's Pro Blocklist | Ads/trackers (broad, low false-positive) |
+| HaGeZi's Threat Intelligence Feeds | Malware, phishing, C2 |
 | Phishing URL Blocklist (PhishTank/OpenPhish) | Phishing |
-| Regional lists (CHN, HUN, IDN, IRN, KOR, TUR, VNM) | Regional ad/tracker blocking |
+| Dandelion Sprout's Anti-Malware List | Malware |
+| Scam Blocklist by DurableNapkin | Scam sites |
+
+Avoid stacking overlapping general lists (HaGeZi Pro/Pro++/Ultimate, OISD Big).
 
 ## Known Gaps
 
-- **No TLS** on the web UI — HTTP only on port 3000. Future task.
-- **No TOTP/MFA** — AdGuard Home v0.107.x does not support per-user 2FA when running under the OPNsense plugin auth model. Mitigated by MGMT VLAN restriction + local credentials.
+- **No TOTP/MFA** on the AdGuard login. Mitigated by localhost bind + Caddy CIDR guard;
+  re-enabling SSO in `vars/routes.yaml` would add Kanidm in front.
+- UI TLS cert comes from Caddy's local CA until TinyCA ACME is healthy again.
