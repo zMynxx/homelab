@@ -227,19 +227,6 @@ firewall_rules:
     interface: opt5
     source_net: opt5
 
-  - description: block opt5 any -> 192.168.1.1
-    action: block
-    interface: opt5
-    protocol: TCP
-    destination_net: 192.168.1.1
-    destination_port: '3000'
-    log: '1'
-
-  - description: TEMP - allow all from VLAN30 for testing
-    interface: opt5
-    source_net: opt5
-    log: '1'
-
   - description: Caddy to VLAN30 cluster backends
     direction: out
     protocol: TCP
@@ -258,56 +245,6 @@ firewall_rules:
     interface: wan
     source_net: GeoIPBlock_CN_RU_US
 
-  - description: Cloudflare cert exchange (wan) [1.1.1.1/32]
-    interface: wan
-    protocol: TCP/UDP
-    source_net: 1.1.1.1/32
-    source_port: '853'
-    destination_net: wanip
-    log: '1'
-
-  - description: Cloudflare cert exchange (wan) [1.1.1.3/32]
-    interface: wan
-    protocol: TCP/UDP
-    source_net: 1.1.1.3/32
-    source_port: '853'
-    destination_net: wanip
-    log: '1'
-
-  - description: Quad9 (wan) [9.9.9.9/32]
-    interface: wan
-    protocol: TCP/UDP
-    source_net: 9.9.9.9/32
-    source_port: '853'
-    destination_net: wanip
-    log: '1'
-
-  - description: Quad9 (wan) [149.112.112.112]
-    interface: wan
-    protocol: TCP/UDP
-    source_net: 149.112.112.112
-    source_port: '853'
-    destination_net: wanip
-    log: '1'
-
-  - description: Quad9 IPv6 (wan) [2620:fe::9]
-    interface: wan
-    ipprotocol: inet6
-    protocol: TCP/UDP
-    source_net: 2620:fe::9
-    source_port: '853'
-    destination_net: wanip
-    log: '1'
-
-  - description: Quad9 IPv6 (wan) [2620:fe::fe]
-    interface: wan
-    ipprotocol: inet6
-    protocol: TCP/UDP
-    source_net: 2620:fe::fe
-    source_port: '853'
-    destination_net: wanip
-    log: '1'
-
   - description: Ingress QFeeds (wan)
     action: block
     interface: wan
@@ -323,11 +260,6 @@ firewall_rules:
     interface: lan
     ipprotocol: inet6
     source_net: lan
-
-  - description: Ingress-allow-all
-    enabled: '0'
-    interface: lan
-    source_net: wan
 
   - description: Caddy Reverse Proxy HTTP
     interface: lan
@@ -349,9 +281,3 @@ firewall_rules:
     ipprotocol: inet46
     destination_net: __qfeeds_malware_ip
     log: '1'
-
-  - description: pass opt4 any -> any
-    interface: opt4
-
-  - description: pass opt5 any -> any
-    interface: opt5
