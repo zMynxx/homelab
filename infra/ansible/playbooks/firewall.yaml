@@ -1,0 +1,194 @@
+---
+# OPNsense aliases + filter rules (exclusive). Flow:
+#   plan → arm auto-restore → write aliases, rules (and flush legacy rules) → filter reload
+#   → verify over a NEW SSH connection + DNS → disarm.
+# If verification fails the previous config.xml is restored immediately; if Ansible loses the
+# box entirely, the armed timer restores it after firewall_rollback_seconds.
+# -e firewall_expect_identical_ruleset=true additionally requires the compiled pf ruleset to be
+# unchanged (labels ignored) — used for refactors such as the legacy-rule migration.
+- name: Manage OPNsense firewall
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/firewall.yaml
+  vars:
+    firewall_rollback_seconds: 180
+    firewall_rollback_file: /conf/ansible-firewall-rollback.xml
+    firewall_rollback_pid: /var/run/ansible-firewall-rollback.pid
+    firewall_expect_identical_ruleset: false
+    firewall_alias_spec:
+      class: OPNsense\Firewall\Alias
+      collections:
+        - path: aliases.alias
+          key: [name]
+          exclusive: true
+          items: "{{ firewall_alias_items }}"
+    firewall_rule_spec:
+      class: OPNsense\Firewall\Filter
+      collections:
+        - path: rules.rule
+          key: [description]
+          exclusive: true
+          items: "{{ firewall_rule_items }}"
+  tasks:
+    - name: Join alias content (list in vars, newline-separated in OPNsense)
+      ansible.builtin.set_fact:
+        firewall_alias_items: "{{ firewall_alias_items | default([]) + [item | combine({'content': item.content | join(newline)})] }}"
+      vars:
+        newline: "\n"
+      loop: "{{ firewall_aliases }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Assign sequence by list position
+      ansible.builtin.set_fact:
+        firewall_rule_items: "{{ firewall_rule_items | default([]) + [firewall_rule_defaults | combine(item, {'sequence': seq})] }}"
+      vars:
+        seq: "{{ ((idx + 1) * 10) | string }}"
+      loop: "{{ firewall_rules }}"
+      loop_control:
+        index_var: idx
+        label: "{{ item.description }}"
+
+    - name: Plan aliases
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ firewall_alias_spec }}"
+        opnsense_model_apply: false
+
+    - name: Remember alias plan
+      ansible.builtin.set_fact:
+        firewall_alias_changes: "{{ opnsense_model_result.changes }}"
+
+    - name: Plan rules
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ firewall_rule_spec }}"
+        opnsense_model_apply: false
+
+    - name: Count legacy filter rules
+      ansible.builtin.command: python3 -c 'import xml.etree.ElementTree as E; print(len(E.parse("/conf/config.xml").findall("filter/rule")))'
+      register: firewall_legacy_count
+      changed_when: false
+      check_mode: false
+
+    - name: Summarize plan
+      ansible.builtin.set_fact:
+        firewall_changed: >-
+          {{ firewall_alias_changes | length > 0 or opnsense_model_result.changes | length > 0
+             or firewall_legacy_count.stdout | int > 0 }}
+
+    - name: Report legacy rules to be migrated
+      ansible.builtin.debug:
+        msg: "{{ firewall_legacy_count.stdout }} legacy filter rules will be removed (declared in vars/firewall.yaml)"
+      when: firewall_legacy_count.stdout | int > 0
+
+    - name: Apply firewall changes
+      when:
+        - firewall_changed | bool
+        - not ansible_check_mode
+      block:
+        - name: Snapshot compiled ruleset (labels stripped)
+          ansible.builtin.shell: set -o pipefail; pfctl -sr | sed -E 's/ label "[^"]*"//' | tee /tmp/ansible-pf-before.txt
+          register: firewall_pf_before
+          changed_when: false
+
+        - name: Save rollback copy of config.xml
+          ansible.builtin.copy:
+            src: /conf/config.xml
+            dest: "{{ firewall_rollback_file }}"
+            remote_src: true
+            mode: "0600"
+
+        - name: Arm auto-restore
+          ansible.builtin.shell: >-
+            daemon -p {{ firewall_rollback_pid }} sh -c
+            'sleep {{ firewall_rollback_seconds }} && cp {{ firewall_rollback_file }} /conf/config.xml
+            && configctl filter reload && logger -t ansible "firewall auto-restore executed"'
+          changed_when: true
+
+        - name: Write aliases
+          ansible.builtin.include_role:
+            name: opnsense_model
+          vars:
+            opnsense_model_spec: "{{ firewall_alias_spec }}"
+
+        - name: Write rules
+          ansible.builtin.include_role:
+            name: opnsense_model
+          vars:
+            opnsense_model_spec: "{{ firewall_rule_spec }}"
+
+        - name: Remove legacy filter rules (now declared in the rule model)
+          ansible.builtin.command:
+            cmd: >-
+              php -r 'require_once("script/load_phalcon.php");
+              (new OPNsense\Core\ConfigMaintenance())->delItem("filter.rule");
+              OPNsense\Core\Config::getInstance()->save();'
+            chdir: /usr/local/opnsense/mvc
+          changed_when: true
+          when: firewall_legacy_count.stdout | int > 0
+
+        - name: Reload firewall
+          ansible.builtin.command: configctl filter reload
+          changed_when: true
+
+        - name: Drop the existing SSH connection
+          ansible.builtin.meta: reset_connection
+
+        - name: Verify a new SSH connection works
+          ansible.builtin.wait_for_connection:
+            timeout: 30
+
+        - name: Verify DNS through AdGuard
+          ansible.builtin.command: dig +short +time=2 +tries=2 @127.0.0.1 example.com A
+          register: firewall_dns
+          failed_when: firewall_dns.stdout_lines | length == 0
+          changed_when: false
+
+        - name: Snapshot compiled ruleset after reload
+          ansible.builtin.shell: set -o pipefail; pfctl -sr | sed -E 's/ label "[^"]*"//' > /tmp/ansible-pf-after.txt
+          changed_when: false
+
+        # Rules on different interfaces never match the same packet, so compare the ordered
+        # rules per interface ("on <if>"; rules without one are compared as their own group).
+        - name: Require an identical compiled ruleset per interface
+          ansible.builtin.command:
+            cmd: python3 -
+            stdin: |
+              import re, sys, difflib
+              def groups(path):
+                  g = {}
+                  for line in open(path):
+                      m = re.search(r' on (\S+) ', line)
+                      g.setdefault(m.group(1) if m else '*', []).append(line.rstrip())
+                  return g
+              a, b = groups('/tmp/ansible-pf-before.txt'), groups('/tmp/ansible-pf-after.txt')
+              bad = False
+              for k in sorted(set(a) | set(b)):
+                  if a.get(k) != b.get(k):
+                      bad = True
+                      print('\n'.join(difflib.unified_diff(a.get(k, []), b.get(k, []), k, k, lineterm='')))
+              sys.exit(1 if bad else 0)
+          changed_when: false
+          when: firewall_expect_identical_ruleset | bool
+
+        - name: Disarm auto-restore
+          ansible.builtin.shell: >-
+            pid="$(cat {{ firewall_rollback_pid }})" && pkill -P "$pid"; kill "$pid"
+            && rm -f {{ firewall_rollback_pid }} {{ firewall_rollback_file }}
+          changed_when: true
+      rescue:
+        - name: Restore previous config.xml now
+          ansible.builtin.shell: >-
+            cp {{ firewall_rollback_file }} /conf/config.xml && configctl filter reload
+            && { pid="$(cat {{ firewall_rollback_pid }})"; pkill -P "$pid"; kill "$pid";
+            rm -f {{ firewall_rollback_pid }} {{ firewall_rollback_file }}; true; }
+          changed_when: true
+
+        - name: Fail after rollback
+          ansible.builtin.fail:
+            msg: Firewall change failed verification — previous config.xml restored and firewall reloaded.

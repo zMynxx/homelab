@@ -1,0 +1,357 @@
+---
+# OPNsense firewall (Firewall → Aliases, Firewall → Rules). Owned EXCLUSIVELY by Ansible:
+# aliases/rules not listed here are deleted on apply (built-in runtime aliases excepted).
+#
+# firewall_rules is an ordered list — position = evaluation order (sequence is assigned
+# 10, 20, 30, …). Floating rules (no interface) are evaluated before interface rules.
+# `description` is the unique key. Each rule = firewall_rule_defaults + the fields listed.
+# Values are OPNsense model values ("1"/"0" for checkboxes).
+#
+# Every apply arms a 3-minute auto-restore on the firewall; it's cancelled only after a
+# fresh SSH login and DNS check succeed. Preview with: just ansible-firewall --check
+firewall_aliases:
+  - enabled: '1'
+    name: GeoIPBlock_CN_RU_US
+    type: geoip
+    counters: '0'
+    content:
+      - CN
+      - US
+      - BY
+      - RU
+      - IO
+    description: GeoIP Block China Russia USA
+  - enabled: '1'
+    name: crowdsec_blocklists
+    type: external
+    proto: IPv4
+    counters: '0'
+    content: []
+    description: CrowdSec (IPv4)
+  - enabled: '1'
+    name: crowdsec6_blocklists
+    type: external
+    proto: IPv6
+    counters: '0'
+    content: []
+    description: CrowdSec (IPv6)
+  - enabled: '1'
+    name: RFC1918_Private
+    type: network
+    counters: '0'
+    content:
+      - 192.168.0.0/16
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+    description: Private RFC1918 networks to block from guest VLAN
+  - enabled: '1'
+    name: Internal_Networks
+    type: network
+    counters: '0'
+    content:
+      - 192.168.1.0/24
+      - 192.168.10.0/24
+      - 192.168.30.0/24
+    description: Internal networks to block from guest VLAN (excludes gateway subnet)
+  - enabled: '1'
+    name: DMZ_Network
+    type: network
+    counters: '0'
+    content:
+      - 192.168.20.0/24
+    description: DMZ/Guest VLAN - isolated network
+  - enabled: '1'
+    name: Management_Network
+    type: network
+    counters: '0'
+    content:
+      - 192.168.10.0/24
+    description: Management VLAN - infrastructure devices
+  - enabled: '1'
+    name: OPNsense_WebUI
+    type: port
+    counters: '0'
+    content:
+      - '443'
+      - '8443'
+    description: OPNsense web UI ports (HTTPS)
+firewall_rule_defaults:
+  enabled: '1'
+  statetype: keep
+  state-policy: ''
+  action: pass
+  quick: '1'
+  interfacenot: '0'
+  interface: ''
+  received-on-not: '0'
+  received-on: ''
+  direction: in
+  ipprotocol: inet
+  protocol: any
+  icmptype: ''
+  icmp6type: ''
+  source_net: any
+  source_not: '0'
+  source_port: ''
+  destination_net: any
+  destination_not: '0'
+  destination_port: ''
+  divert-to: ''
+  gateway: ''
+  replyto: ''
+  disablereplyto: '0'
+  log: '0'
+  allowopts: '0'
+  nosync: '0'
+  nopfsync: '0'
+  statetimeout: ''
+  udp-first: ''
+  udp-multiple: ''
+  udp-single: ''
+  max-src-nodes: ''
+  max-src-states: ''
+  max-src-conn: ''
+  max: ''
+  max-src-conn-rate: ''
+  max-src-conn-rates: ''
+  max-pkt-rate-number: ''
+  max-pkt-rate-seconds: ''
+  overload: ''
+  adaptivestart: ''
+  adaptiveend: ''
+  prio: ''
+  set-prio: ''
+  set-prio-low: ''
+  tag: ''
+  tagged: ''
+  tcpflags1: ''
+  tcpflags2: ''
+  tcpflags_any: '0'
+  categories: ''
+  sched: ''
+  tos: ''
+  shaper1: ''
+  shaper2: ''
+  description: ''
+firewall_rules:
+
+  - description: Allow HTTPS to OPNsense web UI
+    interface: opt6
+    protocol: TCP
+    source_net: opt6
+    destination_net: (self)
+    destination_port: '443'
+
+  - description: Allow DNS to OPNsense (opt5)
+    interface: opt5
+    protocol: TCP/UDP
+    source_net: opt5
+    destination_net: (self)
+    destination_port: '53'
+
+  - description: Allow DMZ to TinyCA ACME (step-ca:8443)
+    interface: opt4
+    protocol: TCP
+    source_net: opt4
+    destination_net: 192.168.10.37
+    destination_port: '8443'
+
+  - description: Block guest access to LAN and internal VLANs
+    action: block
+    interface: opt4
+    source_net: opt4
+    destination_net: Internal_Networks
+    log: '1'
+
+  - description: Allow DNS to OPNsense (opt6)
+    interface: opt6
+    protocol: TCP/UDP
+    source_net: opt6
+    destination_net: (self)
+    destination_port: '53'
+
+  - description: Allow access to management VLAN
+    interface: opt5
+    source_net: opt5
+    destination_net: Management_Network
+
+  - description: Ingress QFeeds (opt4)
+    action: block
+    interface: opt4
+    source_net: opt4
+    destination_net: __qfeeds_malware_ip
+    log: '1'
+
+  - description: Allow guest internet access and gateway communication
+    interface: opt4
+    source_net: opt4
+
+  - description: Allow management access to internal networks (LAN, VLAN 30)
+    interface: opt6
+    source_net: opt6
+    destination_net: Internal_Networks
+
+  - description: Allow access to legacy LAN (migration period)
+    interface: opt5
+    source_net: opt5
+    destination_net: lan
+
+  - description: Block management access to DMZ/Guest network
+    action: block
+    interface: opt6
+    source_net: opt6
+    destination_net: DMZ_Network
+    log: '1'
+
+  - description: Ingress QFeeds (opt5)
+    action: block
+    interface: opt5
+    source_net: opt5
+    destination_net: __qfeeds_malware_ip
+    log: '1'
+
+  - description: Block access to DMZ/Guest network
+    action: block
+    interface: opt5
+    source_net: opt5
+    destination_net: DMZ_Network
+    log: '1'
+
+  - description: Block internet access from management VLAN
+    action: block
+    interface: opt6
+    source_net: opt6
+    log: '1'
+
+  - description: Allow internet access
+    interface: opt5
+    source_net: opt5
+
+  - description: block opt5 any -> 192.168.1.1
+    action: block
+    interface: opt5
+    protocol: TCP
+    destination_net: 192.168.1.1
+    destination_port: '3000'
+    log: '1'
+
+  - description: TEMP - allow all from VLAN30 for testing
+    interface: opt5
+    source_net: opt5
+    log: '1'
+
+  - description: Caddy to VLAN30 cluster backends
+    direction: out
+    protocol: TCP
+    source_net: (self)
+    destination_net: 192.168.30.0/24
+    destination_port: any
+
+  - description: VLAN30 clients to Caddy
+    protocol: TCP
+    source_net: 192.168.30.0/24
+    destination_net: 192.168.30.1
+    destination_port: '443'
+
+  - description: Block China Russia USA
+    action: block
+    interface: wan
+    source_net: GeoIPBlock_CN_RU_US
+
+  - description: Cloudflare cert exchange (wan) [1.1.1.1/32]
+    interface: wan
+    protocol: TCP/UDP
+    source_net: 1.1.1.1/32
+    source_port: '853'
+    destination_net: wanip
+    log: '1'
+
+  - description: Cloudflare cert exchange (wan) [1.1.1.3/32]
+    interface: wan
+    protocol: TCP/UDP
+    source_net: 1.1.1.3/32
+    source_port: '853'
+    destination_net: wanip
+    log: '1'
+
+  - description: Quad9 (wan) [9.9.9.9/32]
+    interface: wan
+    protocol: TCP/UDP
+    source_net: 9.9.9.9/32
+    source_port: '853'
+    destination_net: wanip
+    log: '1'
+
+  - description: Quad9 (wan) [149.112.112.112]
+    interface: wan
+    protocol: TCP/UDP
+    source_net: 149.112.112.112
+    source_port: '853'
+    destination_net: wanip
+    log: '1'
+
+  - description: Quad9 IPv6 (wan) [2620:fe::9]
+    interface: wan
+    ipprotocol: inet6
+    protocol: TCP/UDP
+    source_net: 2620:fe::9
+    source_port: '853'
+    destination_net: wanip
+    log: '1'
+
+  - description: Quad9 IPv6 (wan) [2620:fe::fe]
+    interface: wan
+    ipprotocol: inet6
+    protocol: TCP/UDP
+    source_net: 2620:fe::fe
+    source_port: '853'
+    destination_net: wanip
+    log: '1'
+
+  - description: Ingress QFeeds (wan)
+    action: block
+    interface: wan
+    ipprotocol: inet46
+    source_net: __qfeeds_malware_ip
+    log: '1'
+
+  - description: Default allow LAN to any rule
+    interface: lan
+    source_net: lan
+
+  - description: Default allow LAN IPv6 to any rule
+    interface: lan
+    ipprotocol: inet6
+    source_net: lan
+
+  - description: Ingress-allow-all
+    enabled: '0'
+    interface: lan
+    source_net: wan
+
+  - description: Caddy Reverse Proxy HTTP
+    interface: lan
+    ipprotocol: inet46
+    protocol: TCP
+    destination_net: (self)
+    destination_port: '80'
+
+  - description: Caddy Reverse Proxy HTTPS
+    interface: lan
+    ipprotocol: inet46
+    protocol: TCP
+    destination_net: (self)
+    destination_port: '443'
+
+  - description: Ingress QFeeds (lan)
+    action: block
+    interface: lan
+    ipprotocol: inet46
+    destination_net: __qfeeds_malware_ip
+    log: '1'
+
+  - description: pass opt4 any -> any
+    interface: opt4
+
+  - description: pass opt5 any -> any
+    interface: opt5
