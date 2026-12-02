@@ -35,6 +35,10 @@ ansible-lxc *ARGS:
 ansible-adguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml {{ARGS}}
 
+# Apply OPNsense interface assignments from infra/ansible/vars/interfaces.yaml (use --check to preview; WAN/opt5 need -e opnsense_legacy_force=true)
+ansible-interfaces *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/interfaces.yaml --diff {{ARGS}}
+
 # Apply Unbound DNS config from infra/ansible/vars/unbound.yaml (restarts Unbound only on change; use --check to preview)
 ansible-unbound *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/unbound.yaml {{ARGS}}

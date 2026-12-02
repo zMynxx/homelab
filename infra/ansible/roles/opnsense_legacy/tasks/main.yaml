@@ -1,0 +1,69 @@
+---
+# Inputs:
+#   opnsense_legacy_spec   path, items, ignore, protected (see files/opnsense_legacy.php)
+#   opnsense_legacy_force  allow changes to protected items
+- name: Install legacy config helper
+  ansible.builtin.copy:
+    src: opnsense_legacy.php
+    dest: "{{ opnsense_legacy_helper }}"
+    owner: root
+    group: wheel
+    mode: "0600"
+  check_mode: false
+  changed_when: false  # temporary helper, not a config change
+
+- name: Plan changes
+  ansible.builtin.command:
+    cmd: php {{ opnsense_legacy_helper }}
+    stdin: "{{ opnsense_legacy_spec | combine({'apply': false, 'force': opnsense_legacy_force | bool}) | to_json }}"
+  register: opnsense_legacy_plan
+  changed_when: false
+  failed_when: opnsense_legacy_plan.rc not in [0, 1]
+  check_mode: false
+
+- name: Parse plan
+  ansible.builtin.set_fact:
+    opnsense_legacy_result: "{{ opnsense_legacy_plan.stdout | from_json }}"
+
+- name: Show planned changes
+  ansible.builtin.debug:
+    msg: "{{ opnsense_legacy_result.changes }}"
+  when: opnsense_legacy_result.changes | length > 0
+
+- name: Warn about undeclared items
+  ansible.builtin.debug:
+    msg: "Not declared in Git (left untouched): {{ opnsense_legacy_result.unmanaged }}"
+  when: opnsense_legacy_result.unmanaged | length > 0
+
+- name: Refuse invalid or protected changes
+  ansible.builtin.assert:
+    that: opnsense_legacy_result.errors | length == 0
+    fail_msg: "{{ opnsense_legacy_result.errors }}"
+
+- name: Apply changes
+  when:
+    - opnsense_legacy_result.touched | length > 0
+    - not ansible_check_mode
+  block:
+    - name: Save to config.xml (OPNsense keeps a backup)
+      ansible.builtin.command:
+        cmd: php {{ opnsense_legacy_helper }}
+        stdin: "{{ opnsense_legacy_spec | combine({'apply': true, 'force': opnsense_legacy_force | bool}) | to_json }}"
+      changed_when: true
+
+    - name: Reconfigure touched items
+      ansible.builtin.command: configctl {{ item.1 | replace('{item}', item.0) }}
+      loop: "{{ opnsense_legacy_result.touched | product(opnsense_legacy_reload_each) | list }}"
+      changed_when: true
+
+    - name: Reload dependent services
+      ansible.builtin.command: configctl {{ item }}
+      loop: "{{ opnsense_legacy_reload_after }}"
+      changed_when: true
+
+- name: Remove legacy config helper
+  ansible.builtin.file:
+    path: "{{ opnsense_legacy_helper }}"
+    state: absent
+  check_mode: false
+  changed_when: false

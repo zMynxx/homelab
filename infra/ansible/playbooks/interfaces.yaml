@@ -1,0 +1,21 @@
+---
+# Reconfigures only the interfaces that changed, then reloads the firewall.
+- name: Manage OPNsense interface assignments
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/interfaces.yaml
+  roles:
+    - role: opnsense_legacy
+      vars:
+        opnsense_legacy_spec:
+          path: interfaces
+          ignore: [lo0]  # system loopback, managed by OPNsense
+          protected: "{{ opnsense_interfaces_protected }}"
+          items: "{{ opnsense_interfaces }}"
+        # Same as saving an interface page in the GUI
+        opnsense_legacy_reload_each:
+          - interface reconfigure {item}
+        opnsense_legacy_reload_after:
+          - filter reload
