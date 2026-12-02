@@ -1,0 +1,50 @@
+---
+# OPNsense security plugins. Values are OPNsense model values ("1"/"0" for checkboxes).
+# Secrets (qfeeds_api_key, crowdsec_enroll_key): inventory/group_vars/firewalls/secrets.sops.yaml
+
+# Plugins expected on the firewall (System → Firmware → Plugins). Drift is reported, not fixed.
+opnsense_plugins:
+  - os-acme-client
+  - os-adguardhome-maxit
+  - os-caddy
+  - os-crowdsec
+  - os-ddclient
+  - os-isc-dhcp
+  - os-ntopng
+  - os-q-feeds-connector
+  - os-redis
+  - os-speedtest-community
+  - os-tailscale
+  - os-theme-cicada
+
+# CrowdSec (Services → CrowdSec → Settings)
+crowdsec_general:
+  agent_enabled: "1"
+  lapi_enabled: "1"
+  firewall_bouncer_enabled: "1"
+  lapi_manual_configuration: "0"
+  lapi_listen_address: 127.0.0.1
+  lapi_listen_port: "8080"
+  rules_enabled: "1"          # create the firewall block rules for bouncer decisions
+  rules_log: "0"
+  rules_tag: ""
+  crowdsec_firewall_verbose: "0"
+
+# Hub collections that must be installed (extras are reported, not removed)
+crowdsec_collections:
+  - crowdsecurity/freebsd
+  - crowdsecurity/opnsense
+  - crowdsecurity/opnsense-gui
+  - crowdsecurity/sshd
+  - crowdsecurity/whitelist-good-actors
+  - firewallservices/pf
+
+# Q-Feeds threat intel (Security → Q-Feeds Connector)
+qfeeds_general:
+  enable_unbound_bl: "0"      # malware domains are covered by AdGuard blocklists
+# Only used when enable_unbound_bl is on
+qfeeds_unbound:
+  nxdomain: "0"
+  allowlists: ""
+  source_nets: ""
+  address: ""
