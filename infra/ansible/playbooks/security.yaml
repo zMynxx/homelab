@@ -27,13 +27,22 @@
           not_installed: "{{ opnsense_plugins | difference(installed) }}"
           not_declared: "{{ installed | difference(opnsense_plugins) }}"
           registered_not_installed: "{{ registered | difference(installed) }}"
-          installed_not_registered: "{{ installed | difference(registered) }}"
+          installed_not_registered: "{{ installed | difference(registered) | difference(opnsense_plugins_unregistered) }}"
       vars:
         installed: "{{ security_plugins.stdout.split('---')[0].split() }}"
         registered: "{{ security_plugins.stdout.split('---')[1].split() }}"
       when: >-
         opnsense_plugins | symmetric_difference(installed) | length > 0
-        or registered | symmetric_difference(installed) | length > 0
+        or registered | symmetric_difference(installed | difference(opnsense_plugins_unregistered)) | length > 0
+
+    # Same as System → Firmware → Plugins "resync": rebuilds the plugin list from what's installed
+    - name: Resync registered plugins with installed packages
+      ansible.builtin.command: /usr/local/opnsense/scripts/firmware/register.php resync
+      changed_when: true
+      when: registered | symmetric_difference(installed | difference(opnsense_plugins_unregistered)) | length > 0
+      vars:
+        installed: "{{ security_plugins.stdout.split('---')[0].split() }}"
+        registered: "{{ security_plugins.stdout.split('---')[1].split() }}"
 
     - name: CrowdSec settings
       ansible.builtin.include_role:
