@@ -1,0 +1,9 @@
+---
+# Restore immediately (from a rescue block), then disarm the timer.
+- name: Restore previous config.xml now
+  ansible.builtin.shell: >-
+    cp {{ opnsense_rollback_file }} /conf/config.xml
+    {% for cmd in opnsense_rollback_reload %}; configctl {{ cmd }}{% endfor %}
+    ; pid="$(cat {{ opnsense_rollback_pid }})"; pkill -P "$pid"; kill "$pid";
+    rm -f {{ opnsense_rollback_pid }} {{ opnsense_rollback_file }}; true
+  changed_when: true

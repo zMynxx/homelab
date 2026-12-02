@@ -1,0 +1,8 @@
+---
+# Timed config.xml auto-restore for risky OPNsense changes (tasks_from: arm | disarm | restore).
+opnsense_rollback_seconds: 180
+opnsense_rollback_file: /conf/ansible-rollback.xml
+opnsense_rollback_pid: /var/run/ansible-rollback.pid
+# configctl commands that apply the restored config.xml
+opnsense_rollback_reload:
+  - filter reload

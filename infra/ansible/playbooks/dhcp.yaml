@@ -1,0 +1,187 @@
+---
+# DHCP via dnsmasq (vars/dhcp.yaml) + Unbound forwarding of local names (vars/unbound.yaml).
+# First run = cutover from ISC DHCP: disables ISC on every interface in the same apply.
+# Every apply runs under the timed auto-restore (roles/opnsense_rollback) and is verified
+# over a new SSH connection before it is disarmed.
+- name: Manage DHCP (dnsmasq) on OPNsense
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/dhcp.yaml
+    - ../vars/unbound.yaml
+  vars:
+    opnsense_rollback_reload:
+      - dnsmasq stop
+      - dhcpd start
+      - dns reload
+      - unbound restart
+      - filter reload
+    # static host known ONLY to dnsmasq (no Unbound override), must resolve after a change
+    dhcp_probe_host: unifi-switch
+    dhcp_probe_ip: 192.168.10.20
+  tasks:
+    - name: Plan dnsmasq
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ dnsmasq_model_spec }}"
+        opnsense_model_apply: false
+
+    - name: Remember dnsmasq plan
+      ansible.builtin.set_fact:
+        dhcp_dnsmasq_changes: "{{ opnsense_model_result.changes }}"
+
+    - name: Plan Unbound
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ unbound_model_spec }}"
+        opnsense_model_apply: false
+
+    - name: Count interfaces with ISC DHCP enabled
+      ansible.builtin.command: >-
+        python3 -c 'import xml.etree.ElementTree as E;
+        d = E.parse("/conf/config.xml").getroot().find("dhcpd");
+        print(len([i for i in (d if d is not None else []) if i.findtext("enable") == "1"]))'
+      register: dhcp_isc_enabled
+      changed_when: false
+      check_mode: false
+
+    - name: Report ISC cutover
+      ansible.builtin.debug:
+        msg: "ISC DHCP is enabled on {{ dhcp_isc_enabled.stdout }} interface(s) and will be disabled"
+      when: dhcp_isc_enabled.stdout | int > 0
+
+    - name: Apply DHCP changes
+      when:
+        - dhcp_dnsmasq_changes | length > 0 or opnsense_model_result.changes | length > 0
+          or dhcp_isc_enabled.stdout | int > 0
+        - not ansible_check_mode
+      block:
+        - name: Arm auto-restore
+          ansible.builtin.include_role:
+            name: opnsense_rollback
+            tasks_from: arm
+
+        - name: Disable ISC DHCP on all interfaces
+          ansible.builtin.command:
+            cmd: >-
+              php -r 'require_once("config.inc"); $c = OPNsense\Core\Config::getInstance();
+              foreach ($c->object()->dhcpd->children() as $if) { unset($if->enable); } $c->save();'
+          changed_when: true
+          when: dhcp_isc_enabled.stdout | int > 0
+
+        # "configctl dhcpd stop" is a no-op once ISC is disabled (its service is no longer
+        # registered); the dhcp hook runs ISC's configure, which kills it when disabled.
+        - name: Stop ISC DHCP
+          ansible.builtin.command: pluginctl -c dhcp
+          changed_when: true
+          when: dhcp_isc_enabled.stdout | int > 0
+
+        - name: Wait until ISC has released the DHCP port
+          ansible.builtin.shell: set -o pipefail; ! sockstat -4 -l | grep -q '^dhcpd '
+          register: dhcp_isc_gone
+          until: dhcp_isc_gone.rc == 0
+          retries: 10
+          delay: 1
+          changed_when: false
+
+        - name: Write dnsmasq settings
+          ansible.builtin.include_role:
+            name: opnsense_model
+          vars:
+            opnsense_model_spec: "{{ dnsmasq_model_spec }}"
+
+        - name: Write Unbound settings
+          ansible.builtin.include_role:
+            name: opnsense_model
+          vars:
+            opnsense_model_spec: "{{ unbound_model_spec }}"
+
+        # Same as the GUI "Apply" for each service; filter reload installs dnsmasq's DHCP rules
+        - name: Apply services
+          ansible.builtin.command: configctl {{ item }}
+          loop:
+            - template reload OPNsense/Dnsmasq
+            - dnsmasq restart
+            - dns reload
+            - unbound restart
+            - filter reload
+          changed_when: true
+
+        - name: Drop the existing SSH connection
+          ansible.builtin.meta: reset_connection
+
+        - name: Verify a new SSH connection works
+          ansible.builtin.wait_for_connection:
+            timeout: 30
+
+        - name: Verify dnsmasq serves DHCP
+          ansible.builtin.shell: set -o pipefail; sockstat -4 -l | grep -E '^[a-z]+ +dnsmasq .*:67 '
+          register: dhcp_dnsmasq_up
+          until: dhcp_dnsmasq_up.rc == 0
+          retries: 10
+          delay: 2
+          changed_when: false
+
+        - name: Verify ISC DHCP is stopped
+          ansible.builtin.shell: set -o pipefail; ! sockstat -4 -l | grep -q '^dhcpd '
+          changed_when: false
+
+        - name: Verify static host via AdGuard → Unbound → dnsmasq
+          ansible.builtin.command: dig +short +time=2 +tries=2 @127.0.0.1 {{ dhcp_probe_host }}.{{ homelab_domain }} A
+          register: dhcp_fwd
+          until: dhcp_fwd.stdout_lines == [dhcp_probe_ip]
+          retries: 10
+          delay: 2
+          changed_when: false
+
+        - name: Verify reverse lookup
+          ansible.builtin.command: dig +short +time=2 +tries=2 @127.0.0.1 -x {{ dhcp_probe_ip }}
+          register: dhcp_ptr
+          failed_when: (dhcp_probe_host ~ '.' ~ homelab_domain ~ '.') not in dhcp_ptr.stdout_lines
+          changed_when: false
+
+        - name: Verify unknown local names are NXDOMAIN (no forwarding loop)
+          ansible.builtin.shell: >-
+            set -o pipefail; dig +time=3 +tries=1 @127.0.0.1 no-such-host-ansible.{{ homelab_domain }} A
+            | grep -q 'status: NXDOMAIN'
+          changed_when: false
+
+        - name: Verify public DNS
+          ansible.builtin.command: dig +short +time=2 +tries=2 @127.0.0.1 example.com A
+          register: dhcp_pub
+          failed_when: dhcp_pub.stdout_lines | length == 0
+          changed_when: false
+
+        - name: Disarm auto-restore
+          ansible.builtin.include_role:
+            name: opnsense_rollback
+            tasks_from: disarm
+      rescue:
+        - name: Collect diagnostics before restoring (/tmp/ansible-dhcp-diag.txt on the firewall)
+          ansible.builtin.shell: |
+            set -o pipefail
+            {
+            for p in 53 5353 53053; do
+              echo "== no-such-host-ansible.{{ homelab_domain }} via 127.0.0.1:$p"
+              dig +time=3 +tries=1 -p $p @127.0.0.1 no-such-host-ansible.{{ homelab_domain }} A | grep -E 'status|ANSWER|AUTHORITY|^[a-z].*IN'
+            done
+            echo "== sockstat"; sockstat -4 -l | grep -E 'dnsmasq|dhcpd|unbound'
+            echo "== dnsmasq.conf"; grep -vE '^\s*(#|$)' /usr/local/etc/dnsmasq.conf
+            echo "== unbound forward + private"
+            grep -rhE 'forward-zone|name:|forward-addr|domain-insecure|private-domain|local-zone' \
+              /var/unbound/*.conf /var/unbound/etc/*.conf 2>/dev/null
+            } > /tmp/ansible-dhcp-diag.txt 2>&1
+          changed_when: false
+          failed_when: false
+
+        - name: Restore previous config.xml now
+          ansible.builtin.include_role:
+            name: opnsense_rollback
+            tasks_from: restore
+
+        - name: Fail after rollback
+          ansible.builtin.fail:
+            msg: DHCP change failed verification — previous config.xml restored and services restarted.

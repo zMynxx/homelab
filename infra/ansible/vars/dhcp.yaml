@@ -1,0 +1,52 @@
+---
+# DHCP via dnsmasq on OPNsense (Services → Dnsmasq DNS & DHCP), replacing ISC DHCP.
+# dnsmasq's DNS listens on 53053 and only answers local names (leases + hosts below);
+# Unbound forwards opnsense.internal + reverse zones to it (vars/unbound.yaml).
+# Values are OPNsense model values ("1"/"0" for checkboxes). Ranges/hosts are exclusive.
+
+dnsmasq_general:
+  enable: "1"
+  port: "53053"
+  interface: lan,opt4,opt5,opt6   # DHCP + DNS listen interfaces (LAN, DMZ, VLAN30, MGMT)
+  regdhcp: "1"                    # leases resolvable by name
+  regdhcpstatic: "1"              # static hosts resolvable by name
+  expand_hosts: "1"               # append the domain to static host names (FQDN + PTR answers)
+  domain_needed: "1"              # never forward bare names
+  no_private_reverse: "1"         # never forward private PTRs (would loop back via AdGuard/Unbound)
+  dhcp.fqdn: "1"                  # required: domain= and local= are only rendered when set
+  dhcp.domain: opnsense.internal  # search domain for clients + DNS domain for leases/hosts
+  dhcp.local: "1"                 # domain is local-only: unknown names → NXDOMAIN, no loop
+  dhcp.authoritative: "1"         # ACK clients renewing leases handed out by ISC
+  dhcp.default_fw_rules: "1"      # automatic firewall rules for DHCP on these interfaces
+
+# Same ranges as the previous ISC config. Router + DNS default to the interface address.
+dnsmasq_ranges:
+  - {interface: lan, start_addr: 192.168.1.10, end_addr: 192.168.1.245, description: LAN}
+  - {interface: opt6, start_addr: 192.168.10.100, end_addr: 192.168.10.200, description: VLAN10 Management}
+  - {interface: opt4, start_addr: 192.168.20.100, end_addr: 192.168.20.200, description: VLAN20 DMZ}
+  - {interface: opt5, start_addr: 192.168.30.130, end_addr: 192.168.30.200, description: VLAN30 Internal}
+
+# Static leases (former ISC static mappings). hwaddr may list several MACs.
+dnsmasq_hosts:
+  - {host: ruckus, ip: 192.168.10.10, hwaddr: "54:ec:2f:32:b5:e0", descr: Ruckus R720 Access Point}
+  - {host: unifi-switch, ip: 192.168.10.20, hwaddr: "84:78:48:6c:0e:b1", descr: USW Flex 2.5G 5}
+  - {host: tinyca, ip: 192.168.10.37, hwaddr: "d8:3a:dd:e5:d1:3b", descr: Rpi TinyCA}
+  - {host: pve, ip: 192.168.30.50, hwaddr: "fe:b9:0d:1f:b6:b7,30:9c:23:1c:dd:1d", descr: Proxmox Server}
+  - {host: turingpi, ip: 192.168.30.102, hwaddr: "02:00:4f:df:d1:81", descr: TuringPi2 BMC}
+  - {host: turingpi-1, ip: 192.168.30.103, hwaddr: "aa:b2:46:d5:be:e7", descr: "Node #1"}
+  - {host: turingpi-3, ip: 192.168.30.104, hwaddr: "86:7c:01:bc:03:e2", descr: "Node #3"}
+  - {host: turingpi-4, ip: 192.168.30.105, hwaddr: "16:98:62:87:6e:1b", descr: "Node #4"}
+
+# Model spec used by playbooks/dhcp.yaml
+dnsmasq_model_spec:
+  class: OPNsense\Dnsmasq\Dnsmasq
+  fields: "{{ dnsmasq_general }}"
+  collections:
+    - path: dhcp_ranges
+      key: [interface, start_addr]
+      exclusive: true
+      items: "{{ dnsmasq_ranges }}"
+    - path: hosts
+      key: [host]
+      exclusive: true
+      items: "{{ dnsmasq_hosts }}"

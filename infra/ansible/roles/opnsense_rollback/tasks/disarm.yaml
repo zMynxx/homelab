@@ -1,0 +1,6 @@
+---
+- name: Disarm auto-restore
+  ansible.builtin.shell: >-
+    pid="$(cat {{ opnsense_rollback_pid }})" && pkill -P "$pid"; kill "$pid"
+    && rm -f {{ opnsense_rollback_pid }} {{ opnsense_rollback_file }}
+  changed_when: true

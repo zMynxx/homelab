@@ -39,6 +39,10 @@ ansible-adguard *ARGS:
 ansible-firewall *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/firewall.yaml {{ARGS}}
 
+# Apply DHCP (dnsmasq) + Unbound local-name forwarding from infra/ansible/vars/dhcp.yaml (auto-restore on failure; use --check to preview)
+ansible-dhcp *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/dhcp.yaml {{ARGS}}
+
 # Apply OPNsense VLAN devices from infra/ansible/vars/vlans.yaml (add/update only; use --check to preview)
 ansible-vlans *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/vlans.yaml {{ARGS}}

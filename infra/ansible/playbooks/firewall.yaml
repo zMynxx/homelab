@@ -3,7 +3,7 @@
 #   plan → arm auto-restore → write aliases, rules (and flush legacy rules) → filter reload
 #   → verify over a NEW SSH connection + DNS → disarm.
 # If verification fails the previous config.xml is restored immediately; if Ansible loses the
-# box entirely, the armed timer restores it after firewall_rollback_seconds.
+# box entirely, the armed timer restores it (roles/opnsense_rollback).
 # -e firewall_expect_identical_ruleset=true additionally requires the compiled pf ruleset to be
 # unchanged (labels ignored) — used for refactors such as the legacy-rule migration.
 - name: Manage OPNsense firewall
@@ -13,9 +13,6 @@
   vars_files:
     - ../vars/firewall.yaml
   vars:
-    firewall_rollback_seconds: 180
-    firewall_rollback_file: /conf/ansible-firewall-rollback.xml
-    firewall_rollback_pid: /var/run/ansible-firewall-rollback.pid
     firewall_expect_identical_ruleset: false
     firewall_alias_spec:
       class: OPNsense\Firewall\Alias
@@ -114,19 +111,10 @@
           register: firewall_pf_before
           changed_when: false
 
-        - name: Save rollback copy of config.xml
-          ansible.builtin.copy:
-            src: /conf/config.xml
-            dest: "{{ firewall_rollback_file }}"
-            remote_src: true
-            mode: "0600"
-
         - name: Arm auto-restore
-          ansible.builtin.shell: >-
-            daemon -p {{ firewall_rollback_pid }} sh -c
-            'sleep {{ firewall_rollback_seconds }} && cp {{ firewall_rollback_file }} /conf/config.xml
-            && configctl filter reload && logger -t ansible "firewall auto-restore executed"'
-          changed_when: true
+          ansible.builtin.include_role:
+            name: opnsense_rollback
+            tasks_from: arm
 
         - name: Write aliases
           ansible.builtin.include_role:
@@ -195,17 +183,14 @@
           when: firewall_expect_identical_ruleset | bool
 
         - name: Disarm auto-restore
-          ansible.builtin.shell: >-
-            pid="$(cat {{ firewall_rollback_pid }})" && pkill -P "$pid"; kill "$pid"
-            && rm -f {{ firewall_rollback_pid }} {{ firewall_rollback_file }}
-          changed_when: true
+          ansible.builtin.include_role:
+            name: opnsense_rollback
+            tasks_from: disarm
       rescue:
         - name: Restore previous config.xml now
-          ansible.builtin.shell: >-
-            cp {{ firewall_rollback_file }} /conf/config.xml && configctl filter reload
-            && { pid="$(cat {{ firewall_rollback_pid }})"; pkill -P "$pid"; kill "$pid";
-            rm -f {{ firewall_rollback_pid }} {{ firewall_rollback_file }}; true; }
-          changed_when: true
+          ansible.builtin.include_role:
+            name: opnsense_rollback
+            tasks_from: restore
 
         - name: Fail after rollback
           ansible.builtin.fail:
