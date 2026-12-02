@@ -35,6 +35,10 @@ ansible-lxc *ARGS:
 ansible-adguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml {{ARGS}}
 
+# Apply OPNsense VLAN devices from infra/ansible/vars/vlans.yaml (add/update only; use --check to preview)
+ansible-vlans *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/vlans.yaml {{ARGS}}
+
 # Apply OPNsense interface assignments from infra/ansible/vars/interfaces.yaml (use --check to preview; WAN/opt5 need -e opnsense_legacy_force=true)
 ansible-interfaces *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/interfaces.yaml --diff {{ARGS}}

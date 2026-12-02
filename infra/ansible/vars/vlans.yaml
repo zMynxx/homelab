@@ -1,0 +1,9 @@
+---
+# OPNsense VLAN devices (Interfaces → Devices → VLAN), keyed by parent + tag.
+# Add/update only: VLANs are never deleted by Ansible (they're assigned to interfaces in
+# vars/interfaces.yaml, and VLAN 30 carries the management connection) — remove in the GUI.
+# vlanif is the device name referenced by the interface assignments; pcp = 802.1p priority.
+opnsense_vlans:
+  - {if: igc1, tag: "10", vlanif: vlan03, pcp: "0", proto: "", descr: Management}
+  - {if: igc1, tag: "20", vlanif: vlan01, pcp: "0", proto: "", descr: DMZ}
+  - {if: igc1, tag: "30", vlanif: vlan02, pcp: "0", proto: "", descr: Internal}

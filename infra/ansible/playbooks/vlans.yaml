@@ -1,0 +1,22 @@
+---
+# Reconfigures VLAN devices only when their settings change.
+- name: Manage OPNsense VLAN devices
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/vlans.yaml
+  roles:
+    - role: opnsense_model
+      vars:
+        opnsense_model_spec:
+          class: OPNsense\Interfaces\Vlan
+          collections:
+            - path: vlan
+              key: [if, tag]
+              exclusive: false
+              items: "{{ opnsense_vlans }}"
+        # Same as the GUI "Apply" on Interfaces → Devices → VLAN
+        opnsense_model_reload:
+          - interface vlan configure
+        opnsense_model_verify: ifconfig -g vlan
