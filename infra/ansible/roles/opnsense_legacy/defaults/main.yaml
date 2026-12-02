@@ -1,0 +1,6 @@
+---
+opnsense_legacy_helper: /tmp/ansible-opnsense-legacy.php
+opnsense_legacy_force: false
+# configctl commands per touched item ("{item}" is replaced), then once after all items
+opnsense_legacy_reload_each: []
+opnsense_legacy_reload_after: []

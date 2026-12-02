@@ -1,0 +1,79 @@
+---
+# OPNsense interface assignments (Interfaces → Assignments / per-interface pages),
+# i.e. the legacy <interfaces> section of config.xml. Each entry is EXACT: fields
+# not listed are removed from the live interface. Values are config.xml strings.
+#
+# Guarded: changes to WAN and opt5 (the interface Ansible connects through) are
+# refused unless run with -e opnsense_legacy_force=true. Preview with --check.
+# VLAN devices (vlan01..03) are defined separately (Interfaces → Devices → VLAN).
+
+opnsense_interfaces_protected: [wan, opt5]
+
+opnsense_interfaces:
+  wan:
+    enable: "1"
+    if: igc0
+    descr: WAN
+    ipaddr: dhcp
+    ipaddrv6: dhcp6
+    dhcp6-ia-pd-len: "0"
+    gateway: WAN_GW
+    media: ""
+    mediaopt: ""
+    mtu: "1500"
+    lock: "0"
+  lan:
+    enable: "1"
+    if: igc1
+    descr: LAN
+    ipaddr: 192.168.1.1
+    subnet: "24"
+    ipaddrv6: track6
+    subnetv6: "64"
+    track6-interface: wan
+    track6-prefix-id: "0"
+    media: ""
+    mediaopt: ""
+    mtu: "1500"
+    lock: "0"
+  opt1:
+    enable: "1"
+    if: igc2
+    descr: OPT1
+    lock: "0"
+  opt2:
+    enable: "1"
+    if: igc3
+    descr: OPT2
+    mtu: "1500"
+    lock: "0"
+  opt3:
+    enable: "1"
+    if: wg0
+    descr: VPN
+    spoofmac: ""
+    lock: "1"
+  opt4:
+    enable: "1"
+    if: vlan01
+    descr: VLAN20_DMZ
+    ipaddr: 192.168.20.1
+    subnet: "24"
+    spoofmac: ""
+    lock: "0"
+  opt5:
+    enable: "1"
+    if: vlan02
+    descr: VLAN30_Internal
+    ipaddr: 192.168.30.1
+    subnet: "24"
+    spoofmac: ""
+    lock: "0"
+  opt6:
+    enable: "1"
+    if: vlan03
+    descr: VLAN10_Management
+    ipaddr: 192.168.10.1
+    subnet: "24"
+    spoofmac: ""
+    lock: "0"

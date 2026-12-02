@@ -6,6 +6,7 @@ Manages homelab servers outside the Talos cluster:
 - **LXC** — deploy containers on Proxmox from [community-scripts](https://github.com/community-scripts/ProxmoxVE)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
+- **OPNsense interfaces** — interface assignments and addressing (guarded: WAN + management link)
 - **Unbound** — resolver behind AdGuard (DoT upstreams, DNSSEC, host overrides) on OPNsense
 
 ## Layout
@@ -22,6 +23,7 @@ vars/
   lxc.yaml               # desired LXC containers
   routes.yaml            # desired Caddy routes
   adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
+  interfaces.yaml        # OPNsense interface assignments (exact per interface)
   unbound.yaml           # Unbound general settings, DoT forwarders, host overrides
 roles/
   admin_user/            # ansible user, authorized keys, NOPASSWD sudo
@@ -32,9 +34,10 @@ roles/
   proxmox_lxc/           # (stub) run community-script unattended, idempotent by ctid
   adguard/               # merge owned keys into AdGuardHome.yaml, validate, restart, verify, rollback
   opnsense_model/         # set OPNsense MVC model fields over SSH (GUI validation, config backup)
+  opnsense_legacy/       # manage flat legacy config.xml sections over SSH (diff, guards, backup)
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  lxc.yaml  routes.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  interfaces.yaml  lxc.yaml  routes.yaml
 ```
 
 ## Setup
@@ -70,13 +73,14 @@ just ansible-lxc
 just ansible-routes
 just ansible-adguard --check                      # preview AdGuard changes
 just ansible-adguard
+just ansible-interfaces --check                   # preview interface changes
 just ansible-unbound --check                      # preview Unbound changes
 just ansible-unbound
 ```
 
 ## Status
 
-- Maintenance, Caddy routes, AdGuard, Unbound: working (routes: firewall, ntop, argocd, kanidm, adguard)
+- Maintenance, Caddy routes, AdGuard, Unbound, OPNsense interfaces: working (routes: firewall, ntop, argocd, kanidm, adguard)
 - LXC: stubbed (prints what it would do)
 
 AdGuard details: [network/ADGUARD_SETUP.md](../../network/ADGUARD_SETUP.md).
