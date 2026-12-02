@@ -1,0 +1,97 @@
+---
+# CrowdSec + Q-Feeds on OPNsense. Services are reconfigured only when settings change.
+- name: Manage OPNsense security plugins
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/security.yaml
+  tasks:
+    - name: Read installed and registered plugins
+      ansible.builtin.shell: |
+        set -o pipefail
+        pkg query '%n' | grep '^os-' | sort
+        echo ---
+        python3 -c 'import xml.etree.ElementTree as E
+        p = E.parse("/conf/config.xml").getroot().findtext("system/firmware/plugins")
+        print("\n".join(sorted(p.split(","))))'
+      args:
+        executable: /bin/sh
+      register: security_plugins
+      changed_when: false
+      check_mode: false
+
+    - name: Report plugin drift
+      ansible.builtin.debug:
+        msg:
+          not_installed: "{{ opnsense_plugins | difference(installed) }}"
+          not_declared: "{{ installed | difference(opnsense_plugins) }}"
+          registered_not_installed: "{{ registered | difference(installed) }}"
+          installed_not_registered: "{{ installed | difference(registered) }}"
+      vars:
+        installed: "{{ security_plugins.stdout.split('---')[0].split() }}"
+        registered: "{{ security_plugins.stdout.split('---')[1].split() }}"
+      when: >-
+        opnsense_plugins | symmetric_difference(installed) | length > 0
+        or registered | symmetric_difference(installed) | length > 0
+
+    - name: CrowdSec settings
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec:
+          class: OPNsense\CrowdSec\General
+          fields: "{{ crowdsec_general | combine({'enroll_key': crowdsec_enroll_key}) }}"
+          secret: [enroll_key]
+        opnsense_model_reload:
+          - crowdsec reconfigure
+        opnsense_model_verify: cscli lapi status
+
+    - name: List CrowdSec collections
+      ansible.builtin.command: cscli collections list -o json
+      register: security_collections
+      changed_when: false
+      check_mode: false
+
+    - name: Install missing CrowdSec collections
+      ansible.builtin.command: cscli collections install {{ item }}
+      loop: "{{ crowdsec_collections | difference(installed) }}"
+      vars:
+        installed: "{{ (security_collections.stdout | from_json).collections | map(attribute='name') | list }}"
+      changed_when: true
+      notify: Reload CrowdSec
+
+    - name: Report undeclared CrowdSec collections
+      ansible.builtin.debug:
+        msg: "Installed but not declared: {{ extra }}"
+      vars:
+        extra: "{{ (security_collections.stdout | from_json).collections | map(attribute='name') | list | difference(crowdsec_collections) }}"
+      when: extra | length > 0
+
+    - name: Build Q-Feeds fields
+      ansible.builtin.set_fact:
+        qfeeds_fields: >-
+          {{ dict(general.keys() | map('regex_replace', '^', 'general.') | zip(general.values()))
+             | combine(dict(qfeeds_unbound.keys() | map('regex_replace', '^', 'unbound.') | zip(qfeeds_unbound.values()))) }}
+      vars:
+        general: "{{ qfeeds_general | combine({'apikey': qfeeds_api_key}) }}"
+      no_log: true
+
+    - name: Q-Feeds settings
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec:
+          class: OPNsense\QFeeds\Connector
+          fields: "{{ qfeeds_fields }}"
+          secret: [general.apikey]
+        # Same as the GUI "Apply"
+        opnsense_model_reload:
+          - template reload OPNsense/QFeeds
+          - qfeeds reconfigure
+        opnsense_model_verify: pfctl -t __qfeeds_malware_ip -T show
+
+  handlers:
+    - name: Reload CrowdSec
+      ansible.builtin.command: configctl crowdsec reload
+      changed_when: true

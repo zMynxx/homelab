@@ -6,7 +6,7 @@
  *
  * Usage: cd /usr/local/opnsense/mvc && php opnsense_model.php < spec.json
  * Spec:
- *   {"class": "OPNsense\\Unbound\\Unbound", "apply": false,
+ *   {"class": "OPNsense\\Unbound\\Unbound", "apply": false, "secret": ["general.apikey"],
  *    "fields": {"general.port": "5353"},
  *    "collections": [{"path": "dots.dot", "key": ["server", "port"], "exclusive": true,
  *                     "items": [{"server": "9.9.9.9", "port": "853", ...}]}]}
@@ -23,6 +23,7 @@ if (!is_array($spec) || empty($spec['class'])) {
 
 $mdl = new $spec['class']();
 $changes = [];
+$secret = $spec['secret'] ?? [];
 
 function item_key($item, $key)
 {
@@ -36,7 +37,9 @@ foreach ($spec['fields'] ?? [] as $path => $value) {
         exit(2);
     }
     if ((string)$node !== (string)$value) {
-        $changes[] = sprintf('%s: %s -> %s', $path, (string)$node, $value);
+        $changes[] = in_array($path, $secret)
+            ? sprintf('%s: <redacted> changed', $path)
+            : sprintf('%s: %s -> %s', $path, (string)$node, $value);
         $node->setValue((string)$value);
     }
 }
