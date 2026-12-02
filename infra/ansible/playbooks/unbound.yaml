@@ -9,23 +9,7 @@
   roles:
     - role: opnsense_model
       vars:
-        opnsense_model_spec:
-          class: OPNsense\Unbound\Unbound
-          fields: "{{ dict(unbound_general | dict2items | map(attribute='key') | map('regex_replace', '^', 'general.')
-                     | zip(unbound_general.values())) }}"
-          collections:
-            - path: dots.dot
-              key: [server, port]
-              exclusive: true
-              items: >-
-                {{ unbound_dot_servers
-                   | map('combine', {'enabled': '1', 'type': 'dot', 'domain': '', 'port': '853'})
-                   | list }}
-            - path: hosts.host
-              key: [hostname, domain, rr]
-              exclusive: true
-              items: >-
-                {{ unbound_host_overrides | map('combine', {'enabled': '1', 'rr': 'A'}) | list }}
+        opnsense_model_spec: "{{ unbound_model_spec }}"
         # Same as the GUI "Apply" on the General page
         opnsense_model_reload:
           - dns reload

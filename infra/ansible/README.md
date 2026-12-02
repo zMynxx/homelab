@@ -6,6 +6,7 @@ Manages homelab servers outside the Talos cluster:
 - **LXC** — deploy containers on Proxmox from [community-scripts](https://github.com/community-scripts/ProxmoxVE)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
+- **OPNsense DHCP** — dnsmasq ranges + static hosts (replaced ISC); Unbound forwards local names to it
 - **OPNsense firewall** — aliases, filter rules and outbound NAT, exclusive, with a timed auto-restore on every apply
 - **OPNsense VLANs** — VLAN devices on the trunk (add/update only)
 - **OPNsense interfaces** — interface assignments and addressing (guarded: WAN + management link)
@@ -26,6 +27,7 @@ vars/
   lxc.yaml               # desired LXC containers
   routes.yaml            # desired Caddy routes
   adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
+  dhcp.yaml              # dnsmasq settings, DHCP ranges, static hosts
   firewall.yaml          # OPNsense aliases, ordered filter rules, outbound NAT (exclusive)
   vlans.yaml             # OPNsense VLAN devices (parent, tag, device name)
   interfaces.yaml        # OPNsense interface assignments (exact per interface)
@@ -41,9 +43,10 @@ roles/
   adguard/               # merge owned keys into AdGuardHome.yaml, validate, restart, verify, rollback
   opnsense_model/         # set OPNsense MVC model fields over SSH (GUI validation, config backup)
   opnsense_legacy/       # manage flat legacy config.xml sections over SSH (diff, guards, backup)
+  opnsense_rollback/     # timed config.xml auto-restore (arm/disarm/restore) for risky applies
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  routes.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  routes.yaml
 ```
 
 ## Setup
@@ -79,6 +82,7 @@ just ansible-lxc
 just ansible-routes
 just ansible-adguard --check                      # preview AdGuard changes
 just ansible-adguard
+just ansible-dhcp --check                         # preview DHCP/dnsmasq changes
 just ansible-firewall --check                     # preview alias/rule changes
 just ansible-vlans --check                        # preview VLAN device changes
 just ansible-interfaces --check                   # preview interface changes
@@ -89,9 +93,9 @@ just ansible-unbound
 
 ## Status
 
-- Maintenance, Caddy routes, AdGuard, Unbound, OPNsense firewall, VLANs, interfaces + security plugins: working
+- Maintenance, Caddy routes, AdGuard, Unbound, OPNsense DHCP, firewall, VLANs, interfaces + security plugins: working
 - `network/ansible` (API-based VLANs/aliases/firewall rules) is legacy, kept until fully ported
-- Not yet managed: DHCP (ISC)
+- ISC DHCP is disabled (plugin + leftover config still to remove)
 
 Firewall applies: `playbooks/firewall.yaml` saves a copy of `config.xml` and arms a 3-minute
 auto-restore on the box before writing, reloads pf, then verifies over a **new** SSH connection

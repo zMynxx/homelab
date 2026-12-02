@@ -8,8 +8,8 @@ unbound_general:
   enabled: "1"
   port: "5353"           # AdGuard owns :53
   dnssec: "1"
-  regdhcp: "1"           # register DHCP leases (hostnames for AdGuard)
-  regdhcpstatic: "1"     # register DHCP static mappings
+  regdhcp: "0"           # ISC-only; DHCP hostnames now come from dnsmasq (see below)
+  regdhcpstatic: "0"
   noreglladdr6: "1"      # don't register IPv6 link-local addresses
 
 # DNS over TLS forwarders (Services → Unbound DNS → DNS over TLS). Exclusive: others are removed.
@@ -25,3 +25,34 @@ unbound_dot_servers:
 unbound_host_overrides:
   - {hostname: tinyca, domain: opnsense.internal, server: 192.168.10.37, description: TinyCA ACME server}
   - {hostname: turing, domain: opnsense.internal, server: 192.168.30.102, description: TuringPi2 BMC}
+
+# Query forwarding (Services → Unbound DNS → Query Forwarding): local names and reverse
+# zones go to dnsmasq (DHCP leases + static hosts, vars/dhcp.yaml). OPNsense adds
+# domain-insecure + private-domain (typetransparent for reverse zones) automatically.
+unbound_forward_server: 127.0.0.1
+unbound_forward_port: "53053"
+unbound_forward_domains:
+  - opnsense.internal
+  - 1.168.192.in-addr.arpa
+  - 10.168.192.in-addr.arpa
+  - 20.168.192.in-addr.arpa
+  - 30.168.192.in-addr.arpa
+
+# Model spec shared by playbooks/unbound.yaml and playbooks/dhcp.yaml
+unbound_model_spec:
+  class: OPNsense\Unbound\Unbound
+  fields: "{{ dict(unbound_general.keys() | map('regex_replace', '^', 'general.') | zip(unbound_general.values())) }}"
+  collections:
+    - path: dots.dot
+      key: [type, domain, server, port]
+      exclusive: true
+      items: >-
+        {{ unbound_dot_servers | map('combine', {'enabled': '1', 'type': 'dot', 'domain': '', 'port': '853'}) | list
+           + unbound_forward_domains | map('community.general.dict_kv', 'domain')
+             | map('combine', {'enabled': '1', 'type': 'forward', 'server': unbound_forward_server,
+                               'port': unbound_forward_port, 'verify': '', 'description': 'dnsmasq (DHCP names)'})
+             | list }}
+    - path: hosts.host
+      key: [hostname, domain, rr]
+      exclusive: true
+      items: "{{ unbound_host_overrides | map('combine', {'enabled': '1', 'rr': 'A'}) | list }}"

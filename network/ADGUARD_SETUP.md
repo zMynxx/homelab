@@ -27,14 +27,16 @@ vars file instead.
 Follows the AdGuard + Unbound layout from
 [windgate.net](https://windgate.net/setup-adguard-home-opnsense-adblocker/):
 clients → AdGuard (:53, filtering) → Unbound (`127.0.0.1:5353`: DNSSEC, DNS-over-TLS to
-Quad9/Cloudflare, DHCP-registered hostnames). Private reverse DNS also goes to Unbound;
+Quad9/Cloudflare) → dnsmasq (`127.0.0.1:53053`, DHCP leases + static hosts, for
+`opnsense.internal` and the 192.168.x reverse zones). Private reverse DNS also goes to Unbound;
 Quad9 DoH is only a fallback.
 
 - **Caddy hosts:** every route in `infra/ansible/vars/routes.yaml` (plus
   `adguard_extra_caddy_hosts`, e.g. the GUI-defined `oauth2proxy`) gets a `$dnsrewrite` rule
   per VLAN answering with that VLAN's OPNsense address (`adguard_vlans`).
   `just ansible-routes` updates Caddy and these rules together. DMZ gets no answers.
-- **Everything else** under `opnsense.internal` (DHCP leases like `pve`, `turingpi-1`) is
+- **Everything else** under `opnsense.internal` (DHCP leases and static hosts like `pve`,
+  `turingpi-1`, defined in `infra/ansible/vars/dhcp.yaml`) is forwarded by Unbound to dnsmasq and
   answered by Unbound; unknown names are NXDOMAIN.
 - **Static hosts** without a DHCP lease (tinyca, turing) are Unbound host overrides in
   `infra/ansible/vars/unbound.yaml`; `adguard_records` (exact AdGuard rewrites) is empty.
@@ -42,7 +44,7 @@ Quad9 DoH is only a fallback.
 ## Unbound (Ansible-managed)
 
 `infra/ansible/vars/unbound.yaml` → `just ansible-unbound` (`--check` to preview):
-port 5353, DNSSEC, DHCP lease + static mapping registration, the 6 DNS-over-TLS forwarders
+port 5353, DNSSEC, query forwarding of local names to dnsmasq, the 6 DNS-over-TLS forwarders
 (Quad9 + Cloudflare) and host overrides. Applied over SSH through OPNsense's own Unbound
 model (`roles/opnsense_model`: same validation as the GUI, `config.xml` backup on save),
 then `configctl dns reload` + `unbound restart`. The DoT list and host overrides are

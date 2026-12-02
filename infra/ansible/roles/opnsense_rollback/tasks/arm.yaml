@@ -1,0 +1,16 @@
+---
+# Saves config.xml and starts a timer that restores it unless disarm runs first.
+- name: Save rollback copy of config.xml
+  ansible.builtin.copy:
+    src: /conf/config.xml
+    dest: "{{ opnsense_rollback_file }}"
+    remote_src: true
+    mode: "0600"
+
+- name: Arm auto-restore
+  ansible.builtin.shell: >-
+    daemon -p {{ opnsense_rollback_pid }} sh -c
+    'sleep {{ opnsense_rollback_seconds }} && cp {{ opnsense_rollback_file }} /conf/config.xml
+    {% for cmd in opnsense_rollback_reload %}; configctl {{ cmd }}{% endfor %}
+    ; logger -t ansible "auto-restore executed"'
+  changed_when: true
