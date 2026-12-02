@@ -6,6 +6,7 @@ Manages homelab servers outside the Talos cluster:
 - **LXC** — deploy containers on Proxmox from [community-scripts](https://github.com/community-scripts/ProxmoxVE)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
+- **OPNsense VLANs** — VLAN devices on the trunk (add/update only)
 - **OPNsense interfaces** — interface assignments and addressing (guarded: WAN + management link)
 - **OPNsense security** — CrowdSec, Q-Feeds settings, CrowdSec hub collections, plugin drift report
 - **Unbound** — resolver behind AdGuard (DoT upstreams, DNSSEC, host overrides) on OPNsense
@@ -24,6 +25,7 @@ vars/
   lxc.yaml               # desired LXC containers
   routes.yaml            # desired Caddy routes
   adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
+  vlans.yaml             # OPNsense VLAN devices (parent, tag, device name)
   interfaces.yaml        # OPNsense interface assignments (exact per interface)
   security.yaml          # plugin list, CrowdSec settings + collections, Q-Feeds settings
   unbound.yaml           # Unbound general settings, DoT forwarders, host overrides
@@ -39,7 +41,7 @@ roles/
   opnsense_legacy/       # manage flat legacy config.xml sections over SSH (diff, guards, backup)
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  interfaces.yaml  security.yaml  lxc.yaml  routes.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  routes.yaml
 ```
 
 ## Setup
@@ -75,6 +77,7 @@ just ansible-lxc
 just ansible-routes
 just ansible-adguard --check                      # preview AdGuard changes
 just ansible-adguard
+just ansible-vlans --check                        # preview VLAN device changes
 just ansible-interfaces --check                   # preview interface changes
 just ansible-security --check                     # preview CrowdSec / Q-Feeds changes
 just ansible-unbound --check                      # preview Unbound changes
@@ -83,7 +86,8 @@ just ansible-unbound
 
 ## Status
 
-- Maintenance, Caddy routes, AdGuard, Unbound, OPNsense interfaces + security plugins: working (routes: firewall, ntop, argocd, kanidm, adguard)
+- Maintenance, Caddy routes, AdGuard, Unbound, OPNsense VLANs, interfaces + security plugins: working
+- `network/ansible` (API-based VLANs/aliases/firewall rules) is legacy, kept until fully ported (routes: firewall, ntop, argocd, kanidm, adguard)
 - LXC: stubbed (prints what it would do)
 
 AdGuard details: [network/ADGUARD_SETUP.md](../../network/ADGUARD_SETUP.md).
