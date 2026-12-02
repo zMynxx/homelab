@@ -51,12 +51,18 @@ foreach ($spec['collections'] ?? [] as $coll) {
         exit(2);
     }
     $existing = [];
+    $duplicates = [];  // live items sharing a key with an earlier one
     foreach ($array->iterateItems() as $uuid => $node) {
         $fields = [];
         foreach ($node->iterateItems() as $name => $field) {
             $fields[$name] = (string)$field;
         }
-        $existing[item_key($fields, $coll['key'])] = ['uuid' => $uuid, 'node' => $node, 'fields' => $fields];
+        $k = item_key($fields, $coll['key']);
+        if (isset($existing[$k])) {
+            $duplicates[] = ['key' => $k, 'uuid' => $uuid];
+            continue;
+        }
+        $existing[$k] = ['uuid' => $uuid, 'node' => $node, 'fields' => $fields];
     }
     $wanted = [];
     foreach ($coll['items'] as $item) {
@@ -77,11 +83,20 @@ foreach ($spec['collections'] ?? [] as $coll) {
     }
     if (!empty($coll['exclusive'])) {
         foreach ($existing as $k => $e) {
-            if (!isset($wanted[$k])) {
+            // Virtual items (built-in/plugin runtime entries) have name-based ids, never UUIDs
+            $persisted = preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $e['uuid']);
+            if (!isset($wanted[$k]) && $persisted) {
                 $changes[] = sprintf('%s: remove %s', $coll['path'], $k);
                 $array->del($e['uuid']);
             }
         }
+        foreach ($duplicates as $d) {
+            $changes[] = sprintf('%s: remove duplicate %s (%s)', $coll['path'], $d['key'], $d['uuid']);
+            $array->del($d['uuid']);
+        }
+    } elseif (!empty($duplicates)) {
+        fwrite(STDERR, "duplicate keys in {$coll['path']}: " . implode(', ', array_column($duplicates, 'key')) . "\n");
+        exit(2);
     }
 }
 
