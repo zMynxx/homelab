@@ -7,6 +7,14 @@
   vars_files:
     - ../vars/security.yaml
   tasks:
+    # Same as System → Firmware → Plugins → uninstall: pkg remove + unregister + autoremove
+    - name: Remove unwanted plugins
+      ansible.builtin.shell: >-
+        if pkg info -e {{ item }}; then /usr/local/opnsense/scripts/firmware/remove.sh {{ item }} && echo REMOVED; fi
+      loop: "{{ opnsense_plugins_absent }}"
+      register: security_removed
+      changed_when: "'REMOVED' in security_removed.stdout"
+
     - name: Read installed and registered plugins
       ansible.builtin.shell: |
         set -o pipefail

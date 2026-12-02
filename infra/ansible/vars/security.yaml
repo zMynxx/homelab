@@ -10,13 +10,15 @@ opnsense_plugins:
   - os-caddy
   - os-crowdsec
   - os-ddclient
-  - os-isc-dhcp
   - os-ntopng
   - os-q-feeds-connector
   - os-redis
   - os-speedtest-community
   - os-tailscale
   - os-theme-cicada
+# Plugins that must NOT be installed (removed with OPNsense's firmware remove script)
+opnsense_plugins_absent:
+  - os-isc-dhcp            # replaced by dnsmasq (vars/dhcp.yaml)
 # Installed plugins OPNsense never registers (their metadata lists themselves as a conflict)
 opnsense_plugins_unregistered:
   - os-speedtest-community

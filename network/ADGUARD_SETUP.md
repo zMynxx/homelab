@@ -36,10 +36,10 @@ Quad9 DoH is only a fallback.
   per VLAN answering with that VLAN's OPNsense address (`adguard_vlans`).
   `just ansible-routes` updates Caddy and these rules together. DMZ gets no answers.
 - **Everything else** under `opnsense.internal` (DHCP leases and static hosts like `pve`,
-  `turingpi-1`, defined in `infra/ansible/vars/dhcp.yaml`) is forwarded by Unbound to dnsmasq and
-  answered by Unbound; unknown names are NXDOMAIN.
-- **Static hosts** without a DHCP lease (tinyca, turing) are Unbound host overrides in
-  `infra/ansible/vars/unbound.yaml`; `adguard_records` (exact AdGuard rewrites) is empty.
+  `turingpi-1`, defined in `infra/ansible/vars/dhcp.yaml`) is forwarded by Unbound to dnsmasq;
+  unknown names are NXDOMAIN.
+- **Static hosts** are dnsmasq static leases (`infra/ansible/vars/dhcp.yaml`). Unbound host
+  overrides (`vars/unbound.yaml`) are only for names without a lease (e.g. `turing`).
 
 ## Unbound (Ansible-managed)
 
