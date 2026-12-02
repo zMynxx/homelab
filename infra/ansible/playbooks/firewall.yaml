@@ -1,5 +1,5 @@
 ---
-# OPNsense aliases + filter rules (exclusive). Flow:
+# OPNsense aliases, filter rules and outbound NAT (exclusive). Flow:
 #   plan → arm auto-restore → write aliases, rules (and flush legacy rules) → filter reload
 #   → verify over a NEW SSH connection + DNS → disarm.
 # If verification fails the previous config.xml is restored immediately; if Ansible loses the
@@ -26,11 +26,17 @@
           items: "{{ firewall_alias_items }}"
     firewall_rule_spec:
       class: OPNsense\Firewall\Filter
+      fields:
+        general.snat_mode: "{{ firewall_snat_mode }}"
       collections:
         - path: rules.rule
           key: [description]
           exclusive: true
           items: "{{ firewall_rule_items }}"
+        - path: snatrules.rule
+          key: [description]
+          exclusive: true
+          items: "{{ firewall_snat_items }}"
   tasks:
     - name: Join alias content (list in vars, newline-separated in OPNsense)
       ansible.builtin.set_fact:
@@ -47,6 +53,16 @@
       vars:
         seq: "{{ ((idx + 1) * 10) | string }}"
       loop: "{{ firewall_rules }}"
+      loop_control:
+        index_var: idx
+        label: "{{ item.description }}"
+
+    - name: Assign outbound NAT sequence by list position
+      ansible.builtin.set_fact:
+        firewall_snat_items: "{{ firewall_snat_items | default([]) + [firewall_snat_defaults | combine(item, {'sequence': seq})] }}"
+      vars:
+        seq: "{{ ((idx + 1) * 10) | string }}"
+      loop: "{{ firewall_snat_rules }}"
       loop_control:
         index_var: idx
         label: "{{ item.description }}"
@@ -69,8 +85,10 @@
         opnsense_model_spec: "{{ firewall_rule_spec }}"
         opnsense_model_apply: false
 
-    - name: Count legacy filter rules
-      ansible.builtin.command: python3 -c 'import xml.etree.ElementTree as E; print(len(E.parse("/conf/config.xml").findall("filter/rule")))'
+    - name: Count legacy filter + outbound NAT rules
+      ansible.builtin.command: >-
+        python3 -c 'import xml.etree.ElementTree as E; r = E.parse("/conf/config.xml");
+        print(len(r.findall("filter/rule")) + len(r.findall("nat/outbound/rule")))'
       register: firewall_legacy_count
       changed_when: false
       check_mode: false
@@ -83,7 +101,7 @@
 
     - name: Report legacy rules to be migrated
       ansible.builtin.debug:
-        msg: "{{ firewall_legacy_count.stdout }} legacy filter rules will be removed (declared in vars/firewall.yaml)"
+        msg: "{{ firewall_legacy_count.stdout }} legacy filter/outbound NAT rules will be removed (declared in vars/firewall.yaml)"
       when: firewall_legacy_count.stdout | int > 0
 
     - name: Apply firewall changes
@@ -91,8 +109,8 @@
         - firewall_changed | bool
         - not ansible_check_mode
       block:
-        - name: Snapshot compiled ruleset (labels stripped)
-          ansible.builtin.shell: set -o pipefail; pfctl -sr | sed -E 's/ label "[^"]*"//' | tee /tmp/ansible-pf-before.txt
+        - name: Snapshot compiled NAT + filter ruleset (labels stripped)
+          ansible.builtin.shell: set -o pipefail; { pfctl -sn; pfctl -sr; } | sed -E 's/ label "[^"]*"//' | tee /tmp/ansible-pf-before.txt
           register: firewall_pf_before
           changed_when: false
 
@@ -122,11 +140,11 @@
           vars:
             opnsense_model_spec: "{{ firewall_rule_spec }}"
 
-        - name: Remove legacy filter rules (now declared in the rule model)
+        - name: Remove legacy filter + outbound NAT rules (now declared in the model)
           ansible.builtin.command:
             cmd: >-
               php -r 'require_once("script/load_phalcon.php");
-              (new OPNsense\Core\ConfigMaintenance())->delItem("filter.rule");
+              $m = new OPNsense\Core\ConfigMaintenance(); $m->delItem("filter.rule"); $m->delItem("nat.outbound.rule");
               OPNsense\Core\Config::getInstance()->save();'
             chdir: /usr/local/opnsense/mvc
           changed_when: true
@@ -150,7 +168,7 @@
           changed_when: false
 
         - name: Snapshot compiled ruleset after reload
-          ansible.builtin.shell: set -o pipefail; pfctl -sr | sed -E 's/ label "[^"]*"//' > /tmp/ansible-pf-after.txt
+          ansible.builtin.shell: set -o pipefail; { pfctl -sn; pfctl -sr; } | sed -E 's/ label "[^"]*"//' > /tmp/ansible-pf-after.txt
           changed_when: false
 
         # Rules on different interfaces never match the same packet, so compare the ordered

@@ -6,7 +6,7 @@ Manages homelab servers outside the Talos cluster:
 - **LXC** — deploy containers on Proxmox from [community-scripts](https://github.com/community-scripts/ProxmoxVE)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
-- **OPNsense firewall** — aliases + filter rules, exclusive, with a timed auto-restore on every apply
+- **OPNsense firewall** — aliases, filter rules and outbound NAT, exclusive, with a timed auto-restore on every apply
 - **OPNsense VLANs** — VLAN devices on the trunk (add/update only)
 - **OPNsense interfaces** — interface assignments and addressing (guarded: WAN + management link)
 - **OPNsense security** — CrowdSec, Q-Feeds settings, CrowdSec hub collections, plugin drift report
@@ -26,7 +26,7 @@ vars/
   lxc.yaml               # desired LXC containers
   routes.yaml            # desired Caddy routes
   adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
-  firewall.yaml          # OPNsense aliases + ordered filter rules (exclusive)
+  firewall.yaml          # OPNsense aliases, ordered filter rules, outbound NAT (exclusive)
   vlans.yaml             # OPNsense VLAN devices (parent, tag, device name)
   interfaces.yaml        # OPNsense interface assignments (exact per interface)
   security.yaml          # plugin list, CrowdSec settings + collections, Q-Feeds settings
@@ -91,13 +91,13 @@ just ansible-unbound
 
 - Maintenance, Caddy routes, AdGuard, Unbound, OPNsense firewall, VLANs, interfaces + security plugins: working
 - `network/ansible` (API-based VLANs/aliases/firewall rules) is legacy, kept until fully ported
-- Not yet managed: outbound NAT (hybrid mode, 1 legacy rule), DHCP (ISC)
+- Not yet managed: DHCP (ISC)
 
 Firewall applies: `playbooks/firewall.yaml` saves a copy of `config.xml` and arms a 3-minute
 auto-restore on the box before writing, reloads pf, then verifies over a **new** SSH connection
 plus DNS and only then disarms. A failed check restores immediately; a lost connection is
 restored by the timer. `-e firewall_expect_identical_ruleset=true` also requires the compiled
-pf ruleset to be unchanged per interface (for refactors). (routes: firewall, ntop, argocd, kanidm, adguard)
+pf NAT + filter ruleset to be unchanged per interface (for refactors). (routes: firewall, ntop, argocd, kanidm, adguard)
 - LXC: stubbed (prints what it would do)
 
 AdGuard details: [network/ADGUARD_SETUP.md](../../network/ADGUARD_SETUP.md).
