@@ -95,7 +95,7 @@ just ansible-unbound
 
 - Maintenance, Caddy routes, AdGuard, Unbound, OPNsense DHCP, firewall, VLANs, interfaces + security plugins: working
 - `network/ansible` (API-based VLANs/aliases/firewall rules) is legacy, kept until fully ported
-- ISC DHCP is disabled (plugin + leftover config still to remove)
+- ISC DHCP removed (plugin uninstalled via `opnsense_plugins_absent`, config section deleted)
 
 Firewall applies: `playbooks/firewall.yaml` saves a copy of `config.xml` and arms a 3-minute
 auto-restore on the box before writing, reloads pf, then verifies over a **new** SSH connection

@@ -23,7 +23,6 @@ unbound_dot_servers:
 
 # Host overrides for static hosts without DHCP leases. Exclusive: others are removed.
 unbound_host_overrides:
-  - {hostname: tinyca, domain: opnsense.internal, server: 192.168.10.37, description: TinyCA ACME server}
   - {hostname: turing, domain: opnsense.internal, server: 192.168.30.102, description: TuringPi2 BMC}
 
 # Query forwarding (Services → Unbound DNS → Query Forwarding): local names and reverse

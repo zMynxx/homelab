@@ -48,6 +48,21 @@
       changed_when: false
       check_mode: false
 
+    - name: Check for leftover ISC DHCP config
+      ansible.builtin.command: python3 -c 'import xml.etree.ElementTree as E; print(E.parse("/conf/config.xml").getroot().find("dhcpd") is not None)'
+      register: dhcp_isc_section
+      changed_when: false
+      check_mode: false
+
+    - name: Decide on ISC config removal
+      ansible.builtin.set_fact:
+        dhcp_isc_leftover: "{{ dhcp_isc_section.stdout == 'True' and dhcp_isc_enabled.stdout | int == 0 }}"
+
+    - name: Report leftover ISC config
+      ansible.builtin.debug:
+        msg: The unused <dhcpd> (ISC) section will be removed from config.xml
+      when: dhcp_isc_leftover | bool
+
     - name: Report ISC cutover
       ansible.builtin.debug:
         msg: "ISC DHCP is enabled on {{ dhcp_isc_enabled.stdout }} interface(s) and will be disabled"
@@ -56,7 +71,7 @@
     - name: Apply DHCP changes
       when:
         - dhcp_dnsmasq_changes | length > 0 or opnsense_model_result.changes | length > 0
-          or dhcp_isc_enabled.stdout | int > 0
+          or dhcp_isc_enabled.stdout | int > 0 or dhcp_isc_leftover | bool
         - not ansible_check_mode
       block:
         - name: Arm auto-restore
@@ -154,6 +169,16 @@
           register: dhcp_pub
           failed_when: dhcp_pub.stdout_lines | length == 0
           changed_when: false
+
+        - name: Remove leftover ISC DHCP config (ISC is disabled everywhere)
+          ansible.builtin.command:
+            cmd: >-
+              php -r 'require_once("script/load_phalcon.php");
+              (new OPNsense\Core\ConfigMaintenance())->delItem("dhcpd");
+              OPNsense\Core\Config::getInstance()->save();'
+            chdir: /usr/local/opnsense/mvc
+          changed_when: true
+          when: dhcp_isc_leftover | bool
 
         - name: Disarm auto-restore
           ansible.builtin.include_role:
