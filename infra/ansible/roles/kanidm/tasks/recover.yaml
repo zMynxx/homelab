@@ -1,0 +1,32 @@
+---
+# One-time: generate admin / idm_admin passwords and store them SOPS-encrypted in
+# inventory/host_vars/<host>/secrets.sops.yaml. Skipped once they exist there.
+- name: Recover the built-in accounts
+  ansible.builtin.command: podman exec kanidm kanidmd recover-account {{ item }} -c /data/server.toml
+  loop: [admin, idm_admin]
+  register: kanidm_recover
+  changed_when: true
+  no_log: true
+
+# kanidmd prints (stdout): ... new_password: "<password>"
+- name: Extract the new passwords
+  ansible.builtin.set_fact:
+    kanidm_recovered: "{{ kanidm_recover.results | map(attribute='stdout') | map('regex_search', kanidm_pw_regex, '\\1') | list }}"
+  vars:
+    kanidm_pw_regex: 'new_password: "([^"]{16,})"'
+  no_log: true
+
+- name: Check both passwords were captured
+  ansible.builtin.assert:
+    that: kanidm_recovered | select('truthy') | list | length == 2
+    quiet: true
+
+- name: Store the passwords in SOPS
+  community.sops.sops_encrypt:
+    path: "{{ inventory_dir }}/host_vars/{{ inventory_hostname }}/secrets.sops.yaml"
+    content_yaml:
+      kanidm_admin_password: "{{ kanidm_recovered[0] | first }}"
+      kanidm_idm_admin_password: "{{ kanidm_recovered[1] | first }}"
+  delegate_to: localhost
+  become: false
+  no_log: true

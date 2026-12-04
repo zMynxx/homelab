@@ -1,6 +1,6 @@
 ---
 # Homelab inventory.
-# TODO: dedicated Ansible user + SSH key per host (currently ansible_user: root from group_vars/all).
+# Connection user: `ansible` (key in KeePassXC agent), created by playbooks/bootstrap.yaml.
 all:
   children:
     linux:
@@ -12,8 +12,12 @@ all:
         debian_hosts:
           hosts: {}
         lxc:
-          # LXC containers created by playbooks/lxc.yaml are added here
-          hosts: {}
+          # Proxmox containers (vars/lxc.yaml). Reached via `pct exec` on the host — no SSH inside.
+          hosts:
+            cockpit:
+              proxmox_vmid: 100
+            kanidm:
+              proxmox_vmid: 101
     firewalls:
       hosts:
         opnsense:

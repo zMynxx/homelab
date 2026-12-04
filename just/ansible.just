@@ -31,6 +31,10 @@ ansible-update-check *ARGS:
 ansible-lxc *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lxc.yaml --diff {{ARGS}}
 
+# Deploy/update Kanidm (Podman Quadlet) in its LXC; first run stores admin passwords in SOPS
+ansible-kanidm *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/kanidm.yaml --diff {{ARGS}}
+
 # Apply AdGuard Home config from infra/ansible/vars/adguard.yaml (restarts AdGuard only on change; use --check to preview)
 ansible-adguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml {{ARGS}}

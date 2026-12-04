@@ -1,0 +1,8 @@
+---
+# Containers are managed through the Proxmox host: SSH to pve as `ansible`, sudo pct exec.
+ansible_connection: community.proxmox.proxmox_pct_remote
+ansible_host: 192.168.30.50
+ansible_user: ansible
+# Commands already run as root inside the container — no sudo there
+ansible_become: false
+ansible_python_interpreter: /usr/bin/python3

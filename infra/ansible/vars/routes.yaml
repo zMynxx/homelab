@@ -30,12 +30,21 @@ caddy_routes:
       - 192.168.10.0/24
       - 192.168.30.0/24
 
+  # Cockpit on pve LXC 100 (HTTPS 9090, self-signed). Origins set in /etc/cockpit/cockpit.conf
+  - host: cockpit
+    upstream: https://192.168.30.60:9090
+    tls_skip_verify: true
+    allowed_cidrs:
+      - 192.168.10.0/24
+      - 192.168.30.0/24
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
 
+  # Kanidm in LXC 101 on pve (self-signed until TinyCA is back)
   - host: kanidm
-    upstream: https://192.168.30.201
+    upstream: https://192.168.30.61:8443
     tls_skip_verify: true
     tls_server_name: kanidm.opnsense.internal
 

@@ -1,0 +1,77 @@
+---
+- name: Install Podman
+  ansible.builtin.apt:
+    name: [podman, ca-certificates, curl]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Pull the Kanidm image (podman pull)
+  ansible.builtin.command: podman pull -q {{ kanidm_image }}
+  register: kanidm_pull
+  changed_when: false
+
+- name: Read the image's runtime user
+  ansible.builtin.command: podman image inspect --format '{{ "{{" }}.Config.User{{ "}}" }}' {{ kanidm_image }}
+  register: kanidm_image_user
+  changed_when: false
+
+- name: Create the data directory (owned by the image's user)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ (kanidm_image_user.stdout | default('', true) | split(':'))[0] | default('root', true) }}"
+    group: "{{ (kanidm_image_user.stdout | default('', true) | split(':'))[-1] | default('root', true) }}"
+    mode: "0750"
+  loop:
+    - "{{ kanidm_data_dir }}"
+    - "{{ kanidm_data_dir }}/backups"
+
+- name: Write server.toml
+  ansible.builtin.template:
+    src: server.toml.j2
+    dest: "{{ kanidm_data_dir }}/server.toml"
+    mode: "0440"
+  notify: Restart kanidm
+
+# Self-signed until TinyCA is back; Caddy connects with tls_skip_verify + tls_server_name
+- name: Generate a TLS certificate if none exists
+  ansible.builtin.command: >-
+    podman run --rm --user 0 -v {{ kanidm_data_dir }}:/data {{ kanidm_image }}
+    kanidmd cert-generate -c /data/server.toml
+  args:
+    creates: "{{ kanidm_data_dir }}/chain.pem"
+  notify: Restart kanidm
+
+- name: Hand the generated certificate to the image's user
+  ansible.builtin.file:
+    path: "{{ kanidm_data_dir }}/{{ item }}"
+    owner: "{{ (kanidm_image_user.stdout | default('', true) | split(':'))[0] | default('root', true) }}"
+    group: "{{ (kanidm_image_user.stdout | default('', true) | split(':'))[-1] | default('root', true) }}"
+  loop: [chain.pem, key.pem, ca.pem, cakey.pem]
+  failed_when: false
+
+- name: Install the Quadlet unit
+  ansible.builtin.template:
+    src: kanidm.container.j2
+    dest: /etc/containers/systemd/kanidm.container
+    mode: "0644"
+  notify: Restart kanidm
+
+- name: Start Kanidm
+  ansible.builtin.systemd_service:
+    name: kanidm
+    state: started
+    daemon_reload: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Kanidm to answer
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ kanidm_port }}/status"
+    validate_certs: false
+  register: kanidm_status
+  until: kanidm_status.status == 200
+  retries: 30
+  delay: 3

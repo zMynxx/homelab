@@ -1,0 +1,5 @@
+---
+# Homelab Root CA (public cert) from the TinyCA PKI export in SOPS — fingerprint-checked on the host
+step_cli_root_ca: >-
+  {{ lookup('community.sops.sops', inventory_dir ~ '/../../tinyca/pki/pki-export/pki-export.sops.yaml',
+            extract='["root_ca_crt"]') }}

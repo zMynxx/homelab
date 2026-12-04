@@ -1,0 +1,20 @@
+# Managed by Ansible (roles/kanidm) — Podman Quadlet, generates kanidm.service
+[Unit]
+Description=Kanidm identity provider
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=kanidm
+Image={{ kanidm_image }}
+Network=host
+Volume={{ kanidm_data_dir }}:/data
+HealthCmd=kanidmd healthcheck -c /data/server.toml
+HealthInterval=60s
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

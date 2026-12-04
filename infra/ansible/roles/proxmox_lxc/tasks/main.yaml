@@ -1,11 +1,72 @@
 ---
-# TODO: implement. Plan (input: `container`, one item of lxc_containers):
-#   1. `pct status {{ container.ctid }}` — skip if it exists (scripts are not idempotent);
-#      on state: absent, `pct stop` + `pct destroy` (destructive — gate behind a confirm var).
-#   2. Run `bash -c "$(curl -fsSL {{ proxmox_lxc_scripts_base_url }}/ct/{{ container.app }}.sh)"`
-#      unattended with var_* env overrides (var_ctid, var_cpu, var_ram, var_disk, var_net, ...).
-#      Verify the exact unattended-mode variables against the upstream build.func first.
-#   3. Add the new container to the `lxc` inventory group.
-- name: Placeholder
-  ansible.builtin.debug:
-    msg: "proxmox_lxc not implemented yet — would create {{ container.name }} (ctid {{ container.ctid }}) from ct/{{ container.app }}.sh"
+# Input: `container`, one item of lxc_containers (vars/lxc.yaml). Runs on the Proxmox host.
+- name: Check whether the CT exists — {{ container.ctid }}
+  ansible.builtin.command: pct status {{ container.ctid }}
+  register: proxmox_lxc_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Create CT {{ container.ctid }}
+  when: proxmox_lxc_status.rc != 0
+  block:
+    - name: Check for the container template
+      ansible.builtin.shell: set -o pipefail; pveam list {{ proxmox_lxc_template_storage }} | grep -q '{{ lxc_template }}'
+      register: proxmox_lxc_template
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Download the container template
+      ansible.builtin.command: pveam download {{ proxmox_lxc_template_storage }} {{ lxc_template }}
+      changed_when: true
+      when: proxmox_lxc_template.rc != 0
+
+    - name: Create the container (DHCP, fixed MAC for its static lease)
+      ansible.builtin.command:
+        argv: >-
+          {{ ['pct', 'create', container.ctid | string,
+              proxmox_lxc_template_storage ~ ':vztmpl/' ~ lxc_template,
+              '--hostname', container.hostname,
+              '--description', container.description | default(''),
+              '--cores', container.cores | default(1) | string,
+              '--memory', container.memory | default(512) | string,
+              '--swap', container.swap | default(512) | string,
+              '--rootfs', (container.storage | default(proxmox_lxc_storage)) ~ ':' ~ container.disk | default(8) | string,
+              '--net0', 'name=eth0,bridge=' ~ proxmox_lxc_bridge ~ ',hwaddr=' ~ container.hwaddr ~ ',ip=dhcp,type=veth',
+              '--features', container.features | default('nesting=1'),
+              '--unprivileged', '1', '--onboot', '1', '--ostype', 'debian',
+              '--timezone', 'host']
+             + (container.mounts | default({}) | dict2items | map(attribute='key') | map('regex_replace', '^', '--')
+                | zip(container.mounts | default({}) | dict2items | map(attribute='value')) | flatten) }}
+      changed_when: true
+
+- name: Check whether the CT is running — {{ container.ctid }}
+  ansible.builtin.command: pct status {{ container.ctid }}
+  register: proxmox_lxc_running
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or proxmox_lxc_status.rc == 0
+
+- name: Start CT {{ container.ctid }}
+  ansible.builtin.command: pct start {{ container.ctid }}
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - "'status: running' not in proxmox_lxc_running.stdout | default('')"
+
+- name: Wait for the CT network (DHCP lease + default route) — {{ container.ctid }}
+  ansible.builtin.command: pct exec {{ container.ctid }} -- ip -4 route show default
+  register: proxmox_lxc_route
+  until: proxmox_lxc_route.stdout | length > 0
+  retries: 60
+  delay: 3
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Ensure Python in the CT (Ansible via pct) — {{ container.ctid }}
+  ansible.builtin.command: >-
+    pct exec {{ container.ctid }} -- sh -c 'command -v python3 >/dev/null || (apt-get update -q && apt-get install -y -q python3)'
+  register: proxmox_lxc_python
+  changed_when: "'Setting up python3' in proxmox_lxc_python.stdout"
+  when: not ansible_check_mode

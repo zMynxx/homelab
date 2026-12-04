@@ -1,0 +1,17 @@
+# Managed by Ansible (roles/kanidm) — paths are inside the container (/data = {{ kanidm_data_dir }})
+version = "2"
+bindaddress = "0.0.0.0:{{ kanidm_port }}"
+db_path = "/data/kanidm.db"
+tls_chain = "/data/chain.pem"
+tls_key = "/data/key.pem"
+domain = "{{ kanidm_domain }}"
+origin = "{{ kanidm_origin }}"
+log_level = "info"
+
+[online_backup]
+path = "/data/backups/"
+schedule = "{{ kanidm_backup_schedule }}"
+versions = {{ kanidm_backup_versions }}
+
+[http_client_address_info]
+x-forward-for = {{ kanidm_trusted_proxies | to_json }}

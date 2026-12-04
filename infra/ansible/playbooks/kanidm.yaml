@@ -1,0 +1,13 @@
+---
+# Kanidm in LXC 101 (vars/lxc.yaml), reached via pct. Create the container first: just ansible-lxc
+- name: Kanidm identity provider
+  hosts: kanidm
+  gather_facts: false
+  roles:
+    - kanidm
+  post_tasks:
+    - name: Recover admin accounts into SOPS (first run only)
+      ansible.builtin.include_role:
+        name: kanidm
+        tasks_from: recover
+      when: kanidm_idm_admin_password is not defined
