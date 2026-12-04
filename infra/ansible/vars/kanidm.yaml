@@ -1,0 +1,55 @@
+---
+# Kanidm identities (playbooks/kanidm.yaml → roles/kanidm/tasks/identities.yaml).
+# Listed objects are created/updated; unlisted ones are left alone (built-ins exist).
+# OAuth2 client secrets are read back into inventory/host_vars/kanidm/secrets.sops.yaml
+# as kanidm_oauth2_secrets.<client>.
+
+kanidm_persons:
+  - name: lior
+    displayname: Lior Dux
+    mail: [lior.dux@develeap.com]
+
+kanidm_groups:
+  - {name: argocd-users, members: [lior]}
+  - {name: grafana-users, members: [lior]}
+  - {name: longhorn-users, members: [lior]}
+  - {name: zot-users, members: [lior]}
+  - {name: hubble-users, members: [lior]}
+  - {name: kiali-users, members: [lior]}
+
+kanidm_oauth2_clients:
+  - name: oauth2-proxy
+    displayname: OAuth2 Proxy
+    landing: https://oauth2proxy.opnsense.internal
+    redirects: [https://oauth2proxy.opnsense.internal/oauth2/callback]
+    scope_maps: {idm_all_persons: [openid, email, profile]}
+  - name: argocd
+    displayname: ArgoCD
+    landing: https://argocd.opnsense.internal
+    redirects: [https://argocd.opnsense.internal/api/dex/callback]
+    scope_maps: {argocd-users: [openid, email, profile, groups]}
+  - name: grafana
+    displayname: Grafana
+    landing: https://grafana.opnsense.internal
+    redirects: [https://grafana.opnsense.internal/oauth2/callback]
+    scope_maps: {grafana-users: [openid, email, profile]}
+  - name: longhorn
+    displayname: Longhorn
+    landing: https://longhorn.opnsense.internal
+    redirects: [https://longhorn.opnsense.internal/oauth2/callback]
+    scope_maps: {longhorn-users: [openid, email, profile]}
+  - name: zot
+    displayname: Zot
+    landing: https://zot.opnsense.internal
+    redirects: [https://zot.opnsense.internal/oauth2/callback]
+    scope_maps: {zot-users: [openid, email, profile]}
+  - name: hubble
+    displayname: Cilium Hubble
+    landing: https://hubble.opnsense.internal
+    redirects: [https://hubble.opnsense.internal/oauth2/callback]
+    scope_maps: {hubble-users: [openid, email, profile]}
+  - name: kiali
+    displayname: Kiali
+    landing: https://kiali.opnsense.internal
+    redirects: [https://kiali.opnsense.internal/oauth2/callback]
+    scope_maps: {kiali-users: [openid, email, profile]}

@@ -26,6 +26,7 @@ inventory/
   group_vars/firewalls/  # secrets.sops.yaml (AdGuard admin, Q-Feeds API key, CrowdSec enroll key)
 vars/
   lxc.yaml               # Proxmox containers (create-only, ctid = key)
+  kanidm.yaml            # Kanidm persons, groups, OAuth2 clients (secrets → host_vars/kanidm SOPS)
   routes.yaml            # desired Caddy routes
   adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
   dhcp.yaml              # dnsmasq settings, DHCP ranges, static hosts

@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Declaratively reconcile Kanidm persons, groups and OAuth2 clients.
+
+Reads current state from the REST API (token from a logged-in `kanidm-tools` container),
+writes through the `kanidm` CLI in that container. Input JSON on stdin:
+  {"domain": "...", "apply": false, "secrets": false,
+   "persons": [{"name", "displayname", "mail": [...]}],
+   "groups": [{"name", "members": [...]}],
+   "oauth2": [{"name", "displayname", "landing", "redirects": [...],
+               "scope_maps": {"group": ["openid", ...]}}]}
+Output JSON: {"changes": [...], "secrets": {client: secret}}  (secrets only if requested)
+Objects not listed are left alone (built-in accounts/groups exist).
+"""
+import json
+import re
+import ssl
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+TOOLS = ["podman", "exec", "kanidm-tools", "kanidm"]
+BASE = "https://127.0.0.1:8443"
+CTX = ssl._create_unverified_context()  # self-signed until TinyCA; localhost only
+
+spec = json.load(sys.stdin)
+domain = spec["domain"]
+apply = spec.get("apply", False)
+changes = []
+
+
+def token():
+    raw = subprocess.run(["podman", "exec", "kanidm-tools", "cat", "/root/.cache/kanidm_tokens"],
+                         check=True, capture_output=True, text=True).stdout
+    return json.loads(raw)["instances"][""]["tokens"][f"idm_admin@{domain}"]
+
+
+TOKEN = token()
+
+
+def get(path):
+    req = urllib.request.Request(BASE + path, headers={"Authorization": "Bearer " + TOKEN})
+    try:
+        body = urllib.request.urlopen(req, context=CTX).read().decode()
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404):
+            return None
+        raise
+    data = json.loads(body) if body else None
+    return (data or {}).get("attrs") if data else None
+
+
+def cli(*args):
+    changes.append("kanidm " + " ".join(args))
+    if apply:
+        r = subprocess.run(TOOLS + list(args) + ["-D", "idm_admin"], capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.stderr.write(f"FAILED: kanidm {' '.join(args)}\n{r.stderr[-2000:]}\n")
+            sys.exit(1)
+
+
+def short(values):
+    """'lior@kanidm.example' -> 'lior' for comparison with declared names."""
+    return sorted(v.split("@")[0] for v in values or [])
+
+
+for p in spec.get("persons", []):
+    cur = get(f"/v1/person/{p['name']}")
+    if cur is None:
+        cli("person", "create", p["name"], p["displayname"])
+        cur = get(f"/v1/person/{p['name']}") if apply else {"displayname": [p["displayname"]]}
+    if cur.get("displayname", [None])[0] != p["displayname"]:
+        cli("person", "update", p["name"], "--displayname", p["displayname"])
+    if sorted(cur.get("mail", [])) != sorted(p.get("mail", [])):
+        args = ["person", "update", p["name"]]
+        for m in p.get("mail", []):
+            args += ["--mail", m]
+        cli(*args)
+
+for g in spec.get("groups", []):
+    cur = get(f"/v1/group/{g['name']}")
+    if cur is None:
+        cli("group", "create", g["name"])
+        cur = (get(f"/v1/group/{g['name']}") if apply else None) or {}
+    if short(cur.get("member")) != sorted(g.get("members", [])):
+        if g.get("members"):
+            cli("group", "set-members", g["name"], *g["members"])
+        else:
+            cli("group", "purge-members", g["name"])
+
+SCOPE_RE = re.compile(r'^(?P<group>[^:]+):\s*\{(?P<scopes>.*)\}$')
+
+for c in spec.get("oauth2", []):
+    cur = get(f"/v1/oauth2/{c['name']}")
+    if cur is None:
+        cli("system", "oauth2", "create", c["name"], c["displayname"], c["landing"])
+        # re-read what `create` actually set (plan mode: assume display name + landing only)
+        cur = get(f"/v1/oauth2/{c['name']}") if apply else {
+            "displayname": [c["displayname"]], "oauth2_rs_origin_landing": [c["landing"]]}
+    if cur.get("displayname", [None])[0] != c["displayname"]:
+        cli("system", "oauth2", "set-displayname", c["name"], c["displayname"])
+    if cur.get("oauth2_rs_origin_landing", [None])[0] not in (c["landing"], c["landing"] + "/"):
+        cli("system", "oauth2", "set-landing-url", c["name"], c["landing"])
+    have = {u.rstrip("/") for u in cur.get("oauth2_rs_origin", [])}
+    want = {u.rstrip("/") for u in c["redirects"]}
+    for u in sorted(want - have):
+        cli("system", "oauth2", "add-redirect-url", c["name"], u)
+    for u in sorted(have - want):
+        cli("system", "oauth2", "remove-redirect-url", c["name"], u)
+    maps = {}
+    for line in cur.get("oauth2_rs_scope_map", []):
+        m = SCOPE_RE.match(line)
+        if m:
+            maps[m["group"].split("@")[0]] = sorted(s.strip().strip('"') for s in m["scopes"].split(","))
+    for group, scopes in c.get("scope_maps", {}).items():
+        if maps.get(group) != sorted(scopes):
+            cli("system", "oauth2", "update-scope-map", c["name"], group, *scopes)
+    for group in sorted(set(maps) - set(c.get("scope_maps", {}))):
+        cli("system", "oauth2", "delete-scope-map", c["name"], group)
+
+secrets = {}
+if spec.get("secrets"):
+    for c in spec.get("oauth2", []):
+        r = subprocess.run(TOOLS + ["system", "oauth2", "show-basic-secret", c["name"], "-D", "idm_admin"],
+                           capture_output=True, text=True, check=True)
+        lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        secrets[c["name"]] = lines[-1] if lines else ""
+
+print(json.dumps({"changes": changes, "secrets": secrets}))

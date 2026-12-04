@@ -3,6 +3,8 @@
 - name: Kanidm identity provider
   hosts: kanidm
   gather_facts: false
+  vars_files:
+    - ../vars/kanidm.yaml
   roles:
     - kanidm
   post_tasks:
@@ -11,3 +13,8 @@
         name: kanidm
         tasks_from: recover
       when: kanidm_idm_admin_password is not defined
+
+    - name: Persons, groups and OAuth2 clients
+      ansible.builtin.include_role:
+        name: kanidm
+        tasks_from: identities
