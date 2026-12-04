@@ -33,10 +33,33 @@
     state: present
     update_cache: true
 
-# Downloads the root from TinyCA, verifies it against the pinned fingerprint,
-# and installs it into the system trust store.
-- name: Trust TinyCA root
+# Root cert comes from the repo (SOPS), so trusting TinyCA works even while TinyCA is down.
+- name: Install TinyCA root into the system trust store
+  ansible.builtin.copy:
+    content: "{{ step_cli_root_ca }}"
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update CA certificates
+
+- name: Check the installed root matches the pinned fingerprint
+  ansible.builtin.command: step certificate fingerprint /usr/local/share/ca-certificates/homelab-root-ca.crt
+  register: step_cli_fp
+  changed_when: false
+  failed_when: step_cli_fp.stdout | trim != stepca_fingerprint
+
+# Online part: writes ~/.step config (CA URL) for later `step ca ...` use. Best-effort —
+# fails while step-ca's server certificate is expired, without blocking the bootstrap.
+- name: Configure step for TinyCA (best-effort)
   ansible.builtin.command: >-
-    step ca bootstrap --ca-url {{ stepca_url }} --fingerprint {{ stepca_fingerprint }} --install --force
+    step ca bootstrap --ca-url {{ stepca_url }} --fingerprint {{ stepca_fingerprint }} --force
   args:
-    creates: /root/.step/certs/root_ca.crt
+    creates: /root/.step/config/defaults.json
+  register: step_cli_bootstrap
+  failed_when: false
+
+- name: Warn when TinyCA is unreachable
+  ansible.builtin.debug:
+    msg: "TinyCA online bootstrap skipped ({{ step_cli_bootstrap.stderr | default('') | trim }}) — root is trusted anyway; re-run later."
+  when: step_cli_bootstrap.rc | default(0) != 0

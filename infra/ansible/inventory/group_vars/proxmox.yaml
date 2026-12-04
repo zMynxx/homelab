@@ -1,6 +1,6 @@
 ---
 pve_node: pve               # Proxmox node name (hostname shown in the PVE UI)
-pve_storage: local-lvm      # rootfs storage for new LXC containers
+pve_storage: local-zfs      # rootfs storage for new LXC containers (boot SSD)
 pve_bridge: vmbr0           # network bridge for new LXC containers
 pve_template_storage: local # where CT templates are downloaded
 
