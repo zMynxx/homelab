@@ -29,3 +29,12 @@ lxc_containers:
     disk: 8
     hwaddr: BC:24:11:56:75:80
     features: nesting=1,keyctl=1   # rootful Podman inside an unprivileged container
+
+  - ctid: 102
+    hostname: oauth2-proxy
+    description: oauth2-proxy forward_auth for Caddy SSO (Kanidm) — community-scripts
+    community_script: oauth2-proxy   # created by ct/oauth2-proxy.sh instead of pct create
+    cores: 1
+    memory: 512
+    disk: 3
+    hwaddr: BC:24:11:33:EF:BC

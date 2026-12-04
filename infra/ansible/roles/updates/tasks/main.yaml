@@ -36,3 +36,26 @@
       when:
         - updates_reboot_required.stat.exists
         - updates_allow_reboot | bool
+        - proxmox_vmid is not defined
+
+    # Containers are reached through pct, so reboot them from the Proxmox host
+    - name: Reboot container via Proxmox
+      ansible.builtin.command: pct reboot {{ proxmox_vmid }}
+      delegate_to: pve
+      vars:
+        ansible_connection: ssh
+        ansible_become: true
+      changed_when: true
+      when:
+        - updates_reboot_required.stat.exists
+        - updates_allow_reboot | bool
+        - proxmox_vmid is defined
+
+    - name: Wait for the container to come back
+      ansible.builtin.wait_for_connection:
+        delay: 5
+        timeout: "{{ updates_reboot_timeout }}"
+      when:
+        - updates_reboot_required.stat.exists
+        - updates_allow_reboot | bool
+        - proxmox_vmid is defined

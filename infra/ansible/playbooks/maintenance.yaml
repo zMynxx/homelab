@@ -1,11 +1,13 @@
 ---
-# Baseline config + package updates. Guests first, Proxmox host last, one at a time.
+# Baseline config, TinyCA trust + package updates. Guests (incl. LXC via pct) first,
+# Proxmox host last, one at a time.
 - name: Maintain guests and servers
   hosts: linux:!proxmox
   serial: "50%"
   become: "{{ ansible_user != 'root' }}"
   roles:
     - base
+    - step_cli   # trust the Homelab Root CA (TinyCA)
     - updates
 
 - name: Maintain Proxmox hosts

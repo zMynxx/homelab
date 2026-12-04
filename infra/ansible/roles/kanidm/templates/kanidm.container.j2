@@ -9,8 +9,8 @@ ContainerName=kanidm
 Image={{ kanidm_image }}
 Network=host
 Volume={{ kanidm_data_dir }}:/data
-HealthCmd=kanidmd healthcheck -c /data/server.toml
-HealthInterval=60s
+# No HealthCmd: the image has no shell/HTTP client and kanidmd 1.12 has no healthcheck
+# subcommand. systemd restarts on exit; the playbook probes /status after each apply.
 
 [Service]
 Restart=always

@@ -32,8 +32,15 @@ dnsmasq_hosts:
   - {host: unifi-switch, ip: 192.168.10.20, hwaddr: "84:78:48:6c:0e:b1", descr: USW Flex 2.5G 5}
   - {host: tinyca, ip: 192.168.10.37, hwaddr: "d8:3a:dd:e5:d1:3b", descr: Rpi TinyCA}
   - {host: pve, ip: 192.168.30.50, hwaddr: "fe:b9:0d:1f:b6:b7,30:9c:23:1c:dd:1d", descr: Proxmox Server}
-  - {host: cockpit, ip: 192.168.30.60, hwaddr: "bc:24:11:29:90:cc", descr: Cockpit LXC 100 on pve (SMB/NFS for dpool)}
+  # cockpit.<domain> is the Caddy web route (→ OPNsense); nas.<domain> reaches the CT directly (SMB)
+  - host: cockpit
+    domain: opnsense.internal
+    ip: 192.168.30.60
+    hwaddr: "bc:24:11:29:90:cc"
+    cnames: nas.opnsense.internal
+    descr: Cockpit LXC 100 on pve (SMB/NFS for dpool)
   - {host: kanidm, ip: 192.168.30.61, hwaddr: "bc:24:11:56:75:80", descr: Kanidm LXC 101 on pve}
+  - {host: oauth2-proxy, ip: 192.168.30.62, hwaddr: "bc:24:11:33:ef:bc", descr: oauth2-proxy LXC 102 on pve}
   - {host: turingpi, ip: 192.168.30.102, hwaddr: "02:00:4f:df:d1:81", descr: TuringPi2 BMC}
   - {host: turingpi-1, ip: 192.168.30.103, hwaddr: "aa:b2:46:d5:be:e7", descr: "Node #1"}
   - {host: turingpi-3, ip: 192.168.30.104, hwaddr: "86:7c:01:bc:03:e2", descr: "Node #3"}

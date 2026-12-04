@@ -8,11 +8,11 @@ pilot:
     ISTIO_META_CERT_SIGNER: istio-ca
 meshConfig:
   trustDomain: cluster.local
-  # ext-authz provider for oauth2-proxy (was patched in by `just sso`)
+  # ext-authz provider: oauth2-proxy in Proxmox LXC 102 (ServiceEntry in istio-ingress)
   extensionProviders:
     - name: oauth2-proxy
       envoyExtAuthz:
-        service: oauth2-proxy.oauth2-proxy.svc.cluster.local
+        service: oauth2-proxy.opnsense.internal
         port: 4180
         includeRequestHeadersInCheck:
           - cookie

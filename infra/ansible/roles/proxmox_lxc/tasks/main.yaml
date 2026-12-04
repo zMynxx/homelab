@@ -7,8 +7,57 @@
   failed_when: false
   check_mode: false
 
+# The scripts' storage step reads ONLY this file (env vars are ignored there) and opens a
+# picker when it's missing and more than one storage exists
+- name: Pin community-scripts storage defaults
+  ansible.builtin.lineinfile:
+    path: /usr/local/community-scripts/default.vars
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+    create: true
+    mode: "0644"
+  loop:
+    - {key: var_container_storage, value: "{{ proxmox_lxc_storage }}"}
+    - {key: var_template_storage, value: "{{ proxmox_lxc_template_storage }}"}
+  when: container.community_script is defined
+
+# community-scripts: unattended install (mode=default + var_* overrides, no prompts)
+- name: Create the CT from its community script — {{ container.ctid }}
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    bash -c "$(curl -fsSL {{ proxmox_lxc_scripts_url }}/{{ container.community_script }}.sh)"
+    </dev/null 2>&1 | tail -40
+  args:
+    executable: /bin/bash
+  environment:
+    mode: default
+    PHS_SILENT: "1"
+    DIAGNOSTICS: "no"
+    var_unattended: "yes"
+    var_ctid: "{{ container.ctid }}"
+    var_hostname: "{{ container.hostname }}"
+    var_cpu: "{{ container.cores | default(1) }}"
+    var_ram: "{{ container.memory | default(512) }}"
+    var_disk: "{{ container.disk | default(4) }}"
+    var_brg: "{{ proxmox_lxc_bridge }}"
+    var_net: dhcp
+    var_mac: "{{ container.hwaddr }}"
+    var_unprivileged: "1"
+    var_container_storage: "{{ container.storage | default(proxmox_lxc_storage) }}"
+    var_template_storage: "{{ proxmox_lxc_template_storage }}"
+  async: 1800
+  poll: 15
+  register: proxmox_lxc_script
+  changed_when: true
+  when:
+    - proxmox_lxc_status.rc != 0
+    - container.community_script is defined
+    - not ansible_check_mode
+
 - name: Create CT {{ container.ctid }}
-  when: proxmox_lxc_status.rc != 0
+  when:
+    - proxmox_lxc_status.rc != 0
+    - container.community_script is not defined
   block:
     - name: Check for the container template
       ansible.builtin.shell: set -o pipefail; pveam list {{ proxmox_lxc_template_storage }} | grep -q '{{ lxc_template }}'
