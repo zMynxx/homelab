@@ -1,0 +1,26 @@
+# Managed by Ansible (roles/oauth2_proxy) — forward_auth backend for Caddy SSO
+provider = "oidc"
+oidc_issuer_url = "{{ oauth2_proxy_issuer }}"
+client_id = "{{ oauth2_proxy_client_id }}"
+client_secret = "{{ oauth2_proxy_client_secret }}"
+cookie_secret = "{{ oauth2_proxy_cookie_secret }}"
+redirect_url = "https://{{ oauth2_proxy_public_host }}/oauth2/callback"
+code_challenge_method = "S256"
+scope = "openid email profile"
+email_domains = ["*"]
+
+http_address = "0.0.0.0:{{ oauth2_proxy_port }}"
+reverse_proxy = true
+trusted_proxy_ips = {{ oauth2_proxy_trusted_proxies | to_json }}
+upstreams = ["static://202"]   # forward_auth: answer 202/401, never proxy
+set_xauthrequest = true
+pass_user_headers = true
+skip_provider_button = true
+
+cookie_name = "{{ oauth2_proxy_cookie_name }}"
+cookie_domains = [".{{ homelab_domain }}"]
+whitelist_domains = [".{{ homelab_domain }}"]
+cookie_secure = true
+cookie_samesite = "lax"
+
+ssl_insecure_skip_verify = {{ oauth2_proxy_ssl_insecure_skip_verify | lower }}

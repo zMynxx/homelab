@@ -18,6 +18,8 @@ all:
               proxmox_vmid: 100
             kanidm:
               proxmox_vmid: 101
+            oauth2-proxy:
+              proxmox_vmid: 102
     firewalls:
       hosts:
         opnsense:

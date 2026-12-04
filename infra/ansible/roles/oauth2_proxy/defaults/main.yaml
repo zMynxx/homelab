@@ -1,0 +1,14 @@
+---
+# Config for the community-scripts install (/opt/oauth2-proxy, systemd unit oauth2-proxy)
+oauth2_proxy_dir: /opt/oauth2-proxy
+oauth2_proxy_client_id: oauth2-proxy
+# Kanidm's client secret, from the kanidm host's SOPS vars (roles/kanidm identities)
+oauth2_proxy_client_secret: "{{ hostvars['kanidm'].kanidm_oauth2_secrets[oauth2_proxy_client_id] }}"
+oauth2_proxy_issuer: "https://kanidm.{{ homelab_domain }}/oauth2/openid/{{ oauth2_proxy_client_id }}"
+oauth2_proxy_public_host: "oauth2proxy.{{ homelab_domain }}"
+oauth2_proxy_cookie_name: _oauth2_proxy_homelab
+oauth2_proxy_port: 4180
+# Caddy serves kanidm.<domain> with its local CA until TinyCA is fixed → skip verify for now
+oauth2_proxy_ssl_insecure_skip_verify: true
+# Only these may set X-Forwarded-* (Caddy on OPNsense VLAN30, local health checks)
+oauth2_proxy_trusted_proxies: [192.168.30.1/32, 127.0.0.1/32]

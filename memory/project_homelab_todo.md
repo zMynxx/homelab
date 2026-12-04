@@ -21,5 +21,8 @@
 12. Make sure we can take it all apart and back to the same status with ease (scripts, justfiles, etc — everything well documented and re-usable)
 13. Improve
 
+## Proxmox / Storage
+15. Explore Cockpit (CT 100) warnings: boot is `degraded` — `proc-fs-nfsd.mount` / `run-rpc_pipefs.mount` fail (kernel NFS can't run in an unprivileged LXC; decide: privileged CT, NFS from the pve host, or drop NFS). Before the 2026-12-04 upgrade smbd/polkit/udisks2 also hit start timeouts — confirm they stay gone. Bring CT 100's config (net, Samba shares, users, cockpit.conf) under Ansible.
+
 ## Experimental
 14. Test out OpenChoreo usage for homelab

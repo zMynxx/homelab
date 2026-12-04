@@ -2,3 +2,4 @@
 proxmox_lxc_template_storage: "{{ pve_template_storage | default('local') }}"
 proxmox_lxc_storage: "{{ pve_storage | default('local-zfs') }}"
 proxmox_lxc_bridge: "{{ pve_bridge | default('vmbr0') }}"
+proxmox_lxc_scripts_url: https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct

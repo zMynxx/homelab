@@ -3,7 +3,7 @@ caddy_route_caddyfile: /usr/local/etc/caddy/Caddyfile
 caddy_route_conf_dir: /usr/local/etc/caddy/caddy.d
 caddy_route_global_file: /usr/local/etc/caddy/caddy.d/homelab.global
 caddy_route_tinyca_root: /usr/local/share/certs/tinyca-root.crt
-caddy_route_oauth2_proxy_upstream: http://192.168.30.203:4180
+caddy_route_oauth2_proxy_upstream: http://192.168.30.62:4180  # oauth2-proxy LXC 102
 caddy_route_oauth2_cookie_name: _oauth2_proxy_homelab
 caddy_route_allowed_cidr: 192.168.0.0/16
 # Allow overwriting an existing hand-written <host>.conf (one-off: -e caddy_route_adopt=true)

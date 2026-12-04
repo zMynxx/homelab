@@ -1,0 +1,23 @@
+---
+# oauth2-proxy runs outside the cluster (Proxmox LXC 102, managed by infra/ansible).
+# Registers it in the mesh so the istiod ext-authz provider can call it.
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: oauth2-proxy
+  namespace: istio-ingress
+  labels:
+    app.kubernetes.io/name: oauth2-proxy
+    app.kubernetes.io/part-of: sso
+    app.kubernetes.io/managed-by: argocd
+spec:
+  hosts:
+    - oauth2-proxy.opnsense.internal
+  location: MESH_EXTERNAL
+  resolution: STATIC
+  ports:
+    - number: 4180
+      name: http
+      protocol: HTTP
+  endpoints:
+    - address: 192.168.30.62

@@ -1,0 +1,25 @@
+---
+- name: Write config.toml
+  ansible.builtin.template:
+    src: config.toml.j2
+    dest: "{{ oauth2_proxy_dir }}/config.toml"
+    mode: "0600"
+  no_log: true
+  notify: Restart oauth2-proxy
+
+- name: Start oauth2-proxy
+  ansible.builtin.systemd_service:
+    name: oauth2-proxy
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for oauth2-proxy to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ oauth2_proxy_port }}/ping"
+  register: oauth2_proxy_ping
+  until: oauth2_proxy_ping.status == 200
+  retries: 20
+  delay: 3

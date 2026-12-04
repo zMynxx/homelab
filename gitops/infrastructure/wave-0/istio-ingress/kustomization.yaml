@@ -12,3 +12,4 @@ resources:
   - certificate.yaml
   - gateway.yaml
   - authorization-policy.yaml
+  - oauth2-proxy-serviceentry.yaml

@@ -43,7 +43,6 @@ spec:
                 - reloader
                 - databases
                 - kanidm
-                - oauth2-proxy
                 - kaniop
                 - istio-ingress
 ---
@@ -89,7 +88,6 @@ spec:
                 - reloader
                 - databases
                 - kanidm
-                - oauth2-proxy
                 - kaniop
                 - istio-ingress
 ---
@@ -158,7 +156,6 @@ spec:
                 - reloader
                 - databases
                 - kanidm
-                - oauth2-proxy
                 - kaniop
                 - istio-ingress
 ---

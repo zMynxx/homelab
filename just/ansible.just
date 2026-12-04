@@ -31,6 +31,10 @@ ansible-update-check *ARGS:
 ansible-lxc *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lxc.yaml --diff {{ARGS}}
 
+# Configure oauth2-proxy (LXC 102, community-scripts install) for Caddy SSO via Kanidm
+ansible-oauth2-proxy *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/oauth2-proxy.yaml --diff {{ARGS}}
+
 # Deploy/update Kanidm (Podman Quadlet) in its LXC; first run stores admin passwords in SOPS
 ansible-kanidm *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/kanidm.yaml --diff {{ARGS}}

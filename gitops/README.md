@@ -36,7 +36,6 @@ gitops/
 │   ├── istio-ingress.yaml
 │   ├── kanidm.yaml
 │   ├── kaniop.yaml
-│   ├── oauth2-proxy.yaml
 │   ├── databases.yaml
 │   ├── grafana.yaml
 │   ├── otel-collector.yaml
@@ -63,7 +62,6 @@ gitops/
     │   ├── victoria-logs/
     │   └── victoria-metrics/
     ├── kanidm/                   # Identity provider (kaniop CRs)
-    ├── oauth2-proxy/             # SSO gateway (SOPS secret)
     ├── databases/                # CNPG cluster CRs (Kustomize)
     └── zot/                      # OCI registry
 ```
