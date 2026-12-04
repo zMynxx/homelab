@@ -1,0 +1,79 @@
+---
+# Reconcile persons, groups and OAuth2 clients (vars/kanidm.yaml) as idm_admin.
+# A short-lived kanidm/tools container holds the login session; removed at the end.
+- name: Manage Kanidm identities
+  block:
+    - name: Start a kanidm tools container and log in as idm_admin
+      ansible.builtin.shell: |
+        set -e
+        podman rm -f kanidm-tools >/dev/null 2>&1 || true
+        podman run -d --name kanidm-tools --network host \
+          -e KANIDM_URL=https://127.0.0.1:{{ kanidm_port }} \
+          -e KANIDM_SKIP_HOSTNAME_VERIFICATION=true -e KANIDM_ACCEPT_INVALID_CERTS=true \
+          {{ kanidm_tools_image }} sleep infinity >/dev/null
+        podman exec -e KANIDM_PASSWORD kanidm-tools kanidm login -D idm_admin >/dev/null
+      environment:
+        KANIDM_PASSWORD: "{{ kanidm_idm_admin_password }}"
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Install the reconcile helper
+      ansible.builtin.copy:
+        src: kanidm_reconcile.py
+        dest: /root/kanidm_reconcile.py
+        mode: "0700"
+      check_mode: false
+      changed_when: false
+
+    - name: Plan identity changes
+      ansible.builtin.command:
+        cmd: python3 /root/kanidm_reconcile.py
+        stdin: "{{ kanidm_identity_spec | combine({'apply': false, 'secrets': false}) | to_json }}"
+      register: kanidm_plan
+      changed_when: false
+      check_mode: false
+
+    - name: Show planned identity changes
+      ansible.builtin.debug:
+        msg: "{{ (kanidm_plan.stdout | from_json).changes }}"
+      when: (kanidm_plan.stdout | from_json).changes | length > 0
+
+    - name: Apply identity changes
+      ansible.builtin.command:
+        cmd: python3 /root/kanidm_reconcile.py
+        stdin: "{{ kanidm_identity_spec | combine({'apply': true, 'secrets': false}) | to_json }}"
+      changed_when: true
+      when:
+        - (kanidm_plan.stdout | from_json).changes | length > 0
+        - not ansible_check_mode
+
+    - name: Read OAuth2 client secrets
+      ansible.builtin.command:
+        cmd: python3 /root/kanidm_reconcile.py
+        stdin: "{{ kanidm_identity_spec | combine({'apply': false, 'secrets': true, 'persons': [], 'groups': []}) | to_json }}"
+      register: kanidm_secrets_raw
+      changed_when: false
+      no_log: true
+      when: not ansible_check_mode
+
+    - name: Store OAuth2 client secrets in SOPS when they differ
+      community.sops.sops_encrypt:
+        path: "{{ inventory_dir }}/host_vars/{{ inventory_hostname }}/secrets.sops.yaml"
+        content_yaml:
+          kanidm_admin_password: "{{ kanidm_admin_password }}"
+          kanidm_idm_admin_password: "{{ kanidm_idm_admin_password }}"
+          kanidm_oauth2_secrets: "{{ kanidm_new_secrets }}"
+      vars:
+        kanidm_new_secrets: "{{ (kanidm_secrets_raw.stdout | from_json).secrets }}"
+      delegate_to: localhost
+      become: false
+      no_log: true
+      when:
+        - not ansible_check_mode
+        - kanidm_new_secrets != (kanidm_oauth2_secrets | default({}))
+  always:
+    - name: Remove the tools container and helper
+      ansible.builtin.shell: podman rm -f kanidm-tools >/dev/null 2>&1; rm -f /root/kanidm_reconcile.py
+      changed_when: false
+      check_mode: false

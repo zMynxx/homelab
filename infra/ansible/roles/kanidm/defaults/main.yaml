@@ -1,5 +1,6 @@
 ---
 kanidm_image: docker.io/kanidm/server:1.12.2   # restores/upgrades: same or +1 minor only
+kanidm_tools_image: docker.io/kanidm/tools:1.12.2
 kanidm_domain: "kanidm.{{ homelab_domain }}"
 kanidm_origin: "https://{{ kanidm_domain }}"
 kanidm_data_dir: /srv/kanidm
@@ -9,3 +10,8 @@ kanidm_trusted_proxies:
   - 192.168.30.1
 kanidm_backup_schedule: "00 22 * * *"
 kanidm_backup_versions: 7
+kanidm_identity_spec:
+  domain: "{{ kanidm_domain }}"
+  persons: "{{ kanidm_persons | default([]) }}"
+  groups: "{{ kanidm_groups | default([]) }}"
+  oauth2: "{{ kanidm_oauth2_clients | default([]) }}"
