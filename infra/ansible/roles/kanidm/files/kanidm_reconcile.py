@@ -7,7 +7,7 @@ writes through the `kanidm` CLI in that container. Input JSON on stdin:
    "persons": [{"name", "displayname", "mail": [...]}],
    "groups": [{"name", "members": [...]}],
    "oauth2": [{"name", "displayname", "landing", "redirects": [...],
-               "scope_maps": {"group": ["openid", ...]}}]}
+               "pkce": true, "scope_maps": {"group": ["openid", ...]}}]}
 Output JSON: {"changes": [...], "secrets": {client: secret}}  (secrets only if requested)
 Objects not listed are left alone (built-in accounts/groups exist).
 """
@@ -107,6 +107,14 @@ for c in spec.get("oauth2", []):
         cli("system", "oauth2", "add-redirect-url", c["name"], u)
     for u in sorted(have - want):
         cli("system", "oauth2", "remove-redirect-url", c["name"], u)
+    # Kanidm 1.12 enforces PKCE for confidential clients; clients that cannot send a
+    # code challenge (zot) need the documented "insecure" opt-out, or the authorize
+    # request fails with invalid_request ("No PKCE code challenge was provided").
+    pkce_disabled = "oauth2_allow_insecure_client_disable_pkce" in cur
+    if c.get("pkce", True) is False and not pkce_disabled:
+        cli("system", "oauth2", "warning-insecure-client-disable-pkce", c["name"])
+    elif c.get("pkce", True) is not False and pkce_disabled:
+        cli("system", "oauth2", "enable-pkce", c["name"])
     maps = {}
     for line in cur.get("oauth2_rs_scope_map", []):
         m = SCOPE_RE.match(line)

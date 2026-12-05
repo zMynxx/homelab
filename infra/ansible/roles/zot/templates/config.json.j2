@@ -1,11 +1,48 @@
 {
   "distSpecVersion": "1.1.1",
   "storage": {"rootDirectory": "{{ zot_root_dir }}", "gc": true, "dedupe": true},
-  "http": {"address": "0.0.0.0", "port": "{{ zot_port }}", "compat": ["docker2s2"]},
+  "http": {
+    "address": "0.0.0.0",
+    "port": "{{ zot_port }}",
+    "compat": ["docker2s2"],
+    "externalUrl": "{{ zot_external_url }}",
+    "auth": {
+      "openid": {
+        "providers": {
+          "oidc": {
+            "name": "Kanidm",
+            "issuer": "{{ zot_oidc_issuer }}",
+            "credentialsFile": "/etc/zot/oidc-credentials.json",
+            "keypath": "",
+            "scopes": ["openid", "profile", "email", "groups"]
+          }
+        }
+      }
+    },
+    "accessControl": {
+      "repositories": {
+        "**": {
+          "anonymousPolicy": ["read"],
+          "policies": [
+            {"groups": ["{{ zot_users_group }}"], "actions": ["read"]}
+          ]
+        }
+      },
+      "adminPolicy": {
+        "groups": ["{{ zot_admins_group }}"],
+        "actions": ["read", "create", "update", "delete"]
+      }
+    }
+  },
   "log": {"level": "info"},
   "extensions": {
     "ui": {"enable": true},
-    "search": {"enable": true},
+    "search": {"enable": true{% if zot_cve_enabled %}, "cve": {"updateInterval": "{{ zot_cve_update_interval }}"}{% endif %}},
+    "trust": {
+      "enable": true,
+      "cosign": {{ zot_trust_cosign | lower }},
+      "notation": {{ zot_trust_notation | lower }}
+    },
     "sync": {
       "enable": true,
       "registries": [
