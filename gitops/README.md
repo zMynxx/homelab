@@ -34,7 +34,6 @@ gitops/
 │   ├── dragonfly-operator.yaml
 │   ├── dragonfly-argocd-cache.yaml
 │   ├── istio-ingress.yaml
-│   ├── kaniop.yaml
 │   ├── databases.yaml
 │   ├── grafana.yaml
 │   ├── otel-collector.yaml
