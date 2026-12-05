@@ -24,5 +24,8 @@
 ## Proxmox / Storage
 15. Explore Cockpit (CT 100) warnings: boot is `degraded` — `proc-fs-nfsd.mount` / `run-rpc_pipefs.mount` fail (kernel NFS can't run in an unprivileged LXC; decide: privileged CT, NFS from the pve host, or drop NFS). Before the 2026-12-04 upgrade smbd/polkit/udisks2 also hit start timeouts — confirm they stay gone. Bring CT 100's config (net, Samba shares, users, cockpit.conf) under Ansible.
 
+## Registry
+16. Point the Talos registry mirrors at the Zot LXC (`http://192.168.30.63:5000`, `infra/talos/patches/all-nodes.yaml` → talhelper regen → apply to all 3 nodes), and add a Kyverno policy that rewrites workload image registries to Zot and validates images (allowed registries, no `:latest`, optional signature verification).
+
 ## Experimental
 14. Test out OpenChoreo usage for homelab
