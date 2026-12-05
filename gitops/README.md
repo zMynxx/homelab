@@ -34,7 +34,6 @@ gitops/
 │   ├── dragonfly-operator.yaml
 │   ├── dragonfly-argocd-cache.yaml
 │   ├── istio-ingress.yaml
-│   ├── kanidm.yaml
 │   ├── kaniop.yaml
 │   ├── databases.yaml
 │   ├── grafana.yaml
@@ -60,7 +59,6 @@ gitops/
     │   ├── tempo/
     │   ├── victoria-logs/
     │   └── victoria-metrics/
-    ├── kanidm/                   # Identity provider (kaniop CRs)
     ├── databases/                # CNPG cluster CRs (Kustomize)
 ```
 
