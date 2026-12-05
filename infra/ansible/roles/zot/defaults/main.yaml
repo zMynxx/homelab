@@ -2,6 +2,25 @@
 # Config for the community-scripts install (/usr/bin/zot, /etc/zot, systemd unit zot)
 zot_port: 5000
 zot_root_dir: /var/lib/zot
+# Native OIDC via Kanidm. Registry clients pull anonymously; the UI logs in via Kanidm.
+zot_external_url: "https://zot.{{ homelab_domain }}"
+zot_oidc_issuer: "https://kanidm.{{ homelab_domain }}/oauth2/openid/zot"
+zot_oidc_client_id: zot
+# Kanidm's client secret, from the kanidm host's SOPS vars (roles/kanidm identities)
+zot_oidc_client_secret: "{{ hostvars['kanidm'].kanidm_oauth2_secrets[zot_oidc_client_id] }}"
+# Kanidm emits group SPNs: <group>@<kanidm-domain>
+zot_oidc_group_suffix: "kanidm.{{ homelab_domain }}"
+zot_users_group: "zot-users@{{ zot_oidc_group_suffix }}"
+zot_admins_group: "zot-admins@{{ zot_oidc_group_suffix }}"
+# Image trust: zot verifies key-based cosign signatures and notation certs. It only
+# holds public keys/certs (uploaded by a zot-admin to /v2/_zot/ext/{cosign,notation});
+# signing/attesting is done client-side with cosign and pushed as OCI referrers.
+zot_trust_cosign: true
+zot_trust_notation: true
+# CVE scanning via Trivy. The DB download is memory-hungry; keep off until the LXC
+# has more than 2 GB RAM.
+zot_cve_enabled: false
+zot_cve_update_interval: "24h"
 # Pull-through cache upstreams (sync onDemand) — same set the Talos mirrors list
 zot_sync_upstreams:
   - https://docker.io

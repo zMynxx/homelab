@@ -55,7 +55,10 @@ kanidm_oauth2_clients:
   - name: zot
     displayname: Zot
     landing: https://zot.opnsense.internal
-    redirects: [https://zot.opnsense.internal/oauth2/callback]
+    redirects: [https://zot.opnsense.internal/zot/auth/callback/oidc]
+    # Zot's OIDC client sends no code_challenge; Kanidm 1.12 enforces PKCE by default
+    # and rejects the authorize request ("enforced PKCE mode") unless this opt-out is set.
+    pkce: false
     scope_maps:
       zot-users: [openid, email, profile, groups]
       zot-admins: [openid, email, profile, groups]

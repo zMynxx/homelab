@@ -5,6 +5,24 @@
     state: directory
     mode: "0750"
 
+# Kanidm's cert is signed by Caddy's local CA (TinyCA is still down); trust the root
+# so zot can reach the OIDC discovery/token/JWKS endpoints. Update this file when
+# Caddy switches to a TinyCA cert.
+- name: Trust the Caddy local CA for the Kanidm issuer
+  ansible.builtin.copy:
+    src: caddy-local-ca.crt
+    dest: /usr/local/share/ca-certificates/caddy-local-ca.crt
+    mode: "0644"
+  notify: Update CA certificates
+
+- name: Write OIDC client credentials
+  ansible.builtin.template:
+    src: oidc-credentials.json.j2
+    dest: /etc/zot/oidc-credentials.json
+    mode: "0600"
+  no_log: true
+  notify: Restart zot
+
 # Replaces the example config the community script installs (debug logs, /tmp storage,
 # CVE scanning — the Trivy DB download exhausts a small container's memory)
 - name: Write config.json
