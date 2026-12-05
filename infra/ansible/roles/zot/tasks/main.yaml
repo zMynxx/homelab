@@ -1,0 +1,33 @@
+---
+- name: Create the storage directory
+  ansible.builtin.file:
+    path: "{{ zot_root_dir }}"
+    state: directory
+    mode: "0750"
+
+# Replaces the example config the community script installs (debug logs, /tmp storage,
+# CVE scanning — the Trivy DB download exhausts a small container's memory)
+- name: Write config.json
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: /etc/zot/config.json
+    mode: "0644"
+    validate: zot verify %s
+  notify: Restart zot
+
+- name: Start zot
+  ansible.builtin.systemd_service:
+    name: zot
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for zot to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ zot_port }}/v2/"
+  register: zot_v2
+  until: zot_v2.status == 200
+  retries: 30
+  delay: 3

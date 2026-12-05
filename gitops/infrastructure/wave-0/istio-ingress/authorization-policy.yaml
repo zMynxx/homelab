@@ -17,6 +17,5 @@ spec:
             hosts:
               - grafana.opnsense.internal
               - longhorn.opnsense.internal
-              - zot.opnsense.internal
               - hubble.opnsense.internal
               - kiali.opnsense.internal

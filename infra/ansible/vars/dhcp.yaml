@@ -41,6 +41,7 @@ dnsmasq_hosts:
     descr: Cockpit LXC 100 on pve (SMB/NFS for dpool)
   - {host: kanidm, ip: 192.168.30.61, hwaddr: "bc:24:11:56:75:80", descr: Kanidm LXC 101 on pve}
   - {host: oauth2-proxy, ip: 192.168.30.62, hwaddr: "bc:24:11:33:ef:bc", descr: oauth2-proxy LXC 102 on pve}
+  - {host: zot, ip: 192.168.30.63, hwaddr: "bc:24:11:06:f2:16", descr: Zot registry LXC 103 on pve}
   - {host: turingpi, ip: 192.168.30.102, hwaddr: "02:00:4f:df:d1:81", descr: TuringPi2 BMC}
   - {host: turingpi-1, ip: 192.168.30.103, hwaddr: "aa:b2:46:d5:be:e7", descr: "Node #1"}
   - {host: turingpi-3, ip: 192.168.30.104, hwaddr: "86:7c:01:bc:03:e2", descr: "Node #3"}

@@ -41,8 +41,7 @@ gitops/
 │   ├── otel-collector.yaml
 │   ├── tempo.yaml
 │   ├── victoria-logs.yaml
-│   ├── victoria-metrics.yaml
-│   └── zot.yaml
+│   └── victoria-metrics.yaml
 ├── infrastructure/               # Configs for cluster infrastructure components
 │   ├── cilium/                   # CNI + LB IPAM pool
 │   ├── cert-manager/             # cert-manager + istio-csr + step-issuer
@@ -63,7 +62,6 @@ gitops/
     │   └── victoria-metrics/
     ├── kanidm/                   # Identity provider (kaniop CRs)
     ├── databases/                # CNPG cluster CRs (Kustomize)
-    └── zot/                      # OCI registry
 ```
 
 ## GitOps Workflow

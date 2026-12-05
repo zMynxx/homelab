@@ -1,0 +1,13 @@
+---
+# Config for the community-scripts install (/usr/bin/zot, /etc/zot, systemd unit zot)
+zot_port: 5000
+zot_root_dir: /var/lib/zot
+# Pull-through cache upstreams (sync onDemand) — same set the Talos mirrors list
+zot_sync_upstreams:
+  - https://docker.io
+  - https://ghcr.io
+  - https://quay.io
+  - https://registry.k8s.io
+  - https://docker.dragonflydb.io
+  - https://gcr.io
+  - https://reg.kyverno.io

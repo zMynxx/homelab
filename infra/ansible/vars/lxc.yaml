@@ -38,3 +38,12 @@ lxc_containers:
     memory: 512
     disk: 3
     hwaddr: BC:24:11:33:EF:BC
+
+  - ctid: 103
+    hostname: zot
+    description: Zot OCI registry + pull-through cache for the Talos nodes — community-scripts
+    community_script: zot-registry
+    cores: 2
+    memory: 2048
+    disk: 50            # image cache (sync onDemand)
+    hwaddr: BC:24:11:06:F2:16
