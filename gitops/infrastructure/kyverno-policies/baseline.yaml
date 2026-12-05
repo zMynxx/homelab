@@ -42,8 +42,6 @@ spec:
                 - cnpg-system
                 - reloader
                 - databases
-                - kanidm
-                - kaniop
                 - istio-ingress
 ---
 # Disallow privileged containers.
@@ -87,8 +85,6 @@ spec:
                 - cnpg-system
                 - reloader
                 - databases
-                - kanidm
-                - kaniop
                 - istio-ingress
 ---
 # Block the :latest tag to force immutable image references.
@@ -155,8 +151,6 @@ spec:
                 - cnpg-system
                 - reloader
                 - databases
-                - kanidm
-                - kaniop
                 - istio-ingress
 ---
 # Disallow NodePort services (ingress must go through Istio Gateway).
