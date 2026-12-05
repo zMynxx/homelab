@@ -1,0 +1,18 @@
+{
+  "distSpecVersion": "1.1.1",
+  "storage": {"rootDirectory": "{{ zot_root_dir }}", "gc": true, "dedupe": true},
+  "http": {"address": "0.0.0.0", "port": "{{ zot_port }}", "compat": ["docker2s2"]},
+  "log": {"level": "info"},
+  "extensions": {
+    "ui": {"enable": true},
+    "search": {"enable": true},
+    "sync": {
+      "enable": true,
+      "registries": [
+{% for url in zot_sync_upstreams %}
+        {"urls": ["{{ url }}"], "onDemand": true, "tlsVerify": true, "maxRetries": 3, "retryDelay": "5m"}{{ "," if not loop.last }}
+{% endfor %}
+      ]
+    }
+  }
+}

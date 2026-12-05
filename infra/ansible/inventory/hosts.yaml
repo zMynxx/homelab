@@ -20,6 +20,8 @@ all:
               proxmox_vmid: 101
             oauth2-proxy:
               proxmox_vmid: 102
+            zot:
+              proxmox_vmid: 103
     firewalls:
       hosts:
         opnsense:

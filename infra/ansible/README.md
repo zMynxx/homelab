@@ -6,6 +6,7 @@ Manages homelab servers outside the Talos cluster:
 - **LXC** — create Proxmox containers (`pct`) and manage them via `pct exec` (no SSH inside)
 - **Kanidm** — identity provider in LXC 101 as a Podman Quadlet
 - **oauth2-proxy** — Caddy forward_auth in LXC 102 (community-scripts install, config by Ansible)
+- **Zot** — OCI registry + pull-through cache in LXC 103 (community-scripts install, config by Ansible)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
 - **OPNsense DHCP** — dnsmasq ranges + static hosts (replaced ISC); Unbound forwards local names to it
@@ -45,6 +46,7 @@ roles/
   proxmox_lxc/           # create missing containers from a template, start, wait for DHCP
   kanidm/                # Kanidm via Podman Quadlet; recover admin passwords into SOPS
   oauth2_proxy/          # config.toml for the community-scripts oauth2-proxy install
+  zot/                   # config.json for the community-scripts zot install (no CVE scan, disk storage)
   adguard/               # merge owned keys into AdGuardHome.yaml, validate, restart, verify, rollback
   opnsense_model/         # set OPNsense MVC model fields over SSH (GUI validation, config backup)
   opnsense_legacy/       # manage flat legacy config.xml sections over SSH (diff, guards, backup)
@@ -86,6 +88,7 @@ just ansible-update -e updates_allow_reboot=true  # reboot if /var/run/reboot-re
 just ansible-lxc
 just ansible-kanidm
 just ansible-oauth2-proxy
+just ansible-zot
 just ansible-routes
 just ansible-adguard --check                      # preview AdGuard changes
 just ansible-adguard
@@ -109,7 +112,7 @@ auto-restore on the box before writing, reloads pf, then verifies over a **new**
 plus DNS and only then disarms. A failed check restores immediately; a lost connection is
 restored by the timer. `-e firewall_expect_identical_ruleset=true` also requires the compiled
 pf NAT + filter ruleset to be unchanged per interface (for refactors). (routes: firewall, ntop, argocd, kanidm, adguard)
-- LXC + Kanidm + oauth2-proxy: working (CT 100 cockpit, CT 101 kanidm, CT 102 oauth2-proxy)
+- LXC + Kanidm + oauth2-proxy: working (CT 100 cockpit, CT 101 kanidm, CT 102 oauth2-proxy, CT 103 zot)
   Containers with `community_script:` in `vars/lxc.yaml` are created by that community-scripts
   script (unattended); the role pins its storage in `/usr/local/community-scripts/default.vars`.
 

@@ -42,6 +42,12 @@ caddy_routes:
   - host: oauth2proxy
     upstream: http://192.168.30.62:4180
 
+  # Zot UI/API in LXC 103 behind Kanidm SSO. Registry clients (Talos mirrors, docker)
+  # use http://192.168.30.63:5000 directly.
+  - host: zot
+    upstream: http://192.168.30.63:5000
+    sso: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

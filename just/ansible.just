@@ -35,6 +35,10 @@ ansible-lxc *ARGS:
 ansible-oauth2-proxy *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/oauth2-proxy.yaml --diff {{ARGS}}
 
+# Configure Zot (LXC 103, community-scripts install): pull-through cache config
+ansible-zot *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/zot.yaml --diff {{ARGS}}
+
 # Deploy/update Kanidm (Podman Quadlet) in its LXC; first run stores admin passwords in SOPS
 ansible-kanidm *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/kanidm.yaml --diff {{ARGS}}

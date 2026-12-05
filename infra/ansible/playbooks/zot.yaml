@@ -1,0 +1,7 @@
+---
+# Zot registry in LXC 103 (created by the community script via just ansible-lxc)
+- name: Zot OCI registry and pull-through cache
+  hosts: zot
+  gather_facts: false
+  roles:
+    - zot
