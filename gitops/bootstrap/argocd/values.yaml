@@ -49,11 +49,15 @@ configs:
           rootCAs:
             - /etc/ssl/caddy-ca/ca.crt
           enablePKCE: true
+          # Kanidm does not mark the groups claim as verified; without this Dex
+          # drops it and every login resolves to groups=[] (read-only).
+          insecureEnableGroups: true
 
   rbac:
     policy.default: role:readonly
     policy.csv: |
-      g, argocd-users@kanidm.opnsense.internal, role:admin
+      g, argocd-admins@kanidm.opnsense.internal, role:admin
+      g, argocd-users@kanidm.opnsense.internal, role:readonly
     scopes: '[groups, email]'
 
 # ── repo-server ───────────────────────────────────────────────────────────────

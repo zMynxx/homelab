@@ -9,13 +9,21 @@ kanidm_persons:
     displayname: Lior Dux
     mail: [lior.dux@develeap.com]
 
+# Every app has <app>-users (read/normal access) and <app>-admins (full access).
+# Both groups get the app's scopes; the app maps the `groups` claim to its roles.
 kanidm_groups:
-  - {name: argocd-users, members: [lior]}
-  - {name: grafana-users, members: [lior]}
-  - {name: longhorn-users, members: [lior]}
-  - {name: zot-users, members: [lior]}
-  - {name: hubble-users, members: [lior]}
-  - {name: kiali-users, members: [lior]}
+  - {name: argocd-users, members: []}
+  - {name: argocd-admins, members: [lior]}
+  - {name: grafana-users, members: []}
+  - {name: grafana-admins, members: [lior]}
+  - {name: longhorn-users, members: []}
+  - {name: longhorn-admins, members: [lior]}
+  - {name: zot-users, members: []}
+  - {name: zot-admins, members: [lior]}
+  - {name: hubble-users, members: []}
+  - {name: hubble-admins, members: [lior]}
+  - {name: kiali-users, members: []}
+  - {name: kiali-admins, members: [lior]}
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy
@@ -27,29 +35,41 @@ kanidm_oauth2_clients:
     displayname: ArgoCD
     landing: https://argocd.opnsense.internal
     redirects: [https://argocd.opnsense.internal/api/dex/callback]
-    scope_maps: {argocd-users: [openid, email, profile, groups]}
+    scope_maps:
+      argocd-users: [openid, email, profile, groups]
+      argocd-admins: [openid, email, profile, groups]
   - name: grafana
     displayname: Grafana
     landing: https://grafana.opnsense.internal
     redirects: [https://grafana.opnsense.internal/oauth2/callback]
-    scope_maps: {grafana-users: [openid, email, profile]}
+    scope_maps:
+      grafana-users: [openid, email, profile, groups]
+      grafana-admins: [openid, email, profile, groups]
   - name: longhorn
     displayname: Longhorn
     landing: https://longhorn.opnsense.internal
     redirects: [https://longhorn.opnsense.internal/oauth2/callback]
-    scope_maps: {longhorn-users: [openid, email, profile]}
+    scope_maps:
+      longhorn-users: [openid, email, profile, groups]
+      longhorn-admins: [openid, email, profile, groups]
   - name: zot
     displayname: Zot
     landing: https://zot.opnsense.internal
     redirects: [https://zot.opnsense.internal/oauth2/callback]
-    scope_maps: {zot-users: [openid, email, profile]}
+    scope_maps:
+      zot-users: [openid, email, profile, groups]
+      zot-admins: [openid, email, profile, groups]
   - name: hubble
     displayname: Cilium Hubble
     landing: https://hubble.opnsense.internal
     redirects: [https://hubble.opnsense.internal/oauth2/callback]
-    scope_maps: {hubble-users: [openid, email, profile]}
+    scope_maps:
+      hubble-users: [openid, email, profile, groups]
+      hubble-admins: [openid, email, profile, groups]
   - name: kiali
     displayname: Kiali
     landing: https://kiali.opnsense.internal
     redirects: [https://kiali.opnsense.internal/oauth2/callback]
-    scope_maps: {kiali-users: [openid, email, profile]}
+    scope_maps:
+      kiali-users: [openid, email, profile, groups]
+      kiali-admins: [openid, email, profile, groups]
