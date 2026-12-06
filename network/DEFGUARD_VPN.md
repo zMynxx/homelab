@@ -1,7 +1,7 @@
 # Defguard Remote-Access VPN — Design
 
 **Last Updated**: December 6, 2026  
-**Status**: 🚧 Phase 1 done (Core + Kanidm login); phases 2–5 pending
+**Status**: 🚧 Phases 1–2 done (Core, Kanidm login, DMZ Edge + public cert); phases 3–5 pending
 
 ---
 

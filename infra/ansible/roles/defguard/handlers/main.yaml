@@ -14,9 +14,3 @@
     name: defguard
     state: restarted
     daemon_reload: true
-
-- name: Restart defguard-proxy
-  ansible.builtin.systemd_service:
-    name: defguard-proxy
-    state: restarted
-    daemon_reload: true

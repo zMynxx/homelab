@@ -1,16 +1,13 @@
 ---
-# Defguard Core 2.2.1 in LXC 104 (network/DEFGUARD_VPN.md). The Edge (defguard-proxy)
-# also runs in this LXC for now: the 2.2.1 setup wizard cannot finish without an
-# adopted Edge. Phase 2 moves the Edge to the DMZ; drop defguard-proxy from this role
-# then. OIDC + license are UI-only in phase 1 (no stable API), so they are NOT here.
+# Defguard Core 2.2.1 in LXC 104 (network/DEFGUARD_VPN.md). The public Edge runs in DMZ
+# LXC 105 (roles/defguard_edge). The 2.2.1 setup wizard needs an adopted Edge, so on a
+# rebuild deploy roles/defguard_edge first. OIDC + license are UI-only (no stable API).
 #
 # Manual post-install steps (https://defguard.opnsense.internal):
 #   1. Run the setup wizard (admin account, CA, Core URL
 #      https://defguard.opnsense.internal, SSL: none — Caddy terminates TLS).
-#   2. Adopt the local Edge at 127.0.0.1:50051 (temporary; phase 2 = DMZ Edge).
-#      The Edge accepts adoption only for 10 min after it starts (adoption_timeout);
-#      `systemctl restart defguard-proxy` right before this step. Once adopted it keeps
-#      its certs in /etc/defguard/certs and restarts no longer need adoption.
+#   2. Adopt the DMZ Edge at 192.168.20.10:50051 (see roles/defguard_edge: it accepts
+#      adoption only for 10 min after `systemctl restart defguard-proxy`).
 #   3. Register the free Business license (≤10 users, 1 location).
 #   4. Add the external OpenID provider: kind Custom, base URL
 #      https://kanidm.opnsense.internal/oauth2/openid/defguard, client_id defguard,
@@ -34,7 +31,3 @@ defguard_db_user: defguard
 # defguard_db_password comes from inventory/host_vars/defguard/secrets.sops.yaml
 # (community.sops vars plugin); it is never stored in the repo in plaintext.
 defguard_postgres_version: "17"
-
-# Edge (defguard-proxy.service, --config /etc/defguard/proxy.toml). Localhost only.
-defguard_edge_http_port: 8080
-defguard_edge_grpc_port: 50051
