@@ -15,7 +15,7 @@ defguard_gateway_pkg_sha256: dfb51343a06640f6853b7a80caf7a36919d4e38d6e2018682f4
 defguard_gateway_general:
   Enabled: "1"
   Userspace: "0"
-  Name: Gateway OPNsense
+  Name: Opnsense-plugin   # same name as the gateway in Core
   IfName: wg0
   GrpcPort: "50066"
   LogLevel: info
