@@ -1,0 +1,9 @@
+# Managed by Ansible (roles/defguard) — do not edit.
+# Temporary Edge beside Core in LXC 104: the 2.2.1 setup wizard needs an adopted Edge.
+# Phase 2 replaces this with the DMZ Edge and removes defguard-proxy from this role.
+# Bound to localhost only — Core adopts it at 127.0.0.1:50051 and it is never exposed.
+http_port = {{ defguard_edge_http_port }}
+grpc_port = {{ defguard_edge_grpc_port }}
+http_bind_address = "127.0.0.1"
+grpc_bind_address = "127.0.0.1"
+log_level = "info"

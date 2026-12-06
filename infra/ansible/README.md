@@ -7,6 +7,7 @@ Manages homelab servers outside the Talos cluster:
 - **Kanidm** — identity provider in LXC 101 as a Podman Quadlet
 - **oauth2-proxy** — Caddy forward_auth in LXC 102 (community-scripts install, config by Ansible)
 - **Zot** — OCI registry + pull-through cache in LXC 103 (community-scripts install, config by Ansible)
+- **Defguard** — VPN core 2.2.1 + temporary local Edge in LXC 104 (apt package + PostgreSQL; UI steps in `roles/defguard/defaults/main.yaml`)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
 - **OPNsense DHCP** — dnsmasq ranges + static hosts (replaced ISC); Unbound forwards local names to it
@@ -47,13 +48,14 @@ roles/
   kanidm/                # Kanidm via Podman Quadlet; recover admin passwords into SOPS
   oauth2_proxy/          # config.toml for the community-scripts oauth2-proxy install
   zot/                   # config.json for the community-scripts zot install (no CVE scan, disk storage)
+  defguard/              # Defguard Core 2.2.1 + temporary local Edge (apt repo, PostgreSQL, systemd)
   adguard/               # merge owned keys into AdGuardHome.yaml, validate, restart, verify, rollback
   opnsense_model/         # set OPNsense MVC model fields over SSH (GUI validation, config backup)
   opnsense_legacy/       # manage flat legacy config.xml sections over SSH (diff, guards, backup)
   opnsense_rollback/     # timed config.xml auto-restore (arm/disarm/restore) for risky applies
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  kanidm.yaml  routes.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  kanidm.yaml  routes.yaml  defguard.yaml
 ```
 
 ## Setup

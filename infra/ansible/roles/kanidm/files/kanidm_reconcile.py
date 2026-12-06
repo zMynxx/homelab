@@ -7,8 +7,10 @@ writes through the `kanidm` CLI in that container. Input JSON on stdin:
    "persons": [{"name", "displayname", "mail": [...]}],
    "groups": [{"name", "members": [...]}],
    "oauth2": [{"name", "displayname", "landing", "redirects": [...],
-               "pkce": true, "image": "file.png",
-               "scope_maps": {"group": ["openid", ...]}}],
+               "pkce": true, "legacy_crypto": false, "prefer_short_username": false,
+               "image": "file.png",
+               "scope_maps": {"group": ["openid", ...]},
+               "claim_maps": {"claim": {"join": "ssv", "groups": {"group": ["value", ...]}}}}],
    "logo_dir": "/root/kanidm-logos"}
 Output JSON: {"changes": [...], "secrets": {client: secret}}  (secrets only if requested)
 Objects not listed are left alone (built-in accounts/groups exist).
@@ -103,6 +105,8 @@ for g in spec.get("groups", []):
             cli("group", "purge-members", g["name"])
 
 SCOPE_RE = re.compile(r'^(?P<group>[^:]+):\s*\{(?P<scopes>.*)\}$')
+CLAIM_RE = re.compile(r'^(?P<claim>[^:]+):(?P<group>[^:]+):(?P<sep>.?):(?P<values>.*)$')
+JOIN_SEP = {"csv": ",", "ssv": " ", "array": ";"}
 
 for c in spec.get("oauth2", []):
     cur = get(f"/v1/oauth2/{c['name']}")
@@ -129,6 +133,23 @@ for c in spec.get("oauth2", []):
         cli("system", "oauth2", "warning-insecure-client-disable-pkce", c["name"])
     elif c.get("pkce", True) is not False and pkce_disabled:
         cli("system", "oauth2", "enable-pkce", c["name"])
+    # Defguard accepts only RS256 ID tokens (Kanidm defaults to ES256), and shows the
+    # full SPN as the username unless short usernames are on. Both are per-client
+    # opt-ins stored as boolean attrs; absent/false means the Kanidm default, so
+    # clients that don't declare them are left untouched.
+    def enabled(attr):
+        return any(v.lower() == "true" for v in cur.get(attr, []))
+
+    legacy_crypto = enabled("oauth2_jwt_legacy_crypto_enable")
+    if c.get("legacy_crypto", False) and not legacy_crypto:
+        cli("system", "oauth2", "warning-enable-legacy-crypto", c["name"])
+    elif not c.get("legacy_crypto", False) and legacy_crypto:
+        cli("system", "oauth2", "warning-disable-legacy-crypto", c["name"])
+    short_username = enabled("oauth2_prefer_short_username")
+    if c.get("prefer_short_username", False) and not short_username:
+        cli("system", "oauth2", "prefer-short-username", c["name"])
+    elif not c.get("prefer_short_username", False) and short_username:
+        cli("system", "oauth2", "prefer-spn-username", c["name"])
     maps = {}
     for line in cur.get("oauth2_rs_scope_map", []):
         m = SCOPE_RE.match(line)
@@ -139,6 +160,25 @@ for c in spec.get("oauth2", []):
             cli("system", "oauth2", "update-scope-map", c["name"], group, *scopes)
     for group in sorted(set(maps) - set(c.get("scope_maps", {}))):
         cli("system", "oauth2", "delete-scope-map", c["name"], group)
+    # Custom claims are static values per group. Kanidm has no given_name/family_name,
+    # so clients that require them (Defguard) get them from a per-person group. Only
+    # declared claims are managed; the join is (re)set whenever a claim's values change.
+    # REST shows each as `claim:group@spn:<join char>:"v1<join>v2"` (ssv join = " ").
+    claims = {}
+    for line in cur.get("oauth2_rs_claim_map", []):
+        m = CLAIM_RE.match(line)
+        if m:
+            vals = sorted(v for v in m["values"].strip('"').split(m["sep"] or None) if v)
+            claims.setdefault(m["claim"], {})[m["group"].split("@")[0]] = (m["sep"], vals)
+    for claim, cm in c.get("claim_maps", {}).items():
+        have = claims.get(claim, {})
+        sep = JOIN_SEP[cm.get("join", "array")]
+        for group, values in cm["groups"].items():
+            if have.get(group) != (sep, sorted(values)):
+                cli("system", "oauth2", "update-claim-map", c["name"], claim, group, *values)
+                cli("system", "oauth2", "update-claim-map-join", c["name"], claim, cm.get("join", "array"))
+        for group in sorted(set(have) - set(cm["groups"])):
+            cli("system", "oauth2", "delete-claim-map", c["name"], claim, group)
     image = c.get("image")
     if image:
         path = os.path.join(logo_dir, image)

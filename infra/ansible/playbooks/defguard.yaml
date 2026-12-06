@@ -1,0 +1,10 @@
+---
+# Defguard Core 2.2.1 + temporary local Edge in LXC 104 (vars/lxc.yaml,
+# network/DEFGUARD_VPN.md). The container is created by playbooks/lxc.yaml
+# (`just ansible-lxc`); manual UI steps after the first run are listed in
+# roles/defguard/defaults/main.yaml.
+- name: Defguard VPN core
+  hosts: defguard
+  gather_facts: false
+  roles:
+    - defguard
