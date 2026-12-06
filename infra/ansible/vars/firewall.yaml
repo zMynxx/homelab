@@ -218,6 +218,23 @@ firewall_rules:
     destination_net: 192.168.20.10
     destination_port: '50051'
 
+  # Core dials the Defguard Gateway plugin's gRPC (unauthenticated until adoption): Core only.
+  - description: Allow Defguard Core to Gateway gRPC (50066)
+    interface: opt5
+    protocol: TCP
+    source_net: 192.168.30.64
+    destination_net: (self)
+    destination_port: '50066'
+
+  - description: Block other access to Defguard Gateway gRPC (50066)
+    action: block
+    interface: opt5
+    protocol: TCP
+    source_net: any
+    destination_net: (self)
+    destination_port: '50066'
+    log: '1'
+
   - description: Block access to DMZ/Guest network
     action: block
     interface: opt5
@@ -268,6 +285,21 @@ firewall_rules:
     protocol: TCP
     destination_net: 192.168.20.10
     destination_port: '443'
+
+  # Defguard WireGuard (ISP router forwards UDP 51820 to the WAN address). Geo/QFeeds above apply.
+  - description: Allow WAN WireGuard to Defguard Gateway
+    interface: wan
+    protocol: UDP
+    destination_net: (self)
+    destination_port: '51820'
+
+  # VPN clients (opt3 = wg0). NOT quick: the defguard/wg0 anchor (placement tail) is evaluated
+  # afterwards and its ACL + location default-deny rules win (pf last match). A quick pass here
+  # would bypass Defguard's ACLs entirely.
+  - description: Pass Defguard VPN traffic to the Defguard ACL anchor
+    interface: opt3
+    quick: '0'
+    source_net: opt3
 
   - description: Default allow LAN to any rule
     interface: lan

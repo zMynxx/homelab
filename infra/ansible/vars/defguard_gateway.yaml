@@ -1,0 +1,30 @@
+---
+# Defguard Gateway plugin on OPNsense (VPN → Defguard Gateway), network/DEFGUARD_VPN.md.
+# The package is not in any pkg repo: playbooks/defguard-gateway.yaml installs the release
+# asset (sha256-pinned) and then manages the plugin model like the other OPNsense services.
+defguard_gateway_version: "2.2.0"
+defguard_gateway_pkg: defguard-gateway-{{ defguard_gateway_version }}_x86_64-unknown-opnsense.pkg
+defguard_gateway_pkg_url: https://github.com/DefGuard/gateway/releases/download/v{{ defguard_gateway_version }}/{{ defguard_gateway_pkg }}
+defguard_gateway_pkg_sha256: dfb51343a06640f6853b7a80caf7a36919d4e38d6e2018682f4fbfff22a3c726
+
+# Model fields (OPNsense\DefguardGateway\DefguardGateway, mount //OPNsense/defguardgateway).
+# Kernel WireGuard on wg0 = opt3 (the built-in WireGuard is kept empty, vars/wireguard.yaml).
+# Core (192.168.30.64) dials gRPC 50066; vars/firewall.yaml allows only Core to reach it.
+# FwAnchorPlacement tail + a NON-quick opt3 pass (vars/firewall.yaml) lets the defguard/wg0
+# anchor (ACL rules + location default policy) have the last word. Never set FwAnchorQuick.
+defguard_gateway_general:
+  Enabled: "1"
+  Userspace: "0"
+  Name: Opnsense-plugin   # same name as the gateway in Core
+  IfName: wg0
+  GrpcPort: "50066"
+  LogLevel: info
+  UseSyslog: "1"
+  Masquerade: "0"
+  DisableFirewallManagement: "0"
+  FwAnchorPlacement: tail
+  FwAnchorQuick: "0"
+
+defguard_gateway_model_spec:
+  class: OPNsense\DefguardGateway\DefguardGateway
+  fields: "{{ dict(defguard_gateway_general.keys() | map('regex_replace', '^', 'general.') | zip(defguard_gateway_general.values())) }}"

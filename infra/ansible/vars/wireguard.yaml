@@ -1,0 +1,22 @@
+---
+# OPNsense built-in WireGuard (VPN → WireGuard). Unused: remote access is the Defguard
+# gateway plugin on opt3 (network/DEFGUARD_VPN.md). Both collections are exclusive and
+# empty, so any instance/peer created in the GUI is removed on the next apply.
+# Instances are applied before peers because an instance references its peers.
+wireguard_server_spec:
+  class: OPNsense\Wireguard\Server
+  fields: {}
+  collections:
+    - path: servers.server
+      key: [name]
+      exclusive: true
+      items: []
+
+wireguard_client_spec:
+  class: OPNsense\Wireguard\Client
+  fields: {}
+  collections:
+    - path: clients.client
+      key: [name]
+      exclusive: true
+      items: []
