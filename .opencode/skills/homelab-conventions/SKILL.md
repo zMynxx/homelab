@@ -1,3 +1,8 @@
+---
+name: homelab-conventions
+description: "Homelab Repository Conventions. Use when working on: convention, standard, layout, structure, naming, secret, pattern, best practice, repo, directory."
+---
+
 # Homelab Repository Conventions
 
 > Trigger: convention, standard, layout, structure, naming, secret, pattern, best practice, repo, directory

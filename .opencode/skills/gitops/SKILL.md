@@ -1,3 +1,8 @@
+---
+name: gitops
+description: "GitOps — ArgoCD + Kustomize. Use when working on: argocd, argo, gitops, kustomize, kustomization, application, applicationset, deploy, manifest, overlay, sync."
+---
+
 # GitOps — ArgoCD + Kustomize
 
 > Trigger: argocd, argo, gitops, kustomize, kustomization, application, applicationset, deploy, manifest, overlay, sync

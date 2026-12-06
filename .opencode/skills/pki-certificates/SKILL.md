@@ -1,3 +1,8 @@
+---
+name: pki-certificates
+description: "PKI & Certificates — step-ca on Raspberry Pi. Use when working on: certificate, cert, ca, pki, step-ca, stepca, tinyca, smallstep, mtls, tls, trust, root ca, intermediate, acme, rpi, raspberry, keycloak, sso, oidc."
+---
+
 # PKI & Certificates — step-ca on Raspberry Pi
 
 > Trigger: certificate, cert, ca, pki, step-ca, stepca, tinyca, smallstep, mtls, tls, trust, root ca, intermediate, acme, rpi, raspberry, keycloak, sso, oidc
