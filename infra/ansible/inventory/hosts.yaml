@@ -24,6 +24,8 @@ all:
               proxmox_vmid: 103
             defguard:
               proxmox_vmid: 104
+            defguard-edge:
+              proxmox_vmid: 105
     firewalls:
       hosts:
         opnsense:

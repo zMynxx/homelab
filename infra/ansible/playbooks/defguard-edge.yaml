@@ -1,0 +1,9 @@
+---
+# Public Defguard Edge + Caddy (Dynu DNS-01) in DMZ LXC 105 (vars/lxc.yaml,
+# network/DEFGUARD_VPN.md). The container is created by playbooks/lxc.yaml; Core-side
+# adoption steps are listed in roles/defguard_edge/defaults/main.yaml.
+- name: Defguard public Edge
+  hosts: defguard-edge
+  gather_facts: false
+  roles:
+    - defguard_edge

@@ -1,0 +1,25 @@
+# Managed by Ansible (roles/defguard_edge) — do not edit.
+{
+{% if defguard_edge_caddy_acme_email %}
+	email {{ defguard_edge_caddy_acme_email }}
+{% endif %}
+{% if defguard_edge_caddy_acme_staging %}
+	acme_ca {{ defguard_edge_caddy_acme_staging_ca }}
+{% elif defguard_edge_caddy_acme_ca %}
+	acme_ca {{ defguard_edge_caddy_acme_ca }}
+{% endif %}
+}
+
+{{ defguard_edge_caddy_domain }} {
+	tls {
+		dns dynu {env.DYNU_API_TOKEN} {
+{% if defguard_edge_caddy_dynu_own_domain %}
+			own_domain {{ defguard_edge_caddy_dynu_own_domain }}
+{% endif %}
+		}
+		# Zone detection + propagation checks must bypass AdGuard (it fakes SOA answers
+		# for _acme-challenge names, which made Caddy pick zone "net.").
+		resolvers {{ defguard_edge_caddy_acme_resolvers | join(' ') }}
+	}
+	reverse_proxy 127.0.0.1:{{ defguard_edge_http_port }}
+}

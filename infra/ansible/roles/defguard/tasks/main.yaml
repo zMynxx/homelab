@@ -1,8 +1,7 @@
 ---
 # Defguard Core (LXC 104). Order matters: PostgreSQL + DB first (the package postinst
 # starts defguard.service, which crash-loops until the DB exists), then the packages,
-# the conffile templates, and finally a restart. Edge (defguard-proxy) is temporary —
-# see defaults/main.yaml.
+# the conffile templates, and finally a restart.
 - name: Install PostgreSQL and base packages
   ansible.builtin.apt:
     name: [postgresql, ca-certificates]
@@ -148,15 +147,35 @@
     dest: /etc/apt/sources.list.d/defguard.list
     mode: "0644"
 
-# Pinned to defguard_version for both Core and the temporary Edge.
-- name: Install Defguard Core and the temporary Edge
+# The public Edge runs in DMZ LXC 105 (roles/defguard_edge). The temporary local Edge
+# that the setup wizard needed is removed here.
+- name: Stop the temporary local Edge
+  ansible.builtin.systemd_service:
+    name: defguard-proxy
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Remove the temporary local Edge
   ansible.builtin.apt:
-    name: "{{ item }}={{ defguard_version }}"
+    name: defguard-proxy
+    state: absent
+    purge: true
+
+- name: Remove leftover temporary Edge files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/defguard/proxy.toml
+    - /etc/defguard/certs
+    - /etc/systemd/system/defguard-proxy.service.d
+
+- name: Install Defguard Core
+  ansible.builtin.apt:
+    name: "defguard={{ defguard_version }}"
     state: present
     update_cache: true
-  loop:
-    - defguard
-    - defguard-proxy
 
 # Replaces the dpkg conffile; systemd reads it as EnvironmentFile (mode 0640 root:defguard).
 - name: Write the Core environment file
@@ -169,24 +188,12 @@
   no_log: true
   notify: Restart defguard
 
-- name: Write the temporary Edge config
-  ansible.builtin.template:
-    src: proxy.toml.j2
-    dest: /etc/defguard/proxy.toml
-    owner: root
-    group: defguard
-    mode: "0640"
-  notify: Restart defguard-proxy
-
-# Both units ship OOMScoreAdjust=-1000, which an unprivileged LXC cannot apply.
-- name: Create systemd drop-in directories
+# The unit ships OOMScoreAdjust=-1000, which an unprivileged LXC cannot apply.
+- name: Create the systemd drop-in directory
   ansible.builtin.file:
-    path: "/etc/systemd/system/{{ item }}.d"
+    path: /etc/systemd/system/defguard.service.d
     state: directory
     mode: "0755"
-  loop:
-    - defguard.service
-    - defguard-proxy.service
 
 - name: Set the Core OOM score to 0
   ansible.builtin.copy:
@@ -197,25 +204,9 @@
     mode: "0644"
   notify: Restart defguard
 
-- name: Set the Edge OOM score to 0
-  ansible.builtin.copy:
-    content: |
-      [Service]
-      OOMScoreAdjust=0
-    dest: /etc/systemd/system/defguard-proxy.service.d/oom-score.conf
-    mode: "0644"
-  notify: Restart defguard-proxy
-
 - name: Start and enable Defguard Core
   ansible.builtin.systemd_service:
     name: defguard
-    state: started
-    enabled: true
-    daemon_reload: true
-
-- name: Start and enable the temporary Edge
-  ansible.builtin.systemd_service:
-    name: defguard-proxy
     state: started
     enabled: true
     daemon_reload: true
@@ -231,11 +222,4 @@
   until: defguard_health.status == 200 and 'alive' in (defguard_health.content | default(''))
   retries: 60
   delay: 3
-  when: not ansible_check_mode
-
-- name: Wait for the temporary Edge gRPC port
-  ansible.builtin.wait_for:
-    host: 127.0.0.1
-    port: "{{ defguard_edge_grpc_port }}"
-    timeout: 30
   when: not ansible_check_mode

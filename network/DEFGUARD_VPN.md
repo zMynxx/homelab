@@ -1,7 +1,7 @@
 # Defguard Remote-Access VPN — Design
 
 **Last Updated**: December 6, 2026  
-**Status**: 🚧 Phase 1 done (Core + Kanidm login); phases 2–5 pending
+**Status**: 🚧 Phases 1–2 done (Core, Kanidm login, DMZ Edge + public cert); phases 3–5 pending
 
 ---
 
@@ -20,7 +20,8 @@ access for admins.
 | Public name | New Dynu DDNS hostname `vpn.ezgateway.net`, updated by OPNsense `os-ddclient` (web-based IP check) | PPP IP is dynamic; OPNsense WAN is private, so ddclient must use a web check |
 | Gateway | Official Defguard OPNsense plugin on `opt3` / `wg0` | Native routing/NAT/PF; reuses existing interface stub + SNAT rule |
 | Core | New LXC 104 (VLAN 30), `.deb` package + local PostgreSQL, Ansible role | Matches the Kanidm/Zot LXC pattern; Docker-in-LXC is unsupported |
-| Edge | New LXC in DMZ (VLAN 20), only public HTTPS service | Keeps the internet-facing service off VLAN 30 |
+| Edge | LXC 105 in DMZ (VLAN 20, 192.168.20.10), only public HTTPS service | Keeps the internet-facing service off VLAN 30 |
+| Edge TLS | Caddy inside CT 105 (build with `caddy-dns/dynu`) terminates TLS for `vpn.ezgateway.net` and proxies to the Edge's local HTTP (127.0.0.1:8080). In Core the External URL cert is set to "none" | The Edge's built-in ACME supports HTTP-01 only (port 80) and can't load certs from disk. Caddy uses DNS-01, so port 80 stays closed, and the issuer can switch to TinyCA ACME later. OPNsense's Caddy is not used because exposing it on WAN would expose every internal route |
 | Kanidm | **Internal only** — never exposed | Smaller attack surface; OIDC is used for enrollment/dashboard from home |
 | Per-connection MFA | Defguard TOTP (or mobile biometrics) via Defguard client | Works without a public IdP; free tier |
 | IPv6 | Out of scope for phase 1 | Revisit later (ISP has native IPv6) |
@@ -44,7 +45,7 @@ OPNsense WAN 192.168.7.63 (igc0)
    │               Caddy 192.168.30.1:443 ─► zot.opnsense.internal    → 192.168.30.63:5000
    │                                     └─► kanidm.opnsense.internal → 192.168.30.61:8443
    │
-   └─ TCP 443 (port forward) ─► Defguard Edge, DMZ LXC 192.168.20.10 (Let's Encrypt via Dynu DNS-01)
+   └─ TCP 443 (port forward) ─► Caddy (LE via Dynu DNS-01) → Defguard Edge, DMZ LXC 105 192.168.20.10
                                     ▲ gRPC 50051 (mTLS)
 Defguard Core + Postgres, LXC 104 192.168.30.64 ──┘
    ├─ gRPC 50066 ─► Gateway on OPNsense (source restricted to Core only)
@@ -147,7 +148,7 @@ Each phase is its own PR. Live changes are confirmed before they run.
 | # | Phase | Owner | Gate |
 |---|---|---|---|
 | 1 | Kanidm `defguard` client + groups; Core LXC 104 + Ansible role; Caddy route `defguard`; **validate Kanidm OIDC login** | agent | Stop and re-evaluate if OIDC fails |
-| 2 | Dynu hostname + API key (SOPS); `os-ddclient`; Edge LXC + Let's Encrypt (DNS-01); OPNsense NAT/rules | agent + user (Dynu account) | Edge reachable from the internet |
+| 2 | Dynu hostname + API key (SOPS); `os-ddclient`; Edge LXC 105 + Caddy (LE via Dynu DNS-01); OPNsense NAT/rules | agent + user (Dynu account) | Edge reachable from the internet |
 | 3 | Install OPNsense gateway plugin; adopt in Core; `opt3` rules | agent (confirm first) | Filter reload; tunnel up from LAN |
 | 4 | ISP router forwards + WAN reservation | user | Port check from outside |
 | 5 | Caddy allowlists, AdGuard rewrites, Defguard location/firewall, TOTP; test from phone hotspot | agent + user | Zot UI reachable, everything else denied |
