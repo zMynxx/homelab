@@ -56,3 +56,13 @@ lxc_containers:
     disk: 16
     hwaddr: BC:24:11:4D:E0:40
     features: nesting=1    # systemd in an unprivileged container
+
+  - ctid: 105
+    hostname: defguard-edge
+    description: Defguard Edge (public enrollment/MFA portal) in DMZ VLAN 20, roles/defguard_edge
+    cores: 1
+    memory: 512
+    disk: 8
+    hwaddr: BC:24:11:7A:20:10
+    vlan: 20               # tagged on vmbr0; switch port 5 carries VLAN 20 tagged
+    features: nesting=1    # systemd in an unprivileged container

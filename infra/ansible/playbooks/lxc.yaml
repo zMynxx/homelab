@@ -5,6 +5,34 @@
   become: true
   vars_files:
     - ../vars/lxc.yaml
+  vars:
+    # Tagged VLANs that containers use (`vlan:` in vars/lxc.yaml). Untagged traffic
+    # (native VLAN 30: the host and untagged CTs) keeps working on the default PVID.
+    pve_bridge_vids: "{{ lxc_containers | selectattr('vlan', 'defined') | map(attribute='vlan') | unique | sort | join(' ') }}"
+  pre_tasks:
+    # Switch port 5 carries VLAN 20 tagged (UniFi "Custom": Guest 20) for DMZ containers.
+    - name: Make the LXC bridge VLAN-aware
+      ansible.builtin.lineinfile:
+        path: /etc/network/interfaces
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+        insertafter: '^\s*bridge-fd 0'
+      loop:
+        - {regexp: '^\s*bridge-vlan-aware', line: "\tbridge-vlan-aware yes"}
+        - {regexp: '^\s*bridge-vids', line: "\tbridge-vids {{ pve_bridge_vids }}"}
+      register: pve_bridge_vlan
+      when: pve_bridge_vids | length > 0
+
+    - name: Apply the bridge change (ifupdown2, no restart of the host network)
+      ansible.builtin.command: ifreload -a
+      changed_when: true
+      when: pve_bridge_vlan.results | default([]) | selectattr('changed') | list | length > 0
+
+    - name: Verify the host still reaches its gateway
+      ansible.builtin.command: ping -c 2 -W 2 192.168.30.1
+      changed_when: false
+      when: pve_bridge_vlan.results | default([]) | selectattr('changed') | list | length > 0
+
   tasks:
     - name: Ensure container
       ansible.builtin.include_role:

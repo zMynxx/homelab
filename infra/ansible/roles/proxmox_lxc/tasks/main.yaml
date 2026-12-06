@@ -82,7 +82,8 @@
               '--memory', container.memory | default(512) | string,
               '--swap', container.swap | default(512) | string,
               '--rootfs', (container.storage | default(proxmox_lxc_storage)) ~ ':' ~ container.disk | default(8) | string,
-              '--net0', 'name=eth0,bridge=' ~ proxmox_lxc_bridge ~ ',hwaddr=' ~ container.hwaddr ~ ',ip=dhcp,type=veth',
+              '--net0', 'name=eth0,bridge=' ~ proxmox_lxc_bridge ~ ',hwaddr=' ~ container.hwaddr ~ ',ip=dhcp,type=veth'
+                        ~ ((',tag=' ~ container.vlan | string) if container.vlan is defined else ''),
               '--features', container.features | default('nesting=1'),
               '--unprivileged', '1', '--onboot', '1', '--ostype', 'debian',
               '--timezone', 'host']
