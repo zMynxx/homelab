@@ -11,7 +11,9 @@
 #   oauth2_local: true   serve /oauth2/* on this host and sign in here (dedicated proxy)
 #   tls_skip_verify      skip upstream TLS verification
 #   tls_server_name      SNI/hostname sent to an HTTPS upstream
-#   allowed_cidrs        list of client networks allowed (default [192.168.0.0/16])
+#   allowed_cidrs        list of client networks allowed (default: LAN, VLAN10, VLAN30)
+#   vpn: true            also allow Defguard VPN clients (192.168.40.0/24) and give them a
+#                        DNS answer (vars/adguard.yaml adguard_vlans `hosts: vpn`)
 caddy_routes:
   # OPNsense web GUI (lighttpd on 127.0.0.1:8443, self-signed). Requires
   # firewall.opnsense.internal in System → Settings → Administration → Alternate Hostnames.
@@ -47,6 +49,7 @@ caddy_routes:
   # http://192.168.30.63:5000 directly.
   - host: zot
     upstream: http://192.168.30.63:5000
+    vpn: true
 
   # Defguard core UI in LXC 104 with native Kanidm OIDC (no oauth2-proxy here).
   - host: defguard
@@ -61,6 +64,7 @@ caddy_routes:
     upstream: https://192.168.30.61:8443
     tls_skip_verify: true
     tls_server_name: kanidm.opnsense.internal
+    vpn: true   # Zot's UI login redirects VPN clients here
 
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard

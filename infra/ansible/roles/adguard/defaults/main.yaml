@@ -8,6 +8,12 @@ adguard_caddy_hosts: >-
       + caddy_routes | default([]) | selectattr('state', 'defined') | selectattr('state', 'eq', 'present')
         | map(attribute='host') | list
       + adguard_extra_caddy_hosts | default([])) | unique }}
+# Present Caddy routes that opted into VPN access (`vpn: true`)
+adguard_caddy_vpn_hosts: >-
+  {{ caddy_routes | default([]) | selectattr('vpn', 'defined') | selectattr('vpn')
+     | rejectattr('state', 'defined') | map(attribute='host') | list
+     + caddy_routes | default([]) | selectattr('vpn', 'defined') | selectattr('vpn')
+       | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | map(attribute='host') | list }}
 # Caddy host that must resolve to each VLAN's address after a restart
 adguard_probe_host: "adguard.{{ homelab_domain }}"
 # Name only Unbound knows (system record) — proves the Unbound upstream works

@@ -5,7 +5,7 @@
 # Do not add this host in the caddy-os GUI — it would cause a duplicate site error.
 {{ route.host }}.{{ homelab_domain }} {
     @private {
-        not client_ip {{ route.allowed_cidrs | default([caddy_route_allowed_cidr]) | join(' ') }}
+        not client_ip {{ (route.allowed_cidrs | default(caddy_route_allowed_cidrs) + (caddy_route_vpn_cidrs if route.vpn | default(false) else [])) | join(' ') }}
     }
     handle @private {
         abort
