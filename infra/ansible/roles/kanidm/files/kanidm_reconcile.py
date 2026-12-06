@@ -7,11 +7,14 @@ writes through the `kanidm` CLI in that container. Input JSON on stdin:
    "persons": [{"name", "displayname", "mail": [...]}],
    "groups": [{"name", "members": [...]}],
    "oauth2": [{"name", "displayname", "landing", "redirects": [...],
-               "pkce": true, "scope_maps": {"group": ["openid", ...]}}]}
+               "pkce": true, "image": "file.png",
+               "scope_maps": {"group": ["openid", ...]}}],
+   "logo_dir": "/root/kanidm-logos"}
 Output JSON: {"changes": [...], "secrets": {client: secret}}  (secrets only if requested)
 Objects not listed are left alone (built-in accounts/groups exist).
 """
 import json
+import os
 import re
 import ssl
 import subprocess
@@ -26,6 +29,7 @@ CTX = ssl._create_unverified_context()  # self-signed until TinyCA; localhost on
 spec = json.load(sys.stdin)
 domain = spec["domain"]
 apply = spec.get("apply", False)
+logo_dir = spec.get("logo_dir", "/root/kanidm-logos")
 changes = []
 
 
@@ -48,6 +52,16 @@ def get(path):
         raise
     data = json.loads(body) if body else None
     return (data or {}).get("attrs") if data else None
+
+
+def get_image(name):
+    req = urllib.request.Request(BASE + f"/ui/images/oauth2/{name}", headers={"Authorization": "Bearer " + TOKEN})
+    try:
+        return urllib.request.urlopen(req, context=CTX).read()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
 
 
 def cli(*args):
@@ -125,6 +139,16 @@ for c in spec.get("oauth2", []):
             cli("system", "oauth2", "update-scope-map", c["name"], group, *scopes)
     for group in sorted(set(maps) - set(c.get("scope_maps", {}))):
         cli("system", "oauth2", "delete-scope-map", c["name"], group)
+    image = c.get("image")
+    if image:
+        path = os.path.join(logo_dir, image)
+        if not os.path.exists(path):
+            sys.stderr.write(f"Logo not found: {path}\n")
+            sys.exit(1)
+        with open(path, "rb") as f:
+            want = f.read()
+        if get_image(c["name"]) != want:
+            cli("system", "oauth2", "set-image", c["name"], path)
 
 secrets = {}
 if spec.get("secrets"):
