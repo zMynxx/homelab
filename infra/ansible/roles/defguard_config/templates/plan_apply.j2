@@ -1,0 +1,17 @@
+{#- Pending ACL rows of managed names: New/Modified, plus Deleted for entries with state: absent -#}
+{% set kinds = [
+     {'path': 'destination', 'field': 'destinations', 'rows': defguard_config_live.destinations, 'desired': defguard_config_acl_destinations},
+     {'path': 'alias', 'field': 'aliases', 'rows': defguard_config_live.aliases, 'desired': defguard_config_acl_aliases},
+     {'path': 'rule', 'field': 'rules', 'rows': defguard_config_live.rules.data, 'desired': defguard_config_acl_rules}] %}
+{% set ns = namespace(out=[]) %}
+{% for k in kinds %}
+{%   set ids = [] %}
+{%   for row in k.rows %}
+{%     set spec = k.desired.get(row.name) %}
+{%     if spec is not none and (row.state in ['New', 'Modified'] or (row.state == 'Deleted' and spec.state | default('present') == 'absent')) %}
+{%       set _ = ids.append(row.id) %}
+{%     endif %}
+{%   endfor %}
+{%   set _ = ns.out.append({'path': k.path, 'field': k.field, 'ids': ids}) %}
+{% endfor %}
+{{ ns.out | to_json }}

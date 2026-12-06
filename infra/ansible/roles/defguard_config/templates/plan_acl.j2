@@ -1,0 +1,89 @@
+{#- Plan for ACL destinations/aliases/rules (defguard_config_acl_kind), keyed by name.
+    A name's current row is its pending row (New/Modified) if any, else its Applied row, else none
+    when only a Deleted row exists. Rules are compared by names (groups, locations, destinations,
+    aliases), never ids, so a destination re-issued with a new id on edit does not cause a diff. -#}
+{% set kind = defguard_config_acl_kind %}
+{% set rows = defguard_config_live.rules.data if kind == 'rule' else defguard_config_live[defguard_config_acl.live] %}
+{% set groups = defguard_config_live.groups %}
+{% set nets = defguard_config_live.locations %}
+{% set dest_rows = defguard_config_live.destinations %}
+{% set alias_rows = defguard_config_live.aliases %}
+{% macro effective(rs) -%}
+{% set eff = {} %}
+{% for r in rs if r.state == 'Applied' %}{% set _ = eff.update({r.name: r}) %}{% endfor %}
+{% for r in rs if r.state == 'Deleted' %}{% set _ = eff.pop(r.name, none) %}{% endfor %}
+{% for r in rs if r.state in ['New', 'Modified'] %}{% set _ = eff.update({r.name: r}) %}{% endfor %}
+{{ eff | to_json }}
+{%- endmacro %}
+{% set eff_self = effective(rows) | from_json %}
+{% set eff_dest = effective(dest_rows) | from_json %}
+{% set eff_alias = effective(alias_rows) | from_json %}
+{% set dest_id = {} %}{% for n, r in eff_dest.items() %}{% set _ = dest_id.update({n: r.id}) %}{% endfor %}
+{% set alias_id = {} %}{% for n, r in eff_alias.items() %}{% set _ = alias_id.update({n: r.id}) %}{% endfor %}
+{% set id_of = {
+     'allowed_groups': dict(groups | map(attribute='name') | zip(groups | map(attribute='id'))),
+     'denied_groups': dict(groups | map(attribute='name') | zip(groups | map(attribute='id'))),
+     'locations': dict(nets | map(attribute='name') | zip(nets | map(attribute='id'))),
+     'destinations': dest_id,
+     'aliases': alias_id} %}
+{% set name_of = {
+     'allowed_groups': dict(groups | map(attribute='id') | zip(groups | map(attribute='name'))),
+     'denied_groups': dict(groups | map(attribute='id') | zip(groups | map(attribute='name'))),
+     'locations': dict(nets | map(attribute='id') | zip(nets | map(attribute='name'))),
+     'destinations': dict(dest_rows | map(attribute='id') | zip(dest_rows | map(attribute='name'))),
+     'aliases': dict(alias_rows | map(attribute='id') | zip(alias_rows | map(attribute='name')))} %}
+{% macro norm(key, val, from_live) -%}
+{%- if key in ['addresses', 'ports'] -%}
+{{ ((val.split(',') if val is string else val) | map('string') | map('trim') | reject('equalto', '') | sort | list) | to_json }}
+{%- elif key == 'protocols' -%}
+{{ val | map('int') | sort | list | to_json }}
+{%- elif key in name_of -%}
+{%- set out = [] -%}
+{%- for v in val -%}{%- set _ = out.append(name_of[key].get(v, v) if from_live else v) -%}{%- endfor -%}
+{{ out | sort | list | to_json }}
+{%- elif val is iterable and val is not string and val is not mapping -%}
+{{ val | sort | list | to_json }}
+{%- else -%}
+{{ val | to_json }}
+{%- endif -%}
+{%- endmacro %}
+{% set ns = namespace(plan=[]) %}
+{% for name, spec in defguard_config_acl_desired.items() %}
+{%   set cur = eff_self.get(name) %}
+{%   set m = defguard_config_acl_defaults[kind] | combine(spec | dict2items | rejectattr('key', 'eq', 'state') | items2dict) %}
+{%   set want = {} %}
+{%   set have = {} %}
+{%   set body = {'name': name} %}
+{%   for key, val in m.items() %}
+{%     set v = val %}
+{%     if key == 'protocols' %}
+{%       set pl = [] %}
+{%       for p in val %}{% set _ = pl.append(defguard_config_protocols.get(p | string | lower, p)) %}{% endfor %}
+{%       set v = pl %}
+{%     endif %}
+{%     set _ = want.update({key: norm(key, v, false) | from_json}) %}
+{%     if cur %}{% set _ = have.update({key: norm(key, cur[key], true) | from_json}) %}{% endif %}
+{%     if key in ['addresses', 'ports'] %}
+{%       set _ = body.update({key: v if v is string else v | map('string') | join(', ')}) %}
+{%     elif key in id_of %}
+{%       set ids = [] %}
+{%       for n in v %}{% set _ = ids.append(id_of[key].get(n, -1)) %}{% endfor %}
+{%       set _ = body.update({key: ids}) %}
+{%     elif key == 'protocols' %}
+{%       set _ = body.update({key: v | map('int') | list}) %}
+{%     else %}
+{%       set _ = body.update({key: v}) %}
+{%     endif %}
+{%   endfor %}
+{%   if spec.state | default('present') == 'absent' %}
+{%     set action = 'delete' if cur else 'ok' %}
+{%   elif not cur %}
+{%     set action = 'create' %}
+{%   elif have != want %}
+{%     set action = 'update' %}
+{%   else %}
+{%     set action = 'ok' %}
+{%   endif %}
+{%   set _ = ns.plan.append({'name': name, 'action': action, 'id': cur.id if cur else none, 'body': body, 'show': {'action': action, 'name': name, 'from': have if cur else none, 'to': want}}) %}
+{% endfor %}
+{{ ns.plan | to_json }}

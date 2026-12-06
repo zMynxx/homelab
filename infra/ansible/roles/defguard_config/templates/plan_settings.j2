@@ -1,0 +1,6 @@
+{#- Keys of defguard_config_settings whose live value differs -#}
+{% set diff = {} %}
+{% for key, value in defguard_config_settings.items() %}
+{%   if defguard_config_live.settings.get(key) != value %}{% set _ = diff.update({key: value}) %}{% endif %}
+{% endfor %}
+{{ diff | to_json }}

@@ -1,0 +1,71 @@
+---
+# Inputs:
+#   defguard_config_what   label for task names
+#   defguard_config_path   REST collection path (group, mfa-flow, network, acl/destination, …)
+#   defguard_config_plan   list of {name, action: ok|create|update|delete|missing, id, body, show}
+#   defguard_config_known  names that exist now; defguard_config_wanted  names in the desired state
+- name: Report objects outside the desired state (left alone) - {{ defguard_config_what }}
+  ansible.builtin.debug:
+    msg: "{{ defguard_config_known | unique | difference(defguard_config_wanted) }}"
+  when: defguard_config_known | unique | difference(defguard_config_wanted) | length > 0
+
+- name: Refuse objects this role cannot manage - {{ defguard_config_what }}
+  ansible.builtin.assert:
+    that: defguard_config_plan | selectattr('action', 'eq', 'missing') | list | length == 0
+    fail_msg: >-
+      {{ defguard_config_plan | selectattr('action', 'eq', 'missing') | map(attribute='name') | list }}
+      must be created in the Defguard UI first (not creatable through this role)
+
+- name: Show planned changes - {{ defguard_config_what }}
+  ansible.builtin.debug:
+    msg: "{{ defguard_config_plan | rejectattr('action', 'eq', 'ok') | map(attribute='show') | list }}"
+  when: defguard_config_plan | rejectattr('action', 'eq', 'ok') | list | length > 0
+
+- name: Flag planned changes in check mode - {{ defguard_config_what }}
+  ansible.builtin.command: "true"
+  changed_when: true
+  check_mode: false
+  when:
+    - ansible_check_mode
+    - defguard_config_plan | rejectattr('action', 'eq', 'ok') | list | length > 0
+
+- name: Create objects - {{ defguard_config_what }}
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/{{ defguard_config_path }}"
+    method: POST
+    body: "{{ defguard_config_item.body }}"
+    status_code: [200, 201]
+  loop: "{{ defguard_config_plan | selectattr('action', 'eq', 'create') | list }}"
+  loop_control:
+    loop_var: defguard_config_item
+    label: "{{ defguard_config_item.name }}"
+  changed_when: true
+  when: not ansible_check_mode
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Update objects - {{ defguard_config_what }}
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/{{ defguard_config_path }}/{{ defguard_config_item.id }}"
+    method: PUT
+    body: "{{ defguard_config_item.body }}"
+    status_code: [200, 201, 204]
+  loop: "{{ defguard_config_plan | selectattr('action', 'eq', 'update') | list }}"
+  loop_control:
+    loop_var: defguard_config_item
+    label: "{{ defguard_config_item.name }}"
+  changed_when: true
+  when: not ansible_check_mode
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Delete objects (state absent only) - {{ defguard_config_what }}
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/{{ defguard_config_path }}/{{ defguard_config_item.id }}"
+    method: DELETE
+    status_code: [200, 204]
+  loop: "{{ defguard_config_plan | selectattr('action', 'eq', 'delete') | list }}"
+  loop_control:
+    loop_var: defguard_config_item
+    label: "{{ defguard_config_item.name }}"
+  changed_when: true
+  when: not ansible_check_mode
+  no_log: "{{ defguard_config_no_log }}"

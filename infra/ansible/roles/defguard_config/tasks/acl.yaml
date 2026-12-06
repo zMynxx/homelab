@@ -1,0 +1,21 @@
+---
+# Destinations and aliases first (rules reference them), then rules. Creates/updates/deletes only
+# stage pending rows (state New/Modified/Deleted); the apply step at the end pushes them.
+- name: Reconcile ACL objects
+  ansible.builtin.include_tasks: acl_object.yaml
+  loop:
+    - kind: destination
+      live: destinations
+      desired: "{{ defguard_config_acl_destinations }}"
+    - kind: alias
+      live: aliases
+      desired: "{{ defguard_config_acl_aliases }}"
+    - kind: rule
+      live: rules
+      desired: "{{ defguard_config_acl_rules }}"
+  loop_control:
+    loop_var: defguard_config_acl
+    label: "{{ defguard_config_acl.kind }}"
+
+- name: Apply pending ACL changes
+  ansible.builtin.include_tasks: acl_apply.yaml

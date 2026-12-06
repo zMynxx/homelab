@@ -1,0 +1,38 @@
+---
+# PATCH /settings_enterprise takes only the keys that differ
+- name: Read enterprise settings
+  ansible.builtin.include_tasks: read.yaml
+  vars:
+    defguard_config_read: [settings]
+
+- name: Plan enterprise settings
+  ansible.builtin.set_fact:
+    defguard_config_settings_diff: "{{ lookup('ansible.builtin.template', 'plan_settings.j2') | from_json }}"
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Show planned enterprise settings changes
+  ansible.builtin.debug:
+    msg:
+      - "from: {{ defguard_config_live.settings | dict2items | selectattr('key', 'in', defguard_config_settings_diff) | items2dict }}"
+      - "to: {{ defguard_config_settings_diff }}"
+  when: defguard_config_settings_diff | length > 0
+
+- name: Flag planned enterprise settings changes (check mode)
+  ansible.builtin.command: "true"
+  changed_when: true
+  check_mode: false
+  when:
+    - ansible_check_mode
+    - defguard_config_settings_diff | length > 0
+
+- name: Update enterprise settings
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/settings_enterprise"
+    method: PATCH
+    body: "{{ defguard_config_settings_diff }}"
+    status_code: [200, 204]
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - defguard_config_settings_diff | length > 0
+  no_log: "{{ defguard_config_no_log }}"

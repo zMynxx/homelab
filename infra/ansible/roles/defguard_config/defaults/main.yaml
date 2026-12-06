@@ -1,0 +1,74 @@
+---
+# Defguard Core REST API. Caddy serves it with the local CA, so certificate validation is
+# off in tasks/main.yaml (the controller does not trust that CA).
+defguard_config_url: "https://defguard.{{ homelab_domain }}/api/v1"
+# API token (SOPS, host_vars/defguard); never printed — every task that sends it uses no_log
+defguard_config_token: "{{ hostvars['defguard'].defguard_api_token }}"
+# Set false to see raw API errors/results while debugging (the request headers carry the token)
+defguard_config_no_log: true
+# Push pending (draft) ACL destinations/aliases/rules after staging them; skipped in check mode
+defguard_config_apply_acl: true
+
+# GET endpoints read by tasks/read.yaml, keyed by the name used in defguard_config_live
+defguard_config_endpoints:
+  groups: group-info
+  users: user?per_page=100
+  locations: network
+  mfa_flows: mfa-flow
+  destinations: acl/destination
+  aliases: acl/alias
+  rules: acl/rule?per_page=100
+  settings: settings_enterprise
+
+# IP protocol numbers for the `protocols` lists in vars/defguard_config.yaml
+defguard_config_protocols:
+  icmp: 1
+  tcp: 6
+  udp: 17
+
+# Fields the API requires on every ACL object; vars/defguard_config.yaml overrides per name
+defguard_config_acl_defaults:
+  destination:
+    addresses: []
+    ports: []
+    protocols: []
+    any_address: false
+    any_port: false
+    any_protocol: false
+  alias:
+    addresses: []
+    ports: []
+    protocols: []
+  rule:
+    enabled: true
+    expires: null
+    all_locations: false
+    locations: []
+    allow_all_users: false
+    deny_all_users: false
+    allow_all_groups: false
+    deny_all_groups: false
+    allow_all_network_devices: false
+    deny_all_network_devices: false
+    # users and network devices are referenced by numeric id (not managed by name)
+    allowed_users: []
+    denied_users: []
+    allowed_groups: []
+    denied_groups: []
+    allowed_network_devices: []
+    denied_network_devices: []
+    use_manual_destination_settings: false
+    destinations: []
+    aliases: []
+    addresses: []
+    ports: []
+    protocols: []
+    any_address: false
+    any_port: false
+    any_protocol: false
+
+# Every Defguard group name the desired state mentions (mirror + break-glass + absent), so the
+# "not in the desired state" report only lists groups nobody declared (e.g. Defguard's `user`)
+defguard_config_all_group_names: >-
+  {{ kanidm_groups | selectattr('state', 'undefined') | map(attribute='name') | list
+     + defguard_config_local_groups.keys() | list + defguard_config_absent_groups }}

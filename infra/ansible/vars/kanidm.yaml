@@ -1,6 +1,11 @@
 ---
 # Kanidm identities (playbooks/kanidm.yaml → roles/kanidm/tasks/identities.yaml).
 # Listed objects are created/updated; unlisted ones are left alone (built-ins exist).
+# A group entry with `state: absent` is deleted. A client with `purge_claim_maps: true` loses every
+# claim map it has that is not declared in its `claim_maps`.
+# This file is also the source of truth for Defguard users and groups (roles/defguard_config):
+# every person becomes a Defguard user (given_name/family_name are used only there), every
+# group a Defguard group with the same members.
 # OAuth2 client secrets are read back into inventory/host_vars/kanidm/secrets.sops.yaml
 # as kanidm_oauth2_secrets.<client>.
 
@@ -8,6 +13,8 @@ kanidm_persons:
   - name: lior
     displayname: Lior Dux
     mail: [lior.dux@develeap.com]
+    given_name: Lior    # Defguard profile only; Kanidm ignores these two keys
+    family_name: Dux
 
 # Every app has <app>-users (read/normal access) and <app>-admins (full access).
 # Both groups get the app's scopes; the app maps the `groups` claim to its roles.
@@ -30,8 +37,9 @@ kanidm_groups:
   # VPN access to it (mirrored into Defguard by roles/defguard_config).
   - {name: teleport-users, members: []}
   - {name: teleport-admins, members: [lior]}
-  # Per-person groups carry claims Kanidm can't derive (given_name/family_name).
-  - {name: person-lior, members: [lior]}
+  # TEMP: drop this entry after the next `just ansible-kanidm` apply. The per-person claim-map
+  # workaround is gone: Defguard users are pre-created with names (roles/defguard_config).
+  - {name: person-lior, state: absent}
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy
@@ -108,11 +116,10 @@ kanidm_oauth2_clients:
     scope_maps:
       defguard-users: [openid, profile, email, groups]
       defguard-admins: [openid, profile, email, groups]
-    # Defguard refuses logins without given_name + family_name; Kanidm only has a
-    # display name. ssv join makes each claim a plain string instead of a JSON array.
-    claim_maps:
-      given_name: {join: ssv, groups: {person-lior: [Lior]}}
-      family_name: {join: ssv, groups: {person-lior: [Dux]}}
+    # Defguard links a first login to the pre-created user by email and reads given_name/family_name
+    # only when it creates a new account, so no claim maps are needed. Remove leftovers from the
+    # old per-person-group workaround.
+    purge_claim_maps: true
   # Bookmark only: Teleport CE has no OIDC (Enterprise-only) and never uses this client.
   # It exists so Teleport shows up in the Kanidm app portal for its groups. No logo yet.
   - name: teleport

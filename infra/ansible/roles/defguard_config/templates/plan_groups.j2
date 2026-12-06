@@ -1,0 +1,42 @@
+{#- Plan for Defguard groups: every kanidm_groups entry mirrored 1:1 (plus extra_members from the overrides),
+    the local break-glass groups, and the state-absent groups. Only specs of the current phase
+    (defguard_config_group_phase: present|absent) are planned. Members are limited to users that exist in
+    Defguard or are created by this run; the rest are listed in `skipped`. -#}
+{% set specs = [] %}
+{% for g in kanidm_groups if g.state | default('present') != 'absent' %}
+{%   set ov = defguard_config_group_overrides.get(g.name, {}) %}
+{%   set _ = specs.append({'name': g.name, 'is_admin': ov.is_admin | default(false), 'members': g.members | default([]) + ov.extra_members | default([])}) %}
+{% endfor %}
+{% for name, g in defguard_config_local_groups.items() %}
+{%   set _ = specs.append({'name': name, 'is_admin': g.is_admin | default(false), 'members': g.members}) %}
+{% endfor %}
+{% for name in defguard_config_absent_groups %}
+{%   set _ = specs.append({'name': name, 'state': 'absent'}) %}
+{% endfor %}
+{% set users = defguard_config_live.users.data | map(attribute='username') | list + defguard_config_users_new | default([]) %}
+{% set live = defguard_config_live.groups %}
+{% set ns = namespace(plan=[]) %}
+{% for spec in specs if (spec.state | default('present') == 'absent') == (defguard_config_group_phase == 'absent') %}
+{%   set name = spec.name %}
+{%   set cur = live | selectattr('name', 'eq', name) | first | default(none) %}
+{%   set wanted = spec.members | default([]) | unique | sort | list %}
+{%   set present = wanted | select('in', users) | list %}
+{%   set skipped = wanted | reject('in', users) | list %}
+{%   set want = {'name': name, 'is_admin': spec.is_admin | default(false), 'members': present} %}
+{%   set have = {'name': name, 'is_admin': cur.is_admin, 'members': cur.members | sort} if cur else none %}
+{%   if spec.state | default('present') == 'absent' %}
+{%     set action = 'delete' if cur else 'ok' %}
+{%   elif not cur %}
+{%     set action = 'create' %}
+{%   elif have != want %}
+{%     set action = 'update' %}
+{%   else %}
+{%     set action = 'ok' %}
+{%   endif %}
+{%   set show = {'action': action, 'name': name, 'from': have, 'to': want} %}
+{%   if have %}
+{%     set _ = show.update({'members_added': present | difference(have.members), 'members_removed': have.members | difference(present)}) %}
+{%   endif %}
+{%   set _ = ns.plan.append({'name': name, 'action': action, 'id': cur.id if cur else none, 'body': {'name': name, 'is_admin': want.is_admin, 'members': present}, 'skipped': skipped, 'show': show}) %}
+{% endfor %}
+{{ ns.plan | to_json }}

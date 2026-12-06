@@ -1,0 +1,53 @@
+---
+# Kanidm (vars/kanidm.yaml) is the source of truth for membership; Defguard has no group sync,
+# so groups are mirrored 1:1 here (see templates/plan_groups.j2). PUT replaces the member list.
+# Included twice: phase `present` creates/updates, phase `absent` deletes state-absent groups
+# (after the ACL apply, so no rule still references them).
+- name: Read groups, users and rules
+  ansible.builtin.include_tasks: read.yaml
+  vars:
+    defguard_config_read: [groups, users, rules]
+
+- name: Refuse paginated user lists
+  ansible.builtin.assert:
+    that: defguard_config_live.users.pagination.total_pages | int <= 1
+    quiet: true
+
+- name: Plan groups
+  ansible.builtin.set_fact:
+    defguard_config_plan: "{{ lookup('ansible.builtin.template', 'plan_groups.j2') | from_json }}"
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Report members skipped because they have no Defguard user yet (first OIDC login pending)
+  ansible.builtin.debug:
+    msg: >-
+      {{ defguard_config_plan | selectattr('skipped') | map(attribute='name')
+         | zip(defguard_config_plan | selectattr('skipped') | map(attribute='skipped')) | list }}
+  when: defguard_config_plan | selectattr('skipped') | list | length > 0
+
+# A rule row (any state but Deleted) that still names the group would make the delete fail or
+# silently drop it from the rule. Skipped in check mode: the apply has not happened.
+- name: Refuse to delete groups that rules still reference
+  ansible.builtin.assert:
+    that: >-
+      defguard_config_live.rules.data | rejectattr('state', 'eq', 'Deleted')
+      | selectattr('allowed_groups', 'intersect', [defguard_config_item.id]) | list | length == 0
+      and defguard_config_live.rules.data | rejectattr('state', 'eq', 'Deleted')
+      | selectattr('denied_groups', 'intersect', [defguard_config_item.id]) | list | length == 0
+    fail_msg: "Group {{ defguard_config_item.name }} is still used by an ACL rule; apply the rule change first (defguard_config_apply_acl)"
+    quiet: true
+  loop: "{{ defguard_config_plan | selectattr('action', 'eq', 'delete') | list }}"
+  loop_control:
+    loop_var: defguard_config_item
+    label: "{{ defguard_config_item.name }}"
+  when:
+    - defguard_config_group_phase == 'absent'
+    - not ansible_check_mode
+
+- name: Reconcile groups
+  ansible.builtin.include_tasks: reconcile.yaml
+  vars:
+    defguard_config_what: groups ({{ defguard_config_group_phase }})
+    defguard_config_path: group
+    defguard_config_known: "{{ defguard_config_live.groups | map(attribute='name') | list if defguard_config_group_phase == 'present' else [] }}"
+    defguard_config_wanted: "{{ defguard_config_all_group_names }}"

@@ -11,6 +11,7 @@ Manages homelab servers outside the Talos cluster:
 - **Defguard Edge** — public Edge 2.2.1 + Caddy (Dynu DNS-01) in DMZ LXC 105 (apt package; Core steps in `roles/defguard_edge/defaults/main.yaml`)
 - **Teleport** — access plane (auth + proxy + SSH, v19 CE) in LXC 106 behind Caddy (community-scripts install, config by Ansible; local users + passkeys)
 - **Teleport agents** — install + join the SSH agent on hosts in the `teleport_agents` group (token minted per run, nothing stored)
+- **Defguard config** — Core settings over its REST API: groups (membership from Kanidm), location, MFA flow, firewall ACLs, enterprise settings (`vars/defguard_config.yaml`)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
 - **OPNsense DHCP** — dnsmasq ranges + static hosts (replaced ISC); Unbound forwards local names to it
@@ -40,6 +41,7 @@ vars/
   vlans.yaml             # OPNsense VLAN devices (parent, tag, device name)
   interfaces.yaml        # OPNsense interface assignments (exact per interface)
   security.yaml          # plugin list, CrowdSec settings + collections, Q-Feeds settings
+  defguard_config.yaml   # Defguard groups (synced from Kanidm), location, MFA flow, ACLs, enterprise settings
   unbound.yaml           # Unbound general settings, DoT forwarders, host overrides
 roles/
   admin_user/            # ansible user, authorized keys, NOPASSWD sudo
@@ -52,6 +54,7 @@ roles/
   oauth2_proxy/          # config.toml for the community-scripts oauth2-proxy install
   zot/                   # config.json for the community-scripts zot install (no CVE scan, disk storage)
   defguard/              # Defguard Core 2.2.1 (apt repo, PostgreSQL, systemd)
+  defguard_config/       # Defguard Core config via REST API (GET → compare → PUT on diff; ACL apply step)
   defguard_edge/         # public Defguard Edge 2.2.1 + Caddy with caddy-dns/dynu (apt repo, systemd)
   adguard/               # merge owned keys into AdGuardHome.yaml, validate, restart, verify, rollback
   opnsense_model/         # set OPNsense MVC model fields over SSH (GUI validation, config backup)
@@ -61,7 +64,7 @@ roles/
   teleport_agent/        # Teleport apt repo + SSH agent joined with a per-run token from the auth host
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  kanidm.yaml  routes.yaml  defguard.yaml  defguard-edge.yaml  teleport.yaml  teleport-agent.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  kanidm.yaml  routes.yaml  defguard.yaml  defguard-edge.yaml  teleport.yaml  teleport-agent.yaml  defguard-config.yaml
 ```
 
 ## Setup
@@ -99,6 +102,7 @@ just ansible-kanidm
 just ansible-oauth2-proxy
 just ansible-zot
 just ansible-routes
+just ansible-defguard-config --check              # preview Defguard Core config changes
 just ansible-adguard --check                      # preview AdGuard changes
 just ansible-adguard
 just ansible-dhcp --check                         # preview DHCP/dnsmasq changes

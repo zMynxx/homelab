@@ -1,0 +1,19 @@
+{#- Plan for Defguard users, one per Kanidm person. The id of an item is the username (PUT /user/{username}).
+    Update bodies start from the live user (the API wants the whole UserInfo) with the profile fields replaced. -#}
+{% set live = defguard_config_live.users.data %}
+{% set ns = namespace(plan=[]) %}
+{% for p in kanidm_persons %}
+{%   set cur = live | selectattr('username', 'eq', p.name) | first | default(none) %}
+{%   set want = {'email': p.mail[0], 'first_name': p.given_name, 'last_name': p.family_name} %}
+{%   set have = {'email': cur.email, 'first_name': cur.first_name, 'last_name': cur.last_name} if cur else none %}
+{%   if not cur %}
+{%     set action = 'create' %}
+{%   elif have.email | lower != want.email | lower or have.first_name != want.first_name or have.last_name != want.last_name %}
+{%     set action = 'update' %}
+{%   else %}
+{%     set action = 'ok' %}
+{%   endif %}
+{%   set body = (cur | combine(want)) if cur else dict(want, username=p.name) %}
+{%   set _ = ns.plan.append({'name': p.name, 'action': action, 'id': p.name, 'body': body, 'show': {'action': action, 'name': p.name, 'from': have, 'to': want}}) %}
+{% endfor %}
+{{ ns.plan | to_json }}

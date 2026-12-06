@@ -1,0 +1,59 @@
+{#- Plan for locations (update only). Only keys listed in the desired state are compared; every other
+    field keeps its live value in the PUT body. List-valued fields are written as comma-separated
+    strings (the API returns arrays but accepts strings); sets are sorted before comparing. -#}
+{% set groups = defguard_config_live.groups %}
+{% set gid = dict(groups | map(attribute='name') | zip(groups | map(attribute='id'))) %}
+{% set flows = defguard_config_live.mfa_flows %}
+{% set fid = dict(flows | map(attribute='title') | zip(flows | map(attribute='id'))) %}
+{% set assigned = dict(defguard_config_loc_mfa.results | map(attribute='defguard_config_item.id') | zip(defguard_config_loc_mfa.results | map(attribute='json'))) %}
+{% set ns = namespace(plan=[]) %}
+{% for name, spec in defguard_config_locations.items() %}
+{%   set cur = defguard_config_live.locations | selectattr('name', 'eq', name) | first | default(none) %}
+{%   if not cur %}
+{%     set _ = ns.plan.append({'name': name, 'action': 'missing', 'show': {'action': 'missing', 'name': name}}) %}
+{%   else %}
+{%     set want = spec | dict2items | rejectattr('key', 'in', ['state', 'mfa_flows']) | items2dict %}
+{%     for key in ['allowed_ips', 'allowed_groups'] %}
+{%       if key in want %}{% set _ = want.update({key: want[key] | sort | list}) %}{% endif %}
+{%     endfor %}
+{%     set want_mfa = [] %}
+{%     for a in spec.mfa_flows | default([]) %}
+{%       set _ = want_mfa.append({'flow': a.flow, 'is_default': a.is_default | default(false), 'groups': a.groups | default([]) | sort | list}) %}
+{%     endfor %}
+{%     if 'mfa_flows' in spec %}{% set _ = want.update({'mfa_flows': want_mfa | sort(attribute='flow') | list}) %}{% endif %}
+{%     set have_mfa = [] %}
+{%     for a in assigned.get(cur.id, []) %}
+{%       set _ = have_mfa.append({'flow': a.title, 'is_default': a.is_default, 'groups': a.groups | map(attribute='name') | sort | list}) %}
+{%     endfor %}
+{%     set have_all = {
+         'address': cur.address, 'endpoint': cur.endpoint, 'port': cur.port, 'mtu': cur.mtu, 'fwmark': cur.fwmark,
+         'client_mtu': cur.client_mtu, 'allow_all_groups': cur.allow_all_groups,
+         'allowed_groups': cur.allowed_groups | sort | list, 'allowed_ips': cur.allowed_ips | sort | list,
+         'allowed_ips_from_acl': cur.allowed_ips_from_acl,
+         'dns': (cur.dns or '').split(',') | map('trim') | reject('equalto', '') | list,
+         'keepalive_interval': cur.keepalive_interval, 'peer_disconnect_threshold': cur.peer_disconnect_threshold,
+         'acl_enabled': cur.acl_enabled, 'acl_default_allow': cur.acl_default_allow, 'mfa_enabled': cur.mfa_enabled,
+         'service_location_mode': cur.service_location_mode, 'mfa_flows': have_mfa | sort(attribute='flow') | list} %}
+{%     set have = have_all | dict2items | selectattr('key', 'in', want.keys() | list) | items2dict %}
+{%     set merged = have_all | combine(want) %}
+{%     set mfa_body = [] %}
+{%     for a in merged.mfa_flows %}
+{%       set gids = [] %}
+{%       for g in a.groups %}{% set _ = gids.append(gid.get(g, -1)) %}{% endfor %}
+{%       set _ = mfa_body.append({'flow_id': fid.get(a.flow, -1), 'is_default': a.is_default, 'group_ids': gids}) %}
+{%     endfor %}
+{%     set body = {
+         'name': name, 'address': merged.address | join(', '), 'endpoint': merged.endpoint, 'port': merged.port,
+         'mtu': merged.mtu, 'fwmark': merged.fwmark, 'client_mtu': merged.client_mtu,
+         'allow_all_groups': merged.allow_all_groups, 'allowed_groups': merged.allowed_groups,
+         'allowed_ips': merged.allowed_ips | join(', '), 'allowed_ips_from_acl': merged.allowed_ips_from_acl,
+         'dns': (merged.dns | join(', ')) or none, 'keepalive_interval': merged.keepalive_interval,
+         'peer_disconnect_threshold': merged.peer_disconnect_threshold, 'acl_enabled': merged.acl_enabled,
+         'acl_default_allow': merged.acl_default_allow, 'mfa_enabled': merged.mfa_enabled,
+         'service_location_mode': merged.service_location_mode, 'mfa_flows': mfa_body,
+         'posture_checks': cur.posture_checks} %}
+{%     set action = 'update' if have != want else 'ok' %}
+{%     set _ = ns.plan.append({'name': name, 'action': action, 'id': cur.id, 'body': body, 'show': {'action': action, 'name': name, 'from': have, 'to': want}}) %}
+{%   endif %}
+{% endfor %}
+{{ ns.plan | to_json }}

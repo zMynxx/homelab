@@ -1,0 +1,100 @@
+---
+# Desired Defguard Core configuration (playbooks/defguard-config.yaml → roles/defguard_config).
+# Everything is keyed by name; the role GETs, compares, and writes only what differs.
+# Objects that exist but are not listed here are reported, never deleted — add `state: absent`
+# to an entry to delete it. Users are created from kanidm_persons (no password; the Kanidm login
+# links them by email). Not managed: license, OIDC provider, gateways/edges.
+
+# Groups. vars/kanidm.yaml is the source of truth: every kanidm_groups entry (<app>-users,
+# <app>-admins, ...) becomes a Defguard group with the same name and members. Defguard has no group
+# sync, so the role does it. Members are matched by Defguard username (== Kanidm short name); members
+# with no Defguard user yet are reported and skipped. Defguard groups not listed anywhere (the
+# built-in `user`) are reported, never deleted.
+# Exceptions to the 1:1 mirror:
+defguard_config_group_overrides:
+  defguard-admins:
+    is_admin: true                  # members become Defguard admins (any is_admin group grants it)
+    extra_members: [lior.dux]       # local break-glass admin, not a Kanidm person
+# Defguard-only groups with explicit members
+defguard_config_local_groups:
+  admin:                            # built-in admin group, kept as break-glass
+    is_admin: true
+    members: [lior.dux]
+# Groups to delete once nothing references them (done last, after the ACL apply)
+defguard_config_absent_groups:
+  - zot-vpn                         # replaced by the zot-users / zot-admins mirror groups
+
+# MFA flows (per-connection MFA in the Defguard client); steps run in order, any listed method passes
+defguard_config_mfa_flows:
+  totp-or-biometric:
+    steps:
+      - methods: [totp, biometric]
+
+# VPN locations (update only). Lists are joined with ", " for the API.
+defguard_config_locations:
+  homelab:
+    address: [192.168.40.1/24]      # wg0 address on OPNsense; also the VPN network
+    endpoint: vpn.ezgateway.net     # public name clients connect to (the Edge proxies MFA, WG is UDP)
+    port: 51820
+    mtu: 1420
+    fwmark: 0
+    client_mtu: null
+    keepalive_interval: 25
+    peer_disconnect_threshold: 300
+    # Split tunnel: only Caddy and the tunnel address (DNS) go through the VPN
+    allowed_ips: [192.168.30.1/32, 192.168.40.1/32]
+    allowed_ips_from_acl: false
+    dns: [192.168.40.1, opnsense.internal]
+    # ACLs on, default deny: the firewall rules below open the allowed destinations
+    acl_enabled: true
+    acl_default_allow: false
+    allow_all_groups: true          # every group may connect; the ACL rule limits what they reach
+    allowed_groups: []
+    mfa_enabled: true
+    service_location_mode: disabled
+    mfa_flows:
+      - flow: totp-or-biometric
+        is_default: true            # used for everyone not matched by a group-scoped assignment
+        groups: []
+
+# Instance-wide enterprise settings
+defguard_config_settings:
+  client_traffic_policy: disable_all_traffic   # clients cannot force all traffic into the tunnel
+  # group_client_traffic_policies is left unmanaged
+
+# Firewall destinations (the L3/L4 targets rules point at)
+defguard_config_acl_destinations:
+  DNS:
+    addresses: [192.168.40.1]
+    ports: [53]
+    protocols: [tcp, udp]
+  Caddy:                            # Caddy on OPNsense fronts every UI (Zot, Kanidm, …) on 192.168.30.1:443
+    addresses: [192.168.30.1]
+    ports: [443]
+    protocols: [tcp]
+  # TEMP: renamed to Caddy. Kept (unused) for one apply so the rule switches first; then set
+  # `Zot: {state: absent}`, apply, and drop the entry. Deleting it in the same run would apply the
+  # deletion before the rule update (destinations apply before rules).
+  Zot:
+    addresses: [192.168.30.1]
+    ports: [443]
+    protocols: [tcp]
+
+# Reusable address/port sets (none yet)
+defguard_config_acl_aliases: {}
+
+# Firewall rules. Groups, locations and destinations are given by name.
+defguard_config_acl_rules:
+  zot-vpn:
+    enabled: true
+    locations: [homelab]
+    allowed_groups: [zot-users, zot-admins]   # Kanidm mirror groups
+    allow_all_network_devices: true
+    destinations: [DNS, Caddy]
+    # Manual destination fields are unused (use_manual_destination_settings false) but the API
+    # stores them; they mirror the destinations above.
+    addresses: [192.168.30.1, 192.168.40.1]
+    protocols: [tcp, udp]
+    any_address: true
+    any_port: true
+    any_protocol: true
