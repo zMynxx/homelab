@@ -30,6 +30,40 @@ function item_key($item, $key)
     return implode('|', array_map(fn($k) => (string)($item[$k] ?? ''), $key));
 }
 
+// Nested containers (e.g. DNat "source" / "destination") are compared as dotted names.
+function flatten_item($item, $prefix = '')
+{
+    $out = [];
+    foreach ($item as $name => $value) {
+        if (is_array($value)) {
+            $out += flatten_item($value, $prefix . $name . '.');
+        } else {
+            $out[$prefix . $name] = (string)$value;
+        }
+    }
+    return $out;
+}
+
+function flatten_node($node, $prefix = '')
+{
+    $out = [];
+    foreach ($node->iterateItems() as $name => $field) {
+        if ($field->isContainer()) {
+            $out += flatten_node($field, $prefix . $name . '.');
+        } else {
+            // write-only fields (UpdateOnlyTextField) print blank; compare their stored value
+            $value = (string)$field;
+            $out[$prefix . $name] = $value === '' ? (string)$field->getValue() : $value;
+        }
+    }
+    return $out;
+}
+
+function stringify($value)
+{
+    return is_array($value) ? array_map('stringify', $value) : (string)$value;
+}
+
 foreach ($spec['fields'] ?? [] as $path => $value) {
     $node = $mdl->getNodeByReference($path);
     if ($node === null) {
@@ -53,10 +87,7 @@ foreach ($spec['collections'] ?? [] as $coll) {
     $existing = [];
     $duplicates = [];  // live items sharing a key with an earlier one
     foreach ($array->iterateItems() as $uuid => $node) {
-        $fields = [];
-        foreach ($node->iterateItems() as $name => $field) {
-            $fields[$name] = (string)$field;
-        }
+        $fields = flatten_node($node);
         $k = item_key($fields, $coll['key']);
         if (isset($existing[$k])) {
             $duplicates[] = ['key' => $k, 'uuid' => $uuid];
@@ -66,20 +97,23 @@ foreach ($spec['collections'] ?? [] as $coll) {
     }
     $wanted = [];
     foreach ($coll['items'] as $item) {
-        $k = item_key($item, $coll['key']);
+        $flat = flatten_item($item);
+        $k = item_key($flat, $coll['key']);
         $wanted[$k] = true;
         if (!isset($existing[$k])) {
             $changes[] = sprintf('%s: add %s', $coll['path'], $k);
-            $array->add()->setNodes(array_map('strval', $item));
+            $array->add()->setNodes(stringify($item));
             continue;
         }
-        foreach ($item as $name => $value) {
+        foreach ($flat as $name => $value) {
             if (($existing[$k]['fields'][$name] ?? null) !== (string)$value) {
-                $changes[] = sprintf('%s[%s].%s: %s -> %s', $coll['path'], $k, $name,
-                    $existing[$k]['fields'][$name] ?? '<unset>', $value);
+                $changes[] = in_array($name, $secret)
+                    ? sprintf('%s[%s].%s: <redacted> changed', $coll['path'], $k, $name)
+                    : sprintf('%s[%s].%s: %s -> %s', $coll['path'], $k, $name,
+                        $existing[$k]['fields'][$name] ?? '<unset>', $value);
             }
         }
-        $existing[$k]['node']->setNodes(array_map('strval', $item));
+        $existing[$k]['node']->setNodes(stringify($item));
     }
     if (!empty($coll['exclusive'])) {
         foreach ($existing as $k => $e) {

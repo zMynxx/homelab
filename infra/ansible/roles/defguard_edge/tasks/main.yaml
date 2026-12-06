@@ -1,0 +1,190 @@
+---
+# Public Defguard Edge + Caddy (DMZ LXC 105). Manual Core-side steps are listed in
+# defaults/main.yaml.
+- name: Install base packages
+  ansible.builtin.apt:
+    name: ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure the apt keyring directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add the Defguard apt signing key
+  ansible.builtin.get_url:
+    url: "{{ defguard_edge_apt_key_url }}"
+    dest: "{{ defguard_edge_apt_keyring }}"
+    mode: "0644"
+
+- name: Add the Defguard apt repository
+  ansible.builtin.copy:
+    content: "{{ defguard_edge_apt_repo }}\n"
+    dest: /etc/apt/sources.list.d/defguard.list
+    mode: "0644"
+
+- name: Install the Defguard Edge
+  ansible.builtin.apt:
+    name: "defguard-proxy={{ defguard_edge_version }}"
+    state: present
+    update_cache: true
+
+- name: Write the Edge config
+  ansible.builtin.template:
+    src: proxy.toml.j2
+    dest: /etc/defguard/proxy.toml
+    owner: root
+    group: defguard
+    mode: "0640"
+  notify: Restart defguard-proxy
+
+# The unit ships OOMScoreAdjust=-1000, which an unprivileged LXC cannot apply.
+- name: Create the Edge systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/defguard-proxy.service.d
+    state: directory
+    mode: "0755"
+
+- name: Set the Edge OOM score to 0
+  ansible.builtin.copy:
+    content: |
+      [Service]
+      OOMScoreAdjust=0
+    dest: /etc/systemd/system/defguard-proxy.service.d/oom-score.conf
+    mode: "0644"
+  notify: Restart defguard-proxy
+
+- name: Start and enable the Edge
+  ansible.builtin.systemd_service:
+    name: defguard-proxy
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# --- Caddy (with caddy-dns/dynu) ---
+- name: Create the caddy system user
+  ansible.builtin.user:
+    name: "{{ defguard_edge_caddy_user }}"
+    system: true
+    home: "{{ defguard_edge_caddy_home }}"
+    shell: /usr/sbin/nologin
+    create_home: true
+
+- name: Check the installed Caddy for the Dynu module
+  ansible.builtin.shell:
+    cmd: set -o pipefail; {{ defguard_edge_caddy_bin }} list-modules | grep -x dns.providers.dynu
+    executable: /bin/bash
+  register: defguard_edge_caddy_dynu_present
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Download the Caddy build with the Dynu module
+  ansible.builtin.get_url:
+    url: "{{ defguard_edge_caddy_download_url }}"
+    dest: /tmp/caddy.download
+    mode: "0755"
+    force: true
+  when: defguard_edge_caddy_upgrade or defguard_edge_caddy_dynu_present.rc != 0
+  register: defguard_edge_caddy_download
+
+- name: Verify the downloaded Caddy has the Dynu module
+  ansible.builtin.shell:
+    cmd: set -o pipefail; /tmp/caddy.download list-modules | grep -x dns.providers.dynu
+    executable: /bin/bash
+  changed_when: false
+  when: defguard_edge_caddy_download is changed # noqa: no-handler
+
+- name: Install the Caddy binary
+  ansible.builtin.copy:
+    src: /tmp/caddy.download
+    dest: "{{ defguard_edge_caddy_bin }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: defguard_edge_caddy_download is changed # noqa: no-handler
+  notify: Restart caddy
+
+- name: Remove the downloaded Caddy temp file
+  ansible.builtin.file:
+    path: /tmp/caddy.download
+    state: absent
+  when: defguard_edge_caddy_download is changed # noqa: no-handler
+
+- name: Create the Caddy config directory
+  ansible.builtin.file:
+    path: "{{ defguard_edge_caddy_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ defguard_edge_caddy_user }}"
+    mode: "0750"
+
+- name: Write the Caddy environment file
+  ansible.builtin.copy:
+    content: |
+      DYNU_API_TOKEN={{ hostvars['opnsense'].dynu_api_key }}
+    dest: "{{ defguard_edge_caddy_config_dir }}/caddy.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart caddy
+
+# Validated in place: a failed validation aborts the run before Caddy is restarted.
+- name: Write the Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ defguard_edge_caddy_config_dir }}/Caddyfile"
+    owner: root
+    group: "{{ defguard_edge_caddy_user }}"
+    mode: "0640"
+    validate: "{{ defguard_edge_caddy_bin }} validate --adapter caddyfile --config %s"
+  notify: Restart caddy
+
+- name: Install the Caddy systemd unit
+  ansible.builtin.template:
+    src: caddy.service.j2
+    dest: /etc/systemd/system/caddy.service
+    mode: "0644"
+  notify: Restart caddy
+
+- name: Start and enable Caddy
+  ansible.builtin.systemd_service:
+    name: caddy
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the Edge HTTP port
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ defguard_edge_http_port }}"
+    timeout: 30
+  when: not ansible_check_mode
+
+- name: Wait for the Edge gRPC port
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ defguard_edge_grpc_port }}"
+    timeout: 30
+  when: not ansible_check_mode
+
+- name: Read the Caddy service state
+  ansible.builtin.systemd_service:
+    name: caddy
+  register: defguard_edge_caddy_state
+  check_mode: false
+
+- name: Assert that Caddy is active
+  ansible.builtin.assert:
+    that: defguard_edge_caddy_state.status.ActiveState == 'active'
+    fail_msg: Caddy is not active; check `journalctl -u caddy`
+    quiet: true
+  when: not ansible_check_mode

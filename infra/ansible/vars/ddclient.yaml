@@ -1,0 +1,37 @@
+---
+# Dynamic DNS on OPNsense (Services → Dynamic DNS, os-ddclient, native backend).
+# Values are OPNsense model values ("1"/"0" for checkboxes). Fields not listed are left as-is.
+# Secrets (dynu_username, dynu_ip_update_password): inventory/host_vars/opnsense/secrets.sops.yaml
+#
+# The WAN address is private (192.168.7.63, behind the ISP router), so accounts must use a
+# web IP check (`checkip`), never `if` (interface) — that would publish the private address.
+
+ddclient_general:
+  enabled: "1"
+
+# Accounts are keyed by hostnames and NOT exclusive: other accounts stay untouched.
+ddclient_accounts:
+  # TEMP: legacy accounts that check the (private) WAN interface. Kept but disabled so enabling
+  # the service does not publish 192.168.7.63 to Dynu. Review: delete in the GUI if unused.
+  - hostnames: zmynx.freeddns.org
+    enabled: "0"
+  - hostnames: vpn.zmynx.freeddns.org
+    enabled: "0"
+  - hostnames: vpn.ezgateway.net
+    enabled: "1"
+    service: dynu
+    username: "{{ dynu_username }}"
+    password: "{{ dynu_ip_update_password }}"
+    checkip: dynu-ipv4
+    description: Defguard Edge public name
+
+# Model spec used by playbooks/ddclient.yaml
+ddclient_model_spec:
+  class: OPNsense\DynDNS\DynDNS
+  fields: "{{ dict(ddclient_general.keys() | map('regex_replace', '^', 'general.') | zip(ddclient_general.values())) }}"
+  secret: [password]
+  collections:
+    - path: accounts.account
+      key: [hostnames]
+      exclusive: false
+      items: "{{ ddclient_accounts }}"

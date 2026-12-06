@@ -210,6 +210,14 @@ firewall_rules:
     destination_net: __qfeeds_malware_ip
     log: '1'
 
+  # Defguard Core (LXC 104) dials the Edge's gRPC port; must precede the opt5 → DMZ block.
+  - description: Allow Defguard Core to Edge gRPC (50051)
+    interface: opt5
+    protocol: TCP
+    source_net: 192.168.30.64
+    destination_net: 192.168.20.10
+    destination_port: '50051'
+
   - description: Block access to DMZ/Guest network
     action: block
     interface: opt5
@@ -251,6 +259,15 @@ firewall_rules:
     ipprotocol: inet46
     source_net: __qfeeds_malware_ip
     log: '1'
+
+  # Filter side of the Defguard Edge port forward (vars: firewall_dnat_rules). pf evaluates
+  # filter rules on the translated address, so the destination is the Edge, not the WAN IP.
+  # TEMP: any source (the geo/QFeeds blocks above still apply); tighten once clients are known.
+  - description: Allow WAN HTTPS to Defguard Edge
+    interface: wan
+    protocol: TCP
+    destination_net: 192.168.20.10
+    destination_port: '443'
 
   - description: Default allow LAN to any rule
     interface: lan
@@ -313,3 +330,41 @@ firewall_snat_rules:
   - description: NAT WireGuard VPN to WAN
     interface: wan
     source_net: opt3
+
+# Destination NAT / port forwards (Firewall → NAT → Destination NAT, model OPNsense\Firewall\DNat,
+# config.xml nat/rule). Ordered like firewall_rules; description is the key. Needs a matching
+# filter rule (pass: '' = manual) in firewall_rules.
+firewall_dnat_defaults:
+  disabled: '0'
+  nordr: '0'
+  interface: ''
+  ipprotocol: inet
+  protocol: tcp
+  source:
+    network: any
+    port: ''
+    not: '0'
+  destination:
+    network: any
+    port: ''
+    not: '0'
+  target: ''
+  local-port: ''
+  poolopts: ''
+  log: '0'
+  tag: ''
+  tagged: ''
+  nosync: '0'
+  natreflection: ''
+  pass: ''
+  descr: ''
+firewall_dnat_rules:
+  # Caddy on OPNsense listens on *:443 (all interfaces); the rdr rewrites WAN:443 before the
+  # local socket lookup, so the Edge, not Caddy, receives WAN HTTPS.
+  - descr: Defguard Edge HTTPS (WAN 443 to DMZ)
+    interface: wan
+    destination:
+      network: wanip
+      port: '443'
+    target: 192.168.20.10
+    local-port: '443'

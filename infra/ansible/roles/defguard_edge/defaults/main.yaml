@@ -1,0 +1,54 @@
+---
+# Public Defguard Edge (defguard-proxy 2.2.1) + Caddy in DMZ LXC 105 `defguard-edge`
+# (192.168.20.10, network/DEFGUARD_VPN.md). Caddy terminates TLS for vpn.ezgateway.net
+# (Let's Encrypt via Dynu DNS-01, so port 80 stays closed) and reverse-proxies to the
+# Edge on localhost. Core (192.168.30.64) dials the Edge gRPC port; OPNsense restricts
+# the source.
+#
+# Manual post-install steps (Core UI, https://defguard.opnsense.internal):
+#   1. `systemctl restart defguard-proxy` on the Edge. It accepts adoption only for
+#      10 min after it starts (adoption_timeout), so restart right before step 2.
+#   2. In Core: Settings -> Edge components -> add an Edge at 192.168.20.10:50051 and
+#      adopt it within those 10 minutes.
+#   3. Set the External URL to https://vpn.ezgateway.net with SSL "none" (Caddy
+#      terminates TLS; the Edge must not run its own ACME/HTTPS).
+#   4. Later: remove the temporary local Edge from CT 104 (roles/defguard).
+defguard_edge_version: "2.2.1"
+defguard_edge_apt_key_url: https://apt.defguard.net/defguard.asc
+defguard_edge_apt_keyring: /etc/apt/keyrings/defguard.asc
+defguard_edge_apt_repo: >-
+  deb [arch=amd64 signed-by={{ defguard_edge_apt_keyring }}]
+  https://apt.defguard.net/ trixie release-2.0
+
+# Edge (defguard-proxy.service, --config /etc/defguard/proxy.toml)
+defguard_edge_http_port: 8080
+defguard_edge_http_bind_address: 127.0.0.1 # only Caddy talks to it
+defguard_edge_grpc_port: 50051
+defguard_edge_grpc_bind_address: 0.0.0.0 # Core dials it; OPNsense restricts the source
+defguard_edge_log_level: info
+
+# Caddy with the caddy-dns/dynu module (official build service).
+# The download API ignores `version=`: it always serves the latest Caddy. Only the
+# plugin can be pinned (`@tag`). The binary is therefore installed once and only
+# replaced when missing, lacking the Dynu module, or defguard_edge_caddy_upgrade is true.
+defguard_edge_caddy_download_url: >-
+  https://caddyserver.com/api/download?os=linux&arch=amd64&p=github.com/caddy-dns/dynu@v1.0.0
+defguard_edge_caddy_upgrade: false
+defguard_edge_caddy_bin: /usr/local/bin/caddy
+defguard_edge_caddy_user: caddy
+defguard_edge_caddy_home: /var/lib/caddy
+defguard_edge_caddy_config_dir: /etc/caddy
+
+defguard_edge_caddy_domain: vpn.ezgateway.net
+# Root domain as returned by Dynu's /dns/getroot/{hostname} (caddy-dns/dynu README).
+defguard_edge_caddy_dynu_own_domain: ezgateway.net
+# Global ACME account email (empty = none).
+defguard_edge_caddy_acme_email: ""
+# Flip to true to test against Let's Encrypt staging (avoids production rate limits).
+defguard_edge_caddy_acme_staging: false
+defguard_edge_caddy_acme_staging_ca: https://acme-staging-v02.api.letsencrypt.org/directory
+# Issuer override (empty = Caddy default, Let's Encrypt production). Set to the TinyCA
+# ACME directory URL to replace Let's Encrypt later. Ignored while staging is true.
+defguard_edge_caddy_acme_ca: ""
+# DYNU_API_TOKEN comes from hostvars['opnsense'].dynu_api_key (SOPS, community.sops
+# vars plugin); it is only written to /etc/caddy/caddy.env (0600).

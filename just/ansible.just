@@ -47,6 +47,10 @@ ansible-kanidm *ARGS:
 ansible-defguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard.yaml --diff {{ARGS}}
 
+# Deploy/update the public Defguard Edge + Caddy (Dynu DNS-01) in DMZ LXC 105 (see roles/defguard_edge for the manual Core steps)
+ansible-defguard-edge *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard-edge.yaml --diff {{ARGS}}
+
 # Apply AdGuard Home config from infra/ansible/vars/adguard.yaml (restarts AdGuard only on change; use --check to preview)
 ansible-adguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml {{ARGS}}
@@ -74,6 +78,10 @@ ansible-security *ARGS:
 # Apply Unbound DNS config from infra/ansible/vars/unbound.yaml (restarts Unbound only on change; use --check to preview)
 ansible-unbound *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/unbound.yaml {{ARGS}}
+
+# Apply Dynu DDNS (os-ddclient) from infra/ansible/vars/ddclient.yaml (use --check to preview)
+ansible-ddclient *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ddclient.yaml {{ARGS}}
 
 # Sync Caddy routes in infra/ansible/vars/routes.yaml to OPNsense, then their AdGuard DNS answers
 ansible-routes *ARGS:

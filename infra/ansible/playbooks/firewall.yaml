@@ -1,5 +1,5 @@
 ---
-# OPNsense aliases, filter rules and outbound NAT (exclusive). Flow:
+# OPNsense aliases, filter rules, outbound NAT and destination NAT / port forwards (exclusive). Flow:
 #   plan → arm auto-restore → write aliases, rules (and flush legacy rules) → filter reload
 #   → verify over a NEW SSH connection + DNS → disarm.
 # If verification fails the previous config.xml is restored immediately; if Ansible loses the
@@ -34,6 +34,13 @@
           key: [description]
           exclusive: true
           items: "{{ firewall_snat_items }}"
+    firewall_dnat_spec:
+      class: OPNsense\Firewall\DNat
+      collections:
+        - path: rule
+          key: [descr]
+          exclusive: true
+          items: "{{ firewall_dnat_items }}"
   tasks:
     - name: Join alias content (list in vars, newline-separated in OPNsense)
       ansible.builtin.set_fact:
@@ -64,6 +71,16 @@
         index_var: idx
         label: "{{ item.description }}"
 
+    - name: Assign destination NAT sequence by list position
+      ansible.builtin.set_fact:
+        firewall_dnat_items: "{{ firewall_dnat_items | default([]) + [firewall_dnat_defaults | combine(item, {'sequence': seq}, recursive=true)] }}"
+      vars:
+        seq: "{{ ((idx + 1) * 10) | string }}"
+      loop: "{{ firewall_dnat_rules }}"
+      loop_control:
+        index_var: idx
+        label: "{{ item.descr }}"
+
     - name: Plan aliases
       ansible.builtin.include_role:
         name: opnsense_model
@@ -82,6 +99,17 @@
         opnsense_model_spec: "{{ firewall_rule_spec }}"
         opnsense_model_apply: false
 
+    - name: Remember rule plan
+      ansible.builtin.set_fact:
+        firewall_rule_changes: "{{ opnsense_model_result.changes }}"
+
+    - name: Plan destination NAT
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ firewall_dnat_spec }}"
+        opnsense_model_apply: false
+
     - name: Count legacy filter + outbound NAT rules
       ansible.builtin.command: >-
         python3 -c 'import xml.etree.ElementTree as E; r = E.parse("/conf/config.xml");
@@ -93,7 +121,8 @@
     - name: Summarize plan
       ansible.builtin.set_fact:
         firewall_changed: >-
-          {{ firewall_alias_changes | length > 0 or opnsense_model_result.changes | length > 0
+          {{ firewall_alias_changes | length > 0 or firewall_rule_changes | length > 0
+             or opnsense_model_result.changes | length > 0
              or firewall_legacy_count.stdout | int > 0 }}
 
     - name: Report legacy rules to be migrated
@@ -127,6 +156,12 @@
             name: opnsense_model
           vars:
             opnsense_model_spec: "{{ firewall_rule_spec }}"
+
+        - name: Write destination NAT
+          ansible.builtin.include_role:
+            name: opnsense_model
+          vars:
+            opnsense_model_spec: "{{ firewall_dnat_spec }}"
 
         - name: Remove legacy filter + outbound NAT rules (now declared in the model)
           ansible.builtin.command:

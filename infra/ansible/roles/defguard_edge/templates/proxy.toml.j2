@@ -1,0 +1,10 @@
+# Managed by Ansible (roles/defguard_edge) — do not edit.
+# Public Edge in the DMZ. Caddy terminates TLS and proxies to the HTTP port on localhost;
+# Core dials the gRPC port. No https_port/ACME here: Core's External URL uses SSL "none".
+# Adoption only works within 10 minutes of the service starting (adoption_timeout), so
+# `systemctl restart defguard-proxy` right before adopting the Edge in Core.
+http_port = {{ defguard_edge_http_port }}
+http_bind_address = "{{ defguard_edge_http_bind_address }}"
+grpc_port = {{ defguard_edge_grpc_port }}
+grpc_bind_address = "{{ defguard_edge_grpc_bind_address }}"
+log_level = "{{ defguard_edge_log_level }}"

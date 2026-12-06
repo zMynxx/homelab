@@ -1,0 +1,36 @@
+---
+# Dynu DDNS for the Defguard Edge public name (os-ddclient, native backend). The plan is
+# redacted by the model helper; no_log keeps the password out of task arguments and output.
+- name: Manage OPNsense dynamic DNS
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/ddclient.yaml
+  tasks:
+    - name: Dynamic DNS settings and accounts
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ ddclient_model_spec }}"
+        # Same as the GUI "Apply" on the Dynamic DNS pages
+        opnsense_model_reload:
+          - ddclient restart
+      no_log: true
+
+    - name: Show planned changes (secrets redacted)
+      ansible.builtin.debug:
+        msg: "{{ opnsense_model_result.changes }}"
+      when: opnsense_model_result.changes | length > 0
+
+    # Read-only: shows what the daemon knows; this playbook never forces an update.
+    - name: Read Dynamic DNS status
+      ansible.builtin.command: configctl ddclient statistics
+      register: ddclient_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Show Dynamic DNS status
+      ansible.builtin.debug:
+        var: ddclient_status.stdout_lines
