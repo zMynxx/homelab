@@ -1,7 +1,7 @@
 # Defguard Remote-Access VPN — Design
 
 **Last Updated**: December 6, 2026  
-**Status**: 🚧 Phases 1–2 done (Core, Kanidm login, DMZ Edge + public cert); phases 3–5 pending
+**Status**: 🚧 Phases 1–4 done (Core, Kanidm login, DMZ Edge + public cert, OPNsense gateway, ISP forwards); phase 5 (ACLs) pending
 
 ---
 
@@ -140,6 +140,19 @@ Kanidm must be reachable inside the tunnel because Zot's UI login redirects the 
 Confirm Caddy does not bind WAN:443 (it should listen on 192.168.30.1 only).
 
 ---
+
+## Gateway notes (phase 3)
+
+- Plugin package installed by `playbooks/defguard-gateway.yaml` (sha256-pinned release asset;
+  `opnsense-patch` not needed on 26.7). OPNsense's built-in WireGuard is kept empty
+  (`vars/wireguard.yaml`) so it can't claim `wg0` / UDP 51820.
+- `wg0` (= `opt3`) and its address 192.168.40.1/24 are created by the gateway from the Core
+  location. Location: allowed IPs 192.168.30.1/32, DNS `192.168.30.1, opnsense.internal`,
+  default policy deny, MFA flow `totp-or-biometric`.
+- The anchor `defguard/*` is placed at the tail; the `opt3` pass rule is deliberately **not
+  quick**, so the anchor (pf last match) decides. A quick pass would bypass Defguard ACLs.
+- gRPC 50066 accepts only Core (192.168.30.64); adoption works for 10 min after
+  `configctl defguardgateway restart`.
 
 ## Implementation phases
 
