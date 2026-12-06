@@ -119,7 +119,11 @@ adguard_records: []
 
 # Extra custom filtering rules (Adblock syntax), appended after the Caddy rewrites.
 # Unblock a false positive: '@@||example.com^$important'
-adguard_user_rules: []
+adguard_user_rules:
+  # Defguard Edge (CT 105) gets its public cert from ZeroSSL; the blocklists sink these.
+  - '@@||acme.zerossl.com^$important,client=192.168.20.10'
+  - '@@||api.zerossl.com^$important,client=192.168.20.10'
+  - '@@||trust-provider.com^$important,client=192.168.20.10'
 
 # Use AdGuard's own duration format (e.g. 90d) — it rewrites the file on start,
 # and any other spelling would show up as a change on every run.

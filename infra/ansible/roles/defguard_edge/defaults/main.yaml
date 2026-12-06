@@ -45,12 +45,14 @@ defguard_edge_caddy_dynu_own_domain: vpn.ezgateway.net  # Dynu getroot: vpn.ezga
 # Public resolvers for DNS-01 (the DMZ resolver is AdGuard, which fakes SOA records).
 defguard_edge_caddy_acme_resolvers: [1.1.1.1, 9.9.9.9]
 # Global ACME account email (empty = none).
-defguard_edge_caddy_acme_email: ""
+defguard_edge_caddy_acme_email: duxlior@gmail.com
 # Flip to true to test against Let's Encrypt staging (avoids production rate limits).
 defguard_edge_caddy_acme_staging: false
 defguard_edge_caddy_acme_staging_ca: https://acme-staging-v02.api.letsencrypt.org/directory
 # Issuer override (empty = Caddy default, Let's Encrypt production). Set to the TinyCA
 # ACME directory URL to replace Let's Encrypt later. Ignored while staging is true.
-defguard_edge_caddy_acme_ca: ""
+# ZeroSSL: ezgateway.net is a shared Dynu domain, so LE's 50 certs/week per registered
+# domain is exhausted by other Dynu users. Caddy fetches ZeroSSL EAB credentials via the email.
+defguard_edge_caddy_acme_ca: https://acme.zerossl.com/v2/DV90
 # DYNU_API_TOKEN comes from hostvars['opnsense'].dynu_api_key (SOPS, community.sops
 # vars plugin); it is only written to /etc/caddy/caddy.env (0600).
