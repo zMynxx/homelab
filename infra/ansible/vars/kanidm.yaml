@@ -24,6 +24,8 @@ kanidm_groups:
   - {name: hubble-admins, members: [lior]}
   - {name: kiali-users, members: []}
   - {name: kiali-admins, members: [lior]}
+  - {name: defguard-users, members: []}
+  - {name: defguard-admins, members: [lior]}
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy
@@ -83,3 +85,20 @@ kanidm_oauth2_clients:
     scope_maps:
       kiali-users: [openid, email, profile, groups]
       kiali-admins: [openid, email, profile, groups]
+  - name: defguard
+    displayname: Defguard
+    landing: https://defguard.opnsense.internal
+    # No logo yet in logos/ (vars/lxc.yaml ctid 104, network/DEFGUARD_VPN.md).
+    redirects:
+      - https://defguard.opnsense.internal/auth/callback
+      - https://vpn.ezgateway.net/openid/callback
+      - https://vpn.ezgateway.net/openid/mfa/callback
+    # Defguard sends no code_challenge, accepts only RS256 ID tokens (Kanidm defaults
+    # to ES256), and shows the full SPN unless short usernames are enabled. This is a
+    # deliberate per-client downgrade on this client only.
+    pkce: false
+    legacy_crypto: true
+    prefer_short_username: true
+    scope_maps:
+      defguard-users: [openid, profile, email, groups]
+      defguard-admins: [openid, profile, email, groups]

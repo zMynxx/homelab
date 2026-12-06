@@ -1,0 +1,15 @@
+### Managed by Ansible (roles/defguard) — replaces the dpkg conffile, do not edit ###
+### DB configuration ###
+DEFGUARD_DB_HOST="{{ defguard_db_host }}"
+DEFGUARD_DB_PORT={{ defguard_db_port }}
+DEFGUARD_DB_NAME="{{ defguard_db_name }}"
+DEFGUARD_DB_USER="{{ defguard_db_user }}"
+DEFGUARD_DB_PASSWORD="{{ defguard_db_password }}"
+
+### HTTP / gRPC — HTTP is fronted by Caddy; gRPC stays internal ###
+DEFGUARD_HTTP_PORT={{ defguard_http_port }}
+DEFGUARD_GRPC_PORT={{ defguard_grpc_port }}
+DEFGUARD_LOG_LEVEL={{ defguard_log_level }}
+
+### Trust the Caddy local CA (installed in the system store) for Kanidm OIDC discovery ###
+SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt

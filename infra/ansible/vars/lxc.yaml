@@ -47,3 +47,12 @@ lxc_containers:
     memory: 2048
     disk: 50            # image cache (sync onDemand)
     hwaddr: BC:24:11:06:F2:16
+
+  - ctid: 104
+    hostname: defguard
+    description: Defguard VPN core (native .deb + PostgreSQL, roles/defguard)
+    cores: 2
+    memory: 2048
+    disk: 16
+    hwaddr: BC:24:11:4D:E0:40
+    features: nesting=1    # systemd in an unprivileged container

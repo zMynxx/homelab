@@ -7,7 +7,8 @@ writes through the `kanidm` CLI in that container. Input JSON on stdin:
    "persons": [{"name", "displayname", "mail": [...]}],
    "groups": [{"name", "members": [...]}],
    "oauth2": [{"name", "displayname", "landing", "redirects": [...],
-               "pkce": true, "image": "file.png",
+               "pkce": true, "legacy_crypto": false, "prefer_short_username": false,
+               "image": "file.png",
                "scope_maps": {"group": ["openid", ...]}}],
    "logo_dir": "/root/kanidm-logos"}
 Output JSON: {"changes": [...], "secrets": {client: secret}}  (secrets only if requested)
@@ -129,6 +130,23 @@ for c in spec.get("oauth2", []):
         cli("system", "oauth2", "warning-insecure-client-disable-pkce", c["name"])
     elif c.get("pkce", True) is not False and pkce_disabled:
         cli("system", "oauth2", "enable-pkce", c["name"])
+    # Defguard accepts only RS256 ID tokens (Kanidm defaults to ES256), and shows the
+    # full SPN as the username unless short usernames are on. Both are per-client
+    # opt-ins stored as boolean attrs; absent/false means the Kanidm default, so
+    # clients that don't declare them are left untouched.
+    def enabled(attr):
+        return any(v.lower() == "true" for v in cur.get(attr, []))
+
+    legacy_crypto = enabled("oauth2_jwt_legacy_crypto_enable")
+    if c.get("legacy_crypto", False) and not legacy_crypto:
+        cli("system", "oauth2", "warning-enable-legacy-crypto", c["name"])
+    elif not c.get("legacy_crypto", False) and legacy_crypto:
+        cli("system", "oauth2", "warning-disable-legacy-crypto", c["name"])
+    short_username = enabled("oauth2_prefer_short_username")
+    if c.get("prefer_short_username", False) and not short_username:
+        cli("system", "oauth2", "prefer-short-username", c["name"])
+    elif not c.get("prefer_short_username", False) and short_username:
+        cli("system", "oauth2", "prefer-spn-username", c["name"])
     maps = {}
     for line in cur.get("oauth2_rs_scope_map", []):
         m = SCOPE_RE.match(line)

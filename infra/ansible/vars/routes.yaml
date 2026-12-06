@@ -48,6 +48,10 @@ caddy_routes:
   - host: zot
     upstream: http://192.168.30.63:5000
 
+  # Defguard core UI in LXC 104 with native Kanidm OIDC (no oauth2-proxy here).
+  - host: defguard
+    upstream: http://192.168.30.64:8000
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
