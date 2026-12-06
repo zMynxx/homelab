@@ -28,7 +28,7 @@
         msg:
           - "1. users: create/update Defguard users from kanidm_persons (no password)"
           - "2. groups: create/update the Kanidm group mirror and break-glass groups"
-          - "3. MFA flows, 4. locations, 5. enterprise settings"
+          - "3. MFA flows, 4. locations, 5. core + enterprise settings"
           - "6. ACL destinations, aliases, rules: stage, then apply the pending ids"
           - "7. groups: delete state-absent groups (after the rule update is applied)"
 
@@ -46,8 +46,14 @@
     - name: Locations
       ansible.builtin.include_tasks: locations.yaml
 
-    - name: Enterprise settings
+    - name: Settings (core and enterprise)
       ansible.builtin.include_tasks: settings.yaml
+      loop:
+        - {key: core_settings, title: core settings, desired: "{{ defguard_config_core_settings | default({}) }}"}
+        - {key: settings, title: enterprise settings, desired: "{{ defguard_config_settings | default({}) }}"}
+      loop_control:
+        loop_var: defguard_config_settings_kind
+        label: "{{ defguard_config_settings_kind.title }}"
 
     - name: ACL destinations, aliases and rules
       ansible.builtin.include_tasks: acl.yaml

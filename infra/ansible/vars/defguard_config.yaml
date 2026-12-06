@@ -57,6 +57,13 @@ defguard_config_locations:
         is_default: true            # used for everyone not matched by a group-scoped assignment
         groups: []
 
+# Instance-wide core settings (PATCH /settings). Git is the source of truth for accounts:
+# Kanidm logins only link to users pre-created from kanidm_persons (matched by email); an
+# undeclared Kanidm user can't get a Defguard account.
+defguard_config_core_settings:
+  openid_create_account: false
+  openid_username_handling: PruneEmailDomain
+
 # Instance-wide enterprise settings
 defguard_config_settings:
   client_traffic_policy: disable_all_traffic   # clients cannot force all traffic into the tunnel

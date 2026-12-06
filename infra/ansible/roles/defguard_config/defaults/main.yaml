@@ -19,6 +19,7 @@ defguard_config_endpoints:
   aliases: acl/alias
   rules: acl/rule?per_page=100
   settings: settings_enterprise
+  core_settings: settings
 
 # IP protocol numbers for the `protocols` lists in vars/defguard_config.yaml
 defguard_config_protocols:

@@ -1,23 +1,24 @@
 ---
-# PATCH /settings_enterprise takes only the keys that differ
-- name: Read enterprise settings
+# Input: defguard_config_settings_kind {key, title, desired}. Singletons (GET /settings,
+# GET /settings_enterprise); PATCH takes only the keys that differ.
+- name: Read {{ defguard_config_settings_kind.title }}
   ansible.builtin.include_tasks: read.yaml
   vars:
-    defguard_config_read: [settings]
+    defguard_config_read: ["{{ defguard_config_settings_kind.key }}"]
 
-- name: Plan enterprise settings
+- name: Plan {{ defguard_config_settings_kind.title }}
   ansible.builtin.set_fact:
     defguard_config_settings_diff: "{{ lookup('ansible.builtin.template', 'plan_settings.j2') | from_json }}"
   no_log: "{{ defguard_config_no_log }}"
 
-- name: Show planned enterprise settings changes
+- name: Show planned changes - {{ defguard_config_settings_kind.title }}
   ansible.builtin.debug:
     msg:
-      - "from: {{ defguard_config_live.settings | dict2items | selectattr('key', 'in', defguard_config_settings_diff) | items2dict }}"
+      - "from: {{ defguard_config_live[defguard_config_settings_kind.key] | dict2items | selectattr('key', 'in', defguard_config_settings_diff) | items2dict }}"
       - "to: {{ defguard_config_settings_diff }}"
   when: defguard_config_settings_diff | length > 0
 
-- name: Flag planned enterprise settings changes (check mode)
+- name: Flag planned changes in check mode - {{ defguard_config_settings_kind.title }}
   ansible.builtin.command: "true"
   changed_when: true
   check_mode: false
@@ -25,9 +26,9 @@
     - ansible_check_mode
     - defguard_config_settings_diff | length > 0
 
-- name: Update enterprise settings
+- name: Update {{ defguard_config_settings_kind.title }}
   ansible.builtin.uri:
-    url: "{{ defguard_config_url }}/settings_enterprise"
+    url: "{{ defguard_config_url }}/{{ defguard_config_endpoints[defguard_config_settings_kind.key] }}"
     method: PATCH
     body: "{{ defguard_config_settings_diff }}"
     status_code: [200, 204]
