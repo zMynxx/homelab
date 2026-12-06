@@ -40,7 +40,7 @@ ln -s "$REPO/infra/ansible/collections" "$WT/infra/ansible/collections"
 | hwaddr | Generate a unique `BC:24:11:xx:xx:xx` that is not already in `vars/lxc.yaml`. |
 | cores / memory / disk | Start from the script's `var_cpu`/`var_ram`/`var_disk` defaults. |
 | SSO mode | **native** if the app speaks OIDC. **forward-auth** (oauth2-proxy) if it doesn't. Use **none** only if the user says so. |
-| VPN access | Ask whether Defguard VPN clients need it. If yes, set `vpn: true` on the route. |
+| VPN access | Ask whether Defguard VPN clients need it, and whether they need only the Caddy URL or also a direct port. If yes, do step 5a. |
 
 **Parallel work:** other `feat/*-lxc` branches may already have claimed a ctid, IP or MAC
 that `main` doesn't show yet. Before picking one, check the open PRs and branches:
@@ -139,6 +139,46 @@ Add to `vars/routes.yaml`:
 ```
 Add `tls_skip_verify: true` only when the upstream is HTTPS with a self-signed cert.
 
+### 5a. Defguard VPN access (only if VPN access = yes)
+
+VPN clients need three things: a Caddy route with `vpn: true` (above), which also gives
+them an AdGuard answer; a Defguard firewall destination; and a Defguard rule. The OPNsense
+`opt3` (wg0) rule hands everything to the Defguard ACL anchor, so `vars/firewall.yaml`
+needs no change. This step needs `vars/defguard_config.yaml`. If that file isn't on
+`origin/main` yet, skip the step and list it as a manual follow-up in the PR.
+
+In `vars/defguard_config.yaml`:
+```yaml
+defguard_config_acl_destinations:
+  <App>:                            # via Caddy on 192.168.30.1:443 (routes.yaml vpn: true)
+    addresses: [192.168.30.1]
+    ports: [443]
+    protocols: [tcp]
+
+defguard_config_acl_rules:
+  <app>-vpn:
+    enabled: true
+    locations: [homelab]
+    allowed_groups: [<app>-users, <app>-admins]   # Kanidm mirror groups
+    allow_all_network_devices: true
+    destinations: [DNS, <App>]
+    # Unused manual fields the API still stores; mirror the destinations (see zot-vpn)
+    addresses: [192.168.30.1, 192.168.40.1]
+    protocols: [tcp, udp]
+    any_address: true
+    any_port: true
+    any_protocol: true
+```
+- The groups come from step 3. The `defguard_config` role mirrors every `kanidm_groups`
+  entry into Defguard, so don't add Defguard groups by hand.
+- Every Caddy-fronted app shares `192.168.30.1:443`, so the destination opens Caddy as a
+  whole, not just this app. What actually limits access per app is the route's `vpn: true`
+  and the app's own OIDC login. Say this in the PR.
+- If VPN clients also need a direct port on the CT (like Zot's `:5000` registry), add
+  `192.168.30.<n>` plus that port to the destination. Also add `192.168.30.<n>/32` to
+  `defguard_config_locations.homelab.allowed_ips`. The tunnel is split, so traffic to an IP
+  that isn't listed there never enters the VPN.
+
 ## 6. just recipe
 
 Add the recipe to `just/ansible.just`, next to the other app recipes:
@@ -162,6 +202,8 @@ ansible-<app> *ARGS:
    - What the app is, the community script and the SSO mode.
    - The chosen ctid, IP, MAC and sizing.
    - Any Kanidm quirks you set, with the reasons.
+   - VPN access: the Defguard destination and rule, plus the note that Caddy is shared
+     (or the follow-up, if step 5a was skipped).
    - The ordered apply plan from step 8, as a checklist.
    - Manual follow-ups, such as a missing logo.
 5. Give the user the PR URL, and **stop**. The user reviews the PR and tells you whether
@@ -180,11 +222,15 @@ it is supported:
    `kanidm_oauth2_secrets.<app>` into SOPS.
 4. `just ansible-<app>`: configures the app.
 5. `just ansible-routes`: deploys the Caddy vhost and the AdGuard answers.
+6. VPN only: `just ansible-defguard-config --check`, then the same command without
+   `--check`. This mirrors the new Kanidm groups and creates the destination and rule. It
+   must run after `ansible-kanidm`.
 
 Then verify:
 - `curl -skI https://<app>.opnsense.internal` returns a response.
 - The CT answers at its static IP.
 - A browser login through Kanidm works. Ask the user to test it.
+- VPN only: ask the user to open the app from a connected Defguard client.
 
 `just ansible-kanidm` re-encrypts `inventory/host_vars/kanidm/secrets.sops.yaml` with
 the new client secret. Commit that file and any fixes to the same PR branch, then push
