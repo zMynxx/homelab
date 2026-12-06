@@ -85,6 +85,36 @@
         extra: "{{ (security_collections.stdout | from_json).collections | map(attribute='name') | list | difference(crowdsec_collections) }}"
       when: extra | length > 0
 
+    - name: Read CrowdSec allowlists
+      ansible.builtin.command: cscli allowlists inspect {{ item.name }} -o json
+      loop: "{{ crowdsec_allowlists }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: security_allowlists
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Create missing CrowdSec allowlists
+      ansible.builtin.command: cscli allowlists create {{ item.item.name }} -d "{{ item.item.description }}"
+      loop: "{{ security_allowlists.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      when: item.rc != 0
+      changed_when: true
+
+    - name: Add missing CrowdSec allowlist values
+      ansible.builtin.command:
+        argv: "{{ ['cscli', 'allowlists', 'add', item.item.name] + missing }}"
+      loop: "{{ security_allowlists.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      vars:
+        present: "{{ (item.stdout | from_json)['items'] | default([], true) | map(attribute='value') | list if item.rc == 0 else [] }}"
+        missing: "{{ item.item['values'] | difference(present) }}"
+      when: missing | length > 0
+      changed_when: true
+
     - name: Build Q-Feeds fields
       ansible.builtin.set_fact:
         qfeeds_fields: >-

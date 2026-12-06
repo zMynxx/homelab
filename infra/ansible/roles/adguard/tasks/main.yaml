@@ -17,6 +17,7 @@
   loop: "{{ adguard_caddy_hosts | product(adguard_vlans) | list }}"
   loop_control:
     label: "{{ item.0 }} ({{ item.1.name }})"
+  when: not (item.1.vpn_only | default(false)) or item.0 in adguard_caddy_vpn_hosts
 
 - name: Build Ansible-owned settings
   ansible.builtin.set_fact:
@@ -131,7 +132,9 @@
       retries: 10
       delay: 2
       changed_when: false
-      loop: "{{ adguard_vlans }}"
+      # VPN-only entries have no OPNsense address of their own to probe from (wg0 exists
+      # only while the Defguard gateway runs)
+      loop: "{{ adguard_vlans | rejectattr('vpn_only', 'defined') | list }}"
       loop_control:
         label: "{{ item.name }} -> {{ item.answer }}"
 

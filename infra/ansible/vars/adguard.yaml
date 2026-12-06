@@ -98,7 +98,8 @@ adguard_whitelist_filters: []
 # Every Caddy host (vars/routes.yaml + adguard_extra_caddy_hosts) resolves to the
 # OPNsense address of the client's own VLAN (Caddy listens on all of them). Other
 # <homelab_domain> names (DHCP leases, host overrides) are answered by Unbound.
-# VLANs not listed (DMZ) get no Caddy answers.
+# VLANs not listed (DMZ) get no Caddy answers. `vpn_only: true` limits an entry to routes
+# with `vpn: true` in vars/routes.yaml.
 adguard_vlans:
   - name: LAN
     cidr: 192.168.1.0/24
@@ -109,6 +110,11 @@ adguard_vlans:
   - name: VLAN30_Internal
     cidr: 192.168.30.0/24
     answer: 192.168.30.1
+  # Defguard VPN clients reach Caddy on 192.168.30.1 (the only allowed IP in the location)
+  - name: Defguard_VPN
+    cidr: 192.168.40.0/24
+    answer: 192.168.30.1
+    vpn_only: true
 
 # Caddy sites not defined in vars/routes.yaml (caddy-os GUI)
 adguard_extra_caddy_hosts: []

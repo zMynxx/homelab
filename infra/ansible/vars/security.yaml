@@ -45,6 +45,16 @@ crowdsec_collections:
   - crowdsecurity/whitelist-good-actors
   - firewallservices/pf
 
+# CrowdSec allowlists (cscli allowlists). Declared values are added; values not listed here
+# are reported, not removed. The Defguard VPN net is trusted: a ban would cut off remote access
+# (CrowdSec once banned a Talos node, which broke etcd).
+crowdsec_allowlists:
+  - name: homelab-internal
+    description: Trusted homelab VLANs (Talos nodes, BMC, Proxmox)
+    values:
+      - 192.168.30.0/24
+      - 192.168.40.0/24   # Defguard VPN clients (network/DEFGUARD_VPN.md)
+
 # Q-Feeds threat intel (Security → Q-Feeds Connector)
 qfeeds_general:
   enable_unbound_bl: "0"      # malware domains are covered by AdGuard blocklists
