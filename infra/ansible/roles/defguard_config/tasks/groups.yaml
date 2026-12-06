@@ -29,13 +29,14 @@
 # silently drop it from the rule. Skipped in check mode: the apply has not happened.
 - name: Refuse to delete groups that rules still reference
   ansible.builtin.assert:
-    that: >-
-      defguard_config_live.rules.data | rejectattr('state', 'eq', 'Deleted')
-      | selectattr('allowed_groups', 'intersect', [defguard_config_item.id]) | list | length == 0
-      and defguard_config_live.rules.data | rejectattr('state', 'eq', 'Deleted')
-      | selectattr('denied_groups', 'intersect', [defguard_config_item.id]) | list | length == 0
+    that: defguard_config_item.id not in referenced
     fail_msg: "Group {{ defguard_config_item.name }} is still used by an ACL rule; apply the rule change first (defguard_config_apply_acl)"
     quiet: true
+  vars:
+    live_rules: "{{ defguard_config_live.rules.data | rejectattr('state', 'eq', 'Deleted') | list }}"
+    referenced: >-
+      {{ (live_rules | map(attribute='allowed_groups') | flatten)
+         + (live_rules | map(attribute='denied_groups') | flatten) }}
   loop: "{{ defguard_config_plan | selectattr('action', 'eq', 'delete') | list }}"
   loop_control:
     loop_var: defguard_config_item
