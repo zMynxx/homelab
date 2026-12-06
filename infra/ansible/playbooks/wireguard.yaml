@@ -1,0 +1,24 @@
+---
+# Keeps OPNsense's built-in WireGuard empty (vars/wireguard.yaml) so it can't clash with
+# the Defguard gateway on wg0 / UDP 51820.
+- name: Manage OPNsense built-in WireGuard
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/wireguard.yaml
+  tasks:
+    - name: WireGuard instances and peers
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ item }}"
+        # Same as the GUI "Apply" (ServiceController::reconfigureAction)
+        opnsense_model_reload:
+          - template reload OPNsense/Wireguard
+          - wireguard configure
+      loop:
+        - "{{ wireguard_server_spec }}"
+        - "{{ wireguard_client_spec }}"
+      loop_control:
+        label: "{{ item.class }}"
