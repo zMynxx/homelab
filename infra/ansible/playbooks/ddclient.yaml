@@ -13,10 +13,26 @@
         name: opnsense_model
       vars:
         opnsense_model_spec: "{{ ddclient_model_spec }}"
-        # Same as the GUI "Apply" on the Dynamic DNS pages
+        # Same as the GUI "Apply" (ApiMutableServiceControllerBase::reconfigure): the
+        # template reload regenerates rc.conf.d (ddclient_enable) and the config first.
         opnsense_model_reload:
+          - template reload OPNsense/ddclient
           - ddclient restart
       no_log: true
+
+    - name: Read whether ddclient is running
+      ansible.builtin.command: configctl ddclient status
+      register: ddclient_running
+      changed_when: false
+      check_mode: false
+
+    # Also covers an earlier apply that saved the model without regenerating templates.
+    - name: Start ddclient when enabled but stopped
+      ansible.builtin.shell: configctl template reload OPNsense/ddclient && configctl ddclient restart
+      changed_when: true
+      when:
+        - ddclient_general.enabled == "1"
+        - "'is running' not in ddclient_running.stdout"
 
     - name: Show planned changes (secrets redacted)
       ansible.builtin.debug:
