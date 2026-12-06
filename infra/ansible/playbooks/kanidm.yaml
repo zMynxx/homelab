@@ -18,3 +18,6 @@
       ansible.builtin.include_role:
         name: kanidm
         tasks_from: identities
+        apply:
+          tags: kanidm_identities
+      tags: kanidm_identities

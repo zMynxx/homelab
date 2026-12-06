@@ -3,11 +3,19 @@
 # A short-lived kanidm/tools container holds the login session; removed at the end.
 - name: Manage Kanidm identities
   block:
+    - name: Stage OAuth2 client logos on the host
+      ansible.builtin.copy:
+        src: "{{ kanidm_logo_source }}/"
+        dest: "{{ kanidm_logo_dir }}/"
+        mode: "0644"
+      check_mode: false
+
     - name: Start a kanidm tools container and log in as idm_admin
       ansible.builtin.shell: |
         set -e
         podman rm -f kanidm-tools >/dev/null 2>&1 || true
         podman run -d --name kanidm-tools --network host \
+          -v {{ kanidm_logo_dir }}:{{ kanidm_logo_dir }}:ro \
           -e KANIDM_URL=https://127.0.0.1:{{ kanidm_port }} \
           -e KANIDM_SKIP_HOSTNAME_VERIFICATION=true -e KANIDM_ACCEPT_INVALID_CERTS=true \
           {{ kanidm_tools_image }} sleep infinity >/dev/null

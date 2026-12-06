@@ -29,11 +29,13 @@ kanidm_oauth2_clients:
   - name: oauth2-proxy
     displayname: OAuth2 Proxy
     landing: https://oauth2proxy.opnsense.internal
+    image: oauth2proxy.png
     redirects: [https://oauth2proxy.opnsense.internal/oauth2/callback]
     scope_maps: {idm_all_persons: [openid, email, profile]}
   - name: argocd
     displayname: ArgoCD
     landing: https://argocd.opnsense.internal
+    image: argocd.png
     redirects: [https://argocd.opnsense.internal/api/dex/callback]
     scope_maps:
       argocd-users: [openid, email, profile, groups]
@@ -41,6 +43,7 @@ kanidm_oauth2_clients:
   - name: grafana
     displayname: Grafana
     landing: https://grafana.opnsense.internal
+    image: grafana.png
     redirects: [https://grafana.opnsense.internal/oauth2/callback]
     scope_maps:
       grafana-users: [openid, email, profile, groups]
@@ -48,6 +51,7 @@ kanidm_oauth2_clients:
   - name: longhorn
     displayname: Longhorn
     landing: https://longhorn.opnsense.internal
+    image: longhorn.png
     redirects: [https://longhorn.opnsense.internal/oauth2/callback]
     scope_maps:
       longhorn-users: [openid, email, profile, groups]
@@ -55,6 +59,7 @@ kanidm_oauth2_clients:
   - name: zot
     displayname: Zot
     landing: https://zot.opnsense.internal
+    image: zot.png
     redirects: [https://zot.opnsense.internal/zot/auth/callback/oidc]
     # Zot's OIDC client sends no code_challenge; Kanidm 1.12 enforces PKCE by default
     # and rejects the authorize request ("enforced PKCE mode") unless this opt-out is set.
@@ -65,6 +70,7 @@ kanidm_oauth2_clients:
   - name: hubble
     displayname: Cilium Hubble
     landing: https://hubble.opnsense.internal
+    image: cilium.png
     redirects: [https://hubble.opnsense.internal/oauth2/callback]
     scope_maps:
       hubble-users: [openid, email, profile, groups]
@@ -72,6 +78,7 @@ kanidm_oauth2_clients:
   - name: kiali
     displayname: Kiali
     landing: https://kiali.opnsense.internal
+    image: kiali.png
     redirects: [https://kiali.opnsense.internal/oauth2/callback]
     scope_maps:
       kiali-users: [openid, email, profile, groups]

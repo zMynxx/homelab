@@ -10,8 +10,11 @@ kanidm_trusted_proxies:
   - 192.168.30.1
 kanidm_backup_schedule: "00 22 * * *"
 kanidm_backup_versions: 7
+kanidm_logo_dir: /root/kanidm-logos
+kanidm_logo_source: "{{ playbook_dir }}/../../../logos"
 kanidm_identity_spec:
   domain: "{{ kanidm_domain }}"
   persons: "{{ kanidm_persons | default([]) }}"
   groups: "{{ kanidm_groups | default([]) }}"
   oauth2: "{{ kanidm_oauth2_clients | default([]) }}"
+  logo_dir: "{{ kanidm_logo_dir }}"
