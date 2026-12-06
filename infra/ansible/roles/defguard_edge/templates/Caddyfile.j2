@@ -17,6 +17,9 @@
 			own_domain {{ defguard_edge_caddy_dynu_own_domain }}
 {% endif %}
 		}
+		# Zone detection + propagation checks must bypass AdGuard (it fakes SOA answers
+		# for _acme-challenge names, which made Caddy pick zone "net.").
+		resolvers {{ defguard_edge_caddy_acme_resolvers | join(' ') }}
 	}
 	reverse_proxy 127.0.0.1:{{ defguard_edge_http_port }}
 }

@@ -41,7 +41,9 @@ defguard_edge_caddy_config_dir: /etc/caddy
 
 defguard_edge_caddy_domain: vpn.ezgateway.net
 # Root domain as returned by Dynu's /dns/getroot/{hostname} (caddy-dns/dynu README).
-defguard_edge_caddy_dynu_own_domain: ezgateway.net
+defguard_edge_caddy_dynu_own_domain: vpn.ezgateway.net  # Dynu getroot: vpn.ezgateway.net is the Dynu "domain" (ezgateway.net is shared)
+# Public resolvers for DNS-01 (the DMZ resolver is AdGuard, which fakes SOA records).
+defguard_edge_caddy_acme_resolvers: [1.1.1.1, 9.9.9.9]
 # Global ACME account email (empty = none).
 defguard_edge_caddy_acme_email: ""
 # Flip to true to test against Let's Encrypt staging (avoids production rate limits).
