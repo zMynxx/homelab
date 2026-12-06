@@ -26,6 +26,8 @@ kanidm_groups:
   - {name: kiali-admins, members: [lior]}
   - {name: defguard-users, members: []}
   - {name: defguard-admins, members: [lior]}
+  # Per-person groups carry claims Kanidm can't derive (given_name/family_name).
+  - {name: person-lior, members: [lior]}
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy
@@ -102,3 +104,8 @@ kanidm_oauth2_clients:
     scope_maps:
       defguard-users: [openid, profile, email, groups]
       defguard-admins: [openid, profile, email, groups]
+    # Defguard refuses logins without given_name + family_name; Kanidm only has a
+    # display name. ssv join makes each claim a plain string instead of a JSON array.
+    claim_maps:
+      given_name: {join: ssv, groups: {person-lior: [Lior]}}
+      family_name: {join: ssv, groups: {person-lior: [Dux]}}

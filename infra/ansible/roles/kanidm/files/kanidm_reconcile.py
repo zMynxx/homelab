@@ -9,7 +9,8 @@ writes through the `kanidm` CLI in that container. Input JSON on stdin:
    "oauth2": [{"name", "displayname", "landing", "redirects": [...],
                "pkce": true, "legacy_crypto": false, "prefer_short_username": false,
                "image": "file.png",
-               "scope_maps": {"group": ["openid", ...]}}],
+               "scope_maps": {"group": ["openid", ...]},
+               "claim_maps": {"claim": {"join": "ssv", "groups": {"group": ["value", ...]}}}}],
    "logo_dir": "/root/kanidm-logos"}
 Output JSON: {"changes": [...], "secrets": {client: secret}}  (secrets only if requested)
 Objects not listed are left alone (built-in accounts/groups exist).
@@ -104,6 +105,8 @@ for g in spec.get("groups", []):
             cli("group", "purge-members", g["name"])
 
 SCOPE_RE = re.compile(r'^(?P<group>[^:]+):\s*\{(?P<scopes>.*)\}$')
+CLAIM_RE = re.compile(r'^(?P<claim>[^:]+):(?P<group>[^:]+):(?P<sep>.?):(?P<values>.*)$')
+JOIN_SEP = {"csv": ",", "ssv": " ", "array": ";"}
 
 for c in spec.get("oauth2", []):
     cur = get(f"/v1/oauth2/{c['name']}")
@@ -157,6 +160,25 @@ for c in spec.get("oauth2", []):
             cli("system", "oauth2", "update-scope-map", c["name"], group, *scopes)
     for group in sorted(set(maps) - set(c.get("scope_maps", {}))):
         cli("system", "oauth2", "delete-scope-map", c["name"], group)
+    # Custom claims are static values per group. Kanidm has no given_name/family_name,
+    # so clients that require them (Defguard) get them from a per-person group. Only
+    # declared claims are managed; the join is (re)set whenever a claim's values change.
+    # REST shows each as `claim:group@spn:<join char>:"v1<join>v2"` (ssv join = " ").
+    claims = {}
+    for line in cur.get("oauth2_rs_claim_map", []):
+        m = CLAIM_RE.match(line)
+        if m:
+            vals = sorted(v for v in m["values"].strip('"').split(m["sep"] or None) if v)
+            claims.setdefault(m["claim"], {})[m["group"].split("@")[0]] = (m["sep"], vals)
+    for claim, cm in c.get("claim_maps", {}).items():
+        have = claims.get(claim, {})
+        sep = JOIN_SEP[cm.get("join", "array")]
+        for group, values in cm["groups"].items():
+            if have.get(group) != (sep, sorted(values)):
+                cli("system", "oauth2", "update-claim-map", c["name"], claim, group, *values)
+                cli("system", "oauth2", "update-claim-map-join", c["name"], claim, cm.get("join", "array"))
+        for group in sorted(set(have) - set(cm["groups"])):
+            cli("system", "oauth2", "delete-claim-map", c["name"], claim, group)
     image = c.get("image")
     if image:
         path = os.path.join(logo_dir, image)

@@ -1,7 +1,7 @@
 # Defguard Remote-Access VPN — Design
 
 **Last Updated**: December 6, 2026  
-**Status**: 📝 Design — not implemented
+**Status**: 🚧 Phase 1 done (Core + Kanidm login); phases 2–5 pending
 
 ---
 
@@ -77,7 +77,12 @@ Declared in `infra/ansible/vars/kanidm.yaml`, reconciled by `roles/kanidm`.
   - Legacy crypto (RS256) — Defguard accepts only RS256; Kanidm defaults to ES256.
     **Per-client security downgrade**
   - Prefer short username — otherwise Defguard usernames become the full SPN
-- `files/kanidm_reconcile.py` needs support for the legacy-crypto and short-username flags.
+  - Custom claims `given_name` / `family_name` (ssv join → plain strings) from a per-person
+    group (`person-<name>`). Defguard rejects logins without them and Kanidm has no such
+    attributes.
+- `files/kanidm_reconcile.py` manages the legacy-crypto, short-username and claim-map settings.
+- Edge adoption: an Edge accepts adoption only for 10 minutes after it starts. Restart
+  `defguard-proxy` right before adopting it.
 - Client secret: `inventory/host_vars/kanidm/secrets.sops.yaml` → Core LXC host vars (SOPS).
 - Defguard settings: external provider kind `Custom`, base URL
   `https://kanidm.opnsense.internal/oauth2/openid/defguard`, `create_account: true`.
