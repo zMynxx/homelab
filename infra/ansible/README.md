@@ -67,8 +67,9 @@ brew install ansible
 just ansible-deps            # ansible-galaxy collection install -r requirements.yaml
 ```
 
-Hosts live in `inventory/hosts.yaml`. Secrets go in
-`inventory/group_vars/all/secrets.sops.yaml`; the `just` recipes set
+Hosts live in `inventory/hosts.yaml`. Secrets go in SOPS files next to
+the vars they belong to (`inventory/host_vars/<host>/secrets.sops.yaml` or
+`inventory/group_vars/<group>/secrets.sops.yaml`); the `just` recipes set
 `SOPS_AGE_KEY_FILE` to the repo-root `key.txt.secret`.
 
 ## Bootstrap (once per host)

@@ -1,3 +1,8 @@
+---
+name: infrastructure
+description: "Infrastructure — Terraform, Ansible, Justfile. Use when working on: terraform, ansible, opnsense, truenas, protectli, justfile, just, provision, infrastructure, iac, playbook, hba, passthrough, pci, pangolin, caddy, keycloak, vps."
+---
+
 # Infrastructure — Terraform, Ansible, Justfile
 
 > Trigger: terraform, ansible, opnsense, truenas, protectli, justfile, just, provision, infrastructure, iac, playbook, hba, passthrough, pci, pangolin, caddy, keycloak, vps

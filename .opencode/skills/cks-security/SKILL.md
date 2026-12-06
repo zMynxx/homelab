@@ -1,3 +1,8 @@
+---
+name: cks-security
+description: "CKS Security Stack — Cilium, Istio, Kyverno, Falco. Use when working on: cilium, cni, network policy, istio, service mesh, mtls, ingress, gateway, kyverno, policy, falco, runtime, security, cks, ebpf, sidecar, envoy."
+---
+
 # CKS Security Stack — Cilium, Istio, Kyverno, Falco
 
 > Trigger: cilium, cni, network policy, istio, service mesh, mtls, ingress, gateway, kyverno, policy, falco, runtime, security, cks, ebpf, sidecar, envoy

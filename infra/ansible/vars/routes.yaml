@@ -6,7 +6,7 @@
 #
 # Fields: host, upstream, state (present|absent)
 #   sso: true            oauth2-proxy forward_auth with cookie pre-check
-#   oauth2_upstream      override the shared oauth2-proxy (default 192.168.30.203:4180)
+#   oauth2_upstream      override the shared oauth2-proxy (default 192.168.30.62:4180, LXC 102)
 #   oauth2_cookie        override the cookie name (default _oauth2_proxy_homelab)
 #   oauth2_local: true   serve /oauth2/* on this host and sign in here (dedicated proxy)
 #   tls_skip_verify      skip upstream TLS verification

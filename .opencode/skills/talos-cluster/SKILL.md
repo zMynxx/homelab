@@ -1,3 +1,8 @@
+---
+name: talos-cluster
+description: "Talos Linux Cluster on TuringPi2. Use when working on: talos, talosctl, machine config, cluster, node, upgrade, turing, rk1, controlplane, worker, kubelet."
+---
+
 # Talos Linux Cluster on TuringPi2
 
 > Trigger: talos, talosctl, machine config, cluster, node, upgrade, turing, rk1, controlplane, worker, kubelet

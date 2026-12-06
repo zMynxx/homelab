@@ -86,6 +86,10 @@ All `*.opnsense.internal` → `192.168.30.1` (VLAN30 gateway, reachable from cli
 
 ## SSO App Pattern (WORKING as of 2026-09-13)
 
+> **Superseded (2026-12):** Kanidm and oauth2-proxy now run in LXCs (101/102), managed by
+> Ansible (`infra/ansible/vars/kanidm.yaml`, `vars/routes.yaml`). `just sso-add-app` and
+> `just/sso-provision.sh` have been removed. See the `lxc-app` skill for the current flow.
+
 Each app gets a dedicated Kanidm oauth2 client + group. Only group members can obtain a token (Kanidm scope-map enforces this at IdP level). Each app gets a dedicated oauth2-proxy Deployment + LB IP + Caddy vhost.
 
 Provisioning helper: `just sso-add-app <app> <display> <lb_ip> <upstream>`
