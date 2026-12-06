@@ -1,7 +1,7 @@
 # Defguard Remote-Access VPN — Design
 
 **Last Updated**: December 6, 2026  
-**Status**: 🚧 Phases 1–4 done (Core, Kanidm login, DMZ Edge + public cert, OPNsense gateway, ISP forwards); phase 5 (ACLs) pending
+**Status**: ✅ Phases 1–5 done. Remote access to the Zot UI works from an enrolled iPhone; everything else is denied
 
 ---
 
@@ -108,13 +108,26 @@ Plain WireGuard `.conf` exports bypass per-connection MFA. Use the Defguard clie
 Defguard ACLs operate at L3/L4 only (IP, port, protocol). Caddy fronts every UI on
 `192.168.30.1:443`, so per-service restriction needs three layers:
 
-| Layer | Phase 1 rule |
+| Layer | Phase 5 rule (live) |
 |---|---|
-| Defguard location | Allowed IPs `192.168.30.1/32`; DNS `192.168.30.1, opnsense.internal`; default policy **Deny**; allowed groups: `zot-vpn` |
-| Defguard Firewall rule | `zot-vpn` → 192.168.30.1 TCP 443, TCP/UDP 53 |
-| OPNsense `opt3` rules (`vars/firewall.yaml`) | pass VPN net → 192.168.30.1:443, :53; block everything else |
-| Caddy per-route allowlist (`vars/routes.yaml`) | add 192.168.40.0/24 to `zot` and `kanidm` **only** |
-| AdGuard rewrites | VPN net resolves only `zot` + `kanidm` |
+| Defguard location `homelab` | Allowed IPs `192.168.30.1/32, 192.168.40.1/32`; DNS `192.168.40.1, opnsense.internal`; default policy **Deny**; allowed groups `zot-vpn`; MFA flow `totp-or-biometric` |
+| Defguard Firewall rule `zot-vpn` | → 192.168.40.1 TCP/UDP 53; → 192.168.30.1 TCP 443 |
+| OPNsense `opt3` rule (`vars/firewall.yaml`) | non-quick pass; the `defguard/wg0` anchor (tail) decides |
+| Caddy allowlist (`vars/routes.yaml`, `caddy_route` defaults) | default = LAN, VLAN10, VLAN30; `vpn: true` adds 192.168.40.0/24 (`zot`, `kanidm` only) |
+| AdGuard (`vars/adguard.yaml` `Defguard_VPN`, `vpn_only`) | VPN net resolves only `vpn: true` routes, to 192.168.30.1 |
+| CrowdSec (`vars/security.yaml` `crowdsec_allowlists`) | 192.168.40.0/24 allowlisted |
+
+**DNS gotcha:** AdGuard listens on `*:53`, so a query to 192.168.30.1 arriving over `wg0`
+is answered *from* 192.168.40.1; iOS drops replies from the wrong address. Clients must use
+the tunnel address 192.168.40.1 as DNS, and it must be in Allowed IPs, or DNS leaks to the
+carrier and fails. Clients only pick up location changes after refreshing the instance in
+the app (or re-enrolling).
+
+**Enrollment:** Kanidm is internal and the Edge isn't reachable from inside (no NAT
+reflection), so devices enroll with a one-time token: Core → Users → <user> → Add device →
+Defguard client, then add the instance in the app over mobile data. Keep the client on
+"Predefined" traffic; "All traffic" routes everything into the tunnel, where default-deny
+drops it.
 
 Kanidm must be reachable inside the tunnel because Zot's UI login redirects the browser to it.
 
@@ -147,7 +160,7 @@ Confirm Caddy does not bind WAN:443 (it should listen on 192.168.30.1 only).
   `opnsense-patch` not needed on 26.7). OPNsense's built-in WireGuard is kept empty
   (`vars/wireguard.yaml`) so it can't claim `wg0` / UDP 51820.
 - `wg0` (= `opt3`) and its address 192.168.40.1/24 are created by the gateway from the Core
-  location. Location: allowed IPs 192.168.30.1/32, DNS `192.168.30.1, opnsense.internal`,
+  location (settings: see the authorization table above),
   default policy deny, MFA flow `totp-or-biometric`.
 - The anchor `defguard/*` is placed at the tail; the `opt3` pass rule is deliberately **not
   quick**, so the anchor (pf last match) decides. A quick pass would bypass Defguard ACLs.
