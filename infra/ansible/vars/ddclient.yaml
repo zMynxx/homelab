@@ -9,14 +9,8 @@
 ddclient_general:
   enabled: "1"
 
-# Accounts are keyed by hostnames and NOT exclusive: other accounts stay untouched.
+# Accounts are keyed by hostnames and exclusive: accounts not listed here are deleted.
 ddclient_accounts:
-  # TEMP: legacy accounts that check the (private) WAN interface. Kept but disabled so enabling
-  # the service does not publish 192.168.7.63 to Dynu. Review: delete in the GUI if unused.
-  - hostnames: zmynx.freeddns.org
-    enabled: "0"
-  - hostnames: vpn.zmynx.freeddns.org
-    enabled: "0"
   - hostnames: vpn.ezgateway.net
     enabled: "1"
     service: dynu
@@ -33,5 +27,5 @@ ddclient_model_spec:
   collections:
     - path: accounts.account
       key: [hostnames]
-      exclusive: false
+      exclusive: true
       items: "{{ ddclient_accounts }}"
