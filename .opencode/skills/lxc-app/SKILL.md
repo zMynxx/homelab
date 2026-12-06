@@ -141,27 +141,22 @@ Add `tls_skip_verify: true` only when the upstream is HTTPS with a self-signed c
 
 ### 5a. Defguard VPN access (only if VPN access = yes)
 
-VPN clients need three things: a Caddy route with `vpn: true` (above), which also gives
-them an AdGuard answer; a Defguard firewall destination; and a Defguard rule. The OPNsense
-`opt3` (wg0) rule hands everything to the Defguard ACL anchor, so `vars/firewall.yaml`
-needs no change. This step needs `vars/defguard_config.yaml`. If that file isn't on
-`origin/main` yet, skip the step and list it as a manual follow-up in the PR.
+VPN clients need two things: a Caddy route with `vpn: true` (above), which also gives
+them an AdGuard answer, and a Defguard rule for the app's groups. The OPNsense `opt3`
+(wg0) rule hands everything to the Defguard ACL anchor, so `vars/firewall.yaml` needs no
+change. This step needs `vars/defguard_config.yaml`. If that file isn't on `origin/main`
+yet, skip the step and list it as a manual follow-up in the PR.
 
-In `vars/defguard_config.yaml`:
+All Caddy-fronted apps reuse the shared `Caddy` destination (192.168.30.1:443) and the
+`DNS` destination. Don't create a new destination per app. Add only the rule to
+`defguard_config_acl_rules` in `vars/defguard_config.yaml`:
 ```yaml
-defguard_config_acl_destinations:
-  <App>:                            # via Caddy on 192.168.30.1:443 (routes.yaml vpn: true)
-    addresses: [192.168.30.1]
-    ports: [443]
-    protocols: [tcp]
-
-defguard_config_acl_rules:
   <app>-vpn:
     enabled: true
     locations: [homelab]
     allowed_groups: [<app>-users, <app>-admins]   # Kanidm mirror groups
     allow_all_network_devices: true
-    destinations: [DNS, <App>]
+    destinations: [DNS, Caddy]
     # Unused manual fields the API still stores; mirror the destinations (see zot-vpn)
     addresses: [192.168.30.1, 192.168.40.1]
     protocols: [tcp, udp]
@@ -171,11 +166,12 @@ defguard_config_acl_rules:
 ```
 - The groups come from step 3. The `defguard_config` role mirrors every `kanidm_groups`
   entry into Defguard, so don't add Defguard groups by hand.
-- Every Caddy-fronted app shares `192.168.30.1:443`, so the destination opens Caddy as a
-  whole, not just this app. What actually limits access per app is the route's `vpn: true`
-  and the app's own OIDC login. Say this in the PR.
-- If VPN clients also need a direct port on the CT (like Zot's `:5000` registry), add
-  `192.168.30.<n>` plus that port to the destination. Also add `192.168.30.<n>/32` to
+- The `Caddy` destination opens every Caddy-fronted site, not just this app. The rule
+  decides who may use the VPN for this app. What limits access per site is the route's
+  `vpn: true` and the app's own OIDC login. Say this in the PR.
+- **Exception, direct CT port.** If VPN clients also need a port directly on the CT (like
+  Zot's `:5000` registry), add an app-specific destination with `192.168.30.<n>` and that
+  port, and include it in the rule's `destinations`. Also add `192.168.30.<n>/32` to
   `defguard_config_locations.homelab.allowed_ips`. The tunnel is split, so traffic to an IP
   that isn't listed there never enters the VPN.
 
@@ -202,7 +198,7 @@ ansible-<app> *ARGS:
    - What the app is, the community script and the SSO mode.
    - The chosen ctid, IP, MAC and sizing.
    - Any Kanidm quirks you set, with the reasons.
-   - VPN access: the Defguard destination and rule, plus the note that Caddy is shared
+   - VPN access: the Defguard rule, plus the note that the `Caddy` destination is shared
      (or the follow-up, if step 5a was skipped).
    - The ordered apply plan from step 8, as a checklist.
    - Manual follow-ups, such as a missing logo.
@@ -223,7 +219,7 @@ it is supported:
 4. `just ansible-<app>`: configures the app.
 5. `just ansible-routes`: deploys the Caddy vhost and the AdGuard answers.
 6. VPN only: `just ansible-defguard-config --check`, then the same command without
-   `--check`. This mirrors the new Kanidm groups and creates the destination and rule. It
+   `--check`. This mirrors the new Kanidm groups and creates the rule. It
    must run after `ansible-kanidm`.
 
 Then verify:
