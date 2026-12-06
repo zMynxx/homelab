@@ -1,0 +1,64 @@
+---
+# Defguard Gateway on OPNsense: install the plugin package, then manage its settings.
+# Adoption (Core → 192.168.30.1:50066) works only for 10 min after the service starts:
+# `configctl defguardgateway restart` right before adopting it in Core.
+- name: Defguard Gateway plugin on OPNsense
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/defguard_gateway.yaml
+  tasks:
+    - name: Read the installed plugin version
+      ansible.builtin.command: pkg query %v defguard-gateway
+      register: defguard_gateway_installed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install the plugin package
+      when: defguard_gateway_installed.stdout | trim != defguard_gateway_version
+      block:
+        - name: Download the plugin package (sha256-pinned)
+          ansible.builtin.get_url:
+            url: "{{ defguard_gateway_pkg_url }}"
+            dest: /tmp/{{ defguard_gateway_pkg }}
+            checksum: sha256:{{ defguard_gateway_pkg_sha256 }}
+            mode: "0644"
+
+        - name: Install the plugin package
+          ansible.builtin.command: pkg add -f /tmp/{{ defguard_gateway_pkg }}
+          changed_when: true
+
+        # configd caches actions and the GUI caches menus/ACLs
+        - name: Restart configd
+          ansible.builtin.service:
+            name: configd
+            state: restarted
+
+        - name: Drop the GUI menu/ACL caches
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /var/lib/php/tmp/opnsense_menu_cache.xml
+            - /var/lib/php/tmp/opnsense_acl_cache.json
+
+      always:
+        - name: Remove the downloaded package
+          ansible.builtin.file:
+            path: /tmp/{{ defguard_gateway_pkg }}
+            state: absent
+
+    - name: Defguard Gateway settings
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ defguard_gateway_model_spec }}"
+        # Same as the GUI "Apply" (ApiMutableServiceControllerBase::reconfigure); the filter
+        # reload registers/unregisters the defguard/* anchor.
+        opnsense_model_reload:
+          - template reload OPNsense/DefguardGateway
+          - defguardgateway restart
+          - filter reload
+        opnsense_model_verify: sockstat -4 -l -p {{ defguard_gateway_general.GrpcPort }}

@@ -83,6 +83,10 @@ ansible-unbound *ARGS:
 ansible-ddclient *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ddclient.yaml {{ARGS}}
 
+# Install/configure the Defguard Gateway plugin on OPNsense (vars/defguard_gateway.yaml)
+ansible-defguard-gateway *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard-gateway.yaml {{ARGS}}
+
 # Keep OPNsense built-in WireGuard empty (vars/wireguard.yaml; use --check to preview)
 ansible-wireguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/wireguard.yaml {{ARGS}}
