@@ -37,9 +37,6 @@ kanidm_groups:
   # VPN access to it (mirrored into Defguard by roles/defguard_config).
   - {name: teleport-users, members: []}
   - {name: teleport-admins, members: [lior]}
-  # TEMP: drop this entry after the next `just ansible-kanidm` apply. The per-person claim-map
-  # workaround is gone: Defguard users are pre-created with names (roles/defguard_config).
-  - {name: person-lior, state: absent}
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy
