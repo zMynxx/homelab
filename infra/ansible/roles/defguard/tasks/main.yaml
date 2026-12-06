@@ -19,6 +19,11 @@
     mode: "0644"
   notify: Update CA certificates
 
+# Rebuild the bundle now: a later failure would otherwise drop the pending handler and
+# the rerun would see no change, leaving Core unable to verify Kanidm.
+- name: Apply the CA bundle update
+  ansible.builtin.meta: flush_handlers
+
 - name: Ensure PostgreSQL is running
   ansible.builtin.systemd_service:
     name: postgresql
@@ -98,11 +103,14 @@
   changed_when: false
   check_mode: false
 
+# The LXC template has no locales, so initdb made the cluster SQL_ASCII; build the DB
+# from template0 with glibc's built-in C.UTF-8 instead.
 - name: Create the database owned by the role
   ansible.builtin.command:
     cmd: runuser -u postgres -- psql -v ON_ERROR_STOP=1 --no-psqlrc
     stdin: >-
-      CREATE DATABASE {{ defguard_db_name }} OWNER {{ defguard_db_user }} ENCODING 'UTF8';
+      CREATE DATABASE {{ defguard_db_name }} OWNER {{ defguard_db_user }}
+      TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8';
   changed_when: true
   when: defguard_db_exists.stdout | trim != '1'
 
