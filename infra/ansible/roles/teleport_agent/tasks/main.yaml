@@ -50,7 +50,7 @@
 # Ask the cluster which nodes are registered (nodename = inventory_hostname). A local
 # marker like host_uuid is written before the join succeeds, so it can't tell.
 - name: List the nodes registered with the cluster
-  ansible.builtin.command: tctl get nodes --format=json
+  ansible.builtin.command: "{{ teleport_agent_bin_dir }}/tctl get nodes --format=json"
   delegate_to: "{{ teleport_agent_auth_host }}"
   run_once: true
   register: teleport_agent_nodes
@@ -81,7 +81,7 @@
 - name: Register the join token on the Teleport auth host
   ansible.builtin.command:
     argv:
-      - tctl
+      - "{{ teleport_agent_bin_dir }}/tctl"
       - tokens
       - add
       - --type=node
@@ -115,7 +115,7 @@
     enabled: true
 
 - name: Wait for the agent to report ready
-  ansible.builtin.command: teleport debug readyz
+  ansible.builtin.command: "{{ teleport_agent_bin_dir }}/teleport debug readyz"
   register: teleport_agent_readyz
   until: teleport_agent_readyz.rc == 0
   retries: 20

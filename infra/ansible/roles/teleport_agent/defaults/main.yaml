@@ -12,6 +12,8 @@ teleport_agent_channel: v19
 teleport_agent_proxy: "teleport.{{ homelab_domain }}:443"
 # Inventory host that runs tctl and mints the join token
 teleport_agent_auth_host: teleport
+# pct exec runs with a minimal PATH that lacks /usr/local/bin (the package's symlinks)
+teleport_agent_bin_dir: /usr/local/bin
 teleport_agent_token_ttl: 30m
 # Extra node labels, merged over the defaults (env: homelab, role: <inventory groups>)
 teleport_agent_labels: {}

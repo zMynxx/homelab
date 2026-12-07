@@ -3,7 +3,7 @@
 - name: Find the Teleport apt source
   ansible.builtin.find:
     paths: /etc/apt/sources.list.d
-    contains: apt\.releases\.teleport\.dev
+    contains: '.*apt\.releases\.teleport\.dev'   # matched from the start of each line
   register: teleport_sources
 
 - name: Pin the Teleport apt channel
@@ -80,14 +80,14 @@
     access_time: preserve
 
 - name: Check for the admin user
-  ansible.builtin.command: tctl get "users/{{ teleport_admin_user }}"
+  ansible.builtin.command: "{{ teleport_bin_dir }}/tctl get users/{{ teleport_admin_user }}"
   register: teleport_admin
   changed_when: false
   failed_when: false
 
 - name: Create the admin user
   ansible.builtin.command: >-
-    tctl users add {{ teleport_admin_user }}
+    {{ teleport_bin_dir }}/tctl users add {{ teleport_admin_user }}
     --roles={{ teleport_admin_roles | join(',') }}
     --logins={{ teleport_admin_logins | join(',') }}
   register: teleport_admin_invite
