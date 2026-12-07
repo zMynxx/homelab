@@ -3,5 +3,4 @@ kind: Kustomization
 resources:
   - allow-hbone-in-networkpolicies.yaml
   - baseline.yaml
-  - istio-ambient-rbac.yaml
   - istio-ambient.yaml

@@ -4,25 +4,32 @@
 # HBONE port before ztunnel can decrypt it. This policy patches every
 # NetworkPolicy on admission to add a permissive ingress rule for port 15008
 # so ztunnel can tunnel traffic between pods on the same node.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: allow-hbone-in-networkpolicies
 spec:
-  rules:
-    - name: add-hbone-ingress
-      match:
-        any:
-          - resources:
-              kinds:
-                - NetworkPolicy
-              namespaceSelector:
-                matchLabels:
-                  istio.io/dataplane-mode: ambient
-      mutate:
-        patchStrategicMerge:
-          spec:
-            ingress:
-              - ports:
-                  - port: 15008
-                    protocol: TCP
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [networkpolicies]
+    namespaceSelector:
+      matchLabels:
+        istio.io/dataplane-mode: ambient
+  variables:
+    - name: hbone
+      expression: '{"ports": [{"port": dyn(15008), "protocol": dyn("TCP")}]}'
+  matchConditions:
+    - name: missing-hbone
+      expression: >-
+        !object.spec.?ingress.orValue([]).exists(r,
+          r.?ports.orValue([]).exists(p, p.?port.orValue(0) == 15008))
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          has(object.spec.ingress) ?
+          [JSONPatch{op: "add", path: "/spec/ingress/-", value: variables.hbone}] :
+          [JSONPatch{op: "add", path: "/spec/ingress", value: [variables.hbone]}]
