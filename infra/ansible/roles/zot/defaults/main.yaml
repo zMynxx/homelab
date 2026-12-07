@@ -21,7 +21,10 @@ zot_trust_notation: true
 # has more than 2 GB RAM.
 zot_cve_enabled: false
 zot_cve_update_interval: "24h"
-# Pull-through cache upstreams (sync onDemand) — same set the Talos mirrors list
+# Pull-through cache upstreams (sync onDemand). Each upstream lives under its own path
+# prefix, so zot.<domain>/docker.io/library/nginx syncs docker.io/library/nginx. The
+# Kyverno policy zot-image-rewrite rewrites pod images to this layout; keep both lists
+# in sync.
 zot_sync_upstreams:
   - https://docker.io
   - https://ghcr.io
@@ -30,3 +33,4 @@ zot_sync_upstreams:
   - https://docker.dragonflydb.io
   - https://gcr.io
   - https://reg.kyverno.io
+  - https://public.ecr.aws

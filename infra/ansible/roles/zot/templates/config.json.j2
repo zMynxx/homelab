@@ -47,7 +47,8 @@
       "enable": true,
       "registries": [
 {% for url in zot_sync_upstreams %}
-        {"urls": ["{{ url }}"], "onDemand": true, "tlsVerify": true, "maxRetries": 3, "retryDelay": "5m"}{{ "," if not loop.last }}
+        {"urls": ["{{ url }}"], "onDemand": true, "tlsVerify": true, "maxRetries": 3, "retryDelay": "5m",
+         "content": [{"prefix": "**", "destination": "/{{ url | urlsplit('hostname') }}"}]}{{ "," if not loop.last }}
 {% endfor %}
       ]
     }
