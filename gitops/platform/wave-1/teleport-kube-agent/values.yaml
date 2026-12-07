@@ -1,0 +1,31 @@
+# Teleport Kubernetes access agent: registers this cluster with the Teleport cluster in
+# LXC 106 (infra/ansible/roles/teleport). Users reach it with `tsh kube login turingpi`.
+roles: kube
+kubeClusterName: turingpi
+# Caddy on OPNsense terminates TLS; the agent tunnels over 443 with connection upgrades
+proxyAddr: teleport.opnsense.internal:443
+teleportClusterName: teleport.opnsense.internal
+enterprise: false
+
+# Join with the pod's projected service-account token, checked against this cluster's
+# public JWKS (token kube-agent-turingpi in roles/teleport defaults). No secret in Git.
+joinParams:
+  method: kubernetes
+  tokenName: kube-agent-turingpi
+
+# Trust only the CA that signs Caddy's cert (kustomization secretGenerator)
+tls:
+  existingCASecretName: teleport-proxy-ca
+
+labels:
+  env: homelab
+
+# Kyverno require-resource-limits (the chart's securityContext already passes the
+# non-root / non-privileged policies)
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
