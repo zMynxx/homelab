@@ -1,0 +1,42 @@
+---
+# Every pod image must come through Zot (see zot-image-rewrite). Same exclusions as the
+# rewrite. Audit first; switch to Deny once the policy reports are clean.
+# Pods only (autogen off): controllers keep upstream images and are rewritten at pod
+# creation. CREATE only, so updates to pods created before the rewrite aren't blocked;
+# background scans report those.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-zot-images
+spec:
+  validationActions: [Audit]
+  autogen:
+    podControllers:
+      controllers: []
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+    namespaceSelector:
+      matchExpressions:
+        - key: registry.homelab.internal/rewrite
+          operator: NotIn
+          values: [disabled]
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system]
+  validations:
+    - expression: >-
+        (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
+          c.image.startsWith('zot.opnsense.internal/'))
+      messageExpression: >-
+        'Images must be pulled through zot.opnsense.internal; found: ' +
+        (object.spec.containers + object.spec.?initContainers.orValue([]))
+          .filter(c, !c.image.startsWith('zot.opnsense.internal/'))
+          .map(c, c.image).join(', ')
+      message: Images must be pulled through zot.opnsense.internal.

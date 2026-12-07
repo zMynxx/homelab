@@ -30,3 +30,5 @@ helmCharts:
     releaseName: ztunnel
     namespace: istio-system
     valuesFile: values-ztunnel.yaml
+resources:
+  - namespace.yaml

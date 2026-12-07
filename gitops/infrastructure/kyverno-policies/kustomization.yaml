@@ -4,3 +4,5 @@ resources:
   - allow-hbone-in-networkpolicies.yaml
   - baseline.yaml
   - istio-ambient.yaml
+  - require-zot-images.yaml
+  - zot-image-rewrite.yaml

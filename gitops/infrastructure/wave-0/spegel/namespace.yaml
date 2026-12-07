@@ -1,0 +1,14 @@
+---
+# Core infrastructure: opts out of the Zot registry rewrite (zot-image-rewrite) so it
+# never depends on Zot to start.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: spegel
+  labels:
+    app.kubernetes.io/name: spegel
+    app.kubernetes.io/part-of: spegel
+    app.kubernetes.io/managed-by: argocd
+    registry.homelab.internal/rewrite: disabled
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false

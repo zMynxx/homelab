@@ -7,3 +7,5 @@ helmCharts:
     releaseName: *name
     namespace: *name
     valuesFile: values.yaml
+resources:
+  - namespace.yaml
