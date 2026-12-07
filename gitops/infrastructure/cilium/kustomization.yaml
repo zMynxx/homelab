@@ -9,4 +9,3 @@ helmCharts:
     valuesFile: values.yaml
 resources:
   - lb-ipam-pool.yaml
-  - hubble-virtualservice.yaml

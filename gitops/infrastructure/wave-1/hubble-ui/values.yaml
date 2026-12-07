@@ -1,0 +1,25 @@
+# Hubble UI only (Cilium chart "standalone" mode), in its own namespace so it pulls
+# through Zot. The Cilium agent, operator and Hubble Relay stay in the main release
+# (gitops/infrastructure/cilium, kube-system), which opts out of the registry rewrite.
+agent: false
+operator:
+  enabled: false
+cni:
+  install: false
+envoy:
+  enabled: false
+hubble:
+  enabled: false
+  relay:
+    enabled: false
+  ui:
+    enabled: true
+    standalone:
+      enabled: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
