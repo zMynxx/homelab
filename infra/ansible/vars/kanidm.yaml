@@ -26,8 +26,8 @@ kanidm_groups:
   - {name: kiali-admins, members: [lior]}
   - {name: defguard-users, members: []}
   - {name: defguard-admins, members: [lior]}
-  # Teleport CE has no OIDC (Enterprise-only), so there is no oauth2 client; these groups
-  # only gate Defguard VPN access to it (mirrored into Defguard by roles/defguard_config).
+  # Teleport CE has no OIDC; these groups only show the portal bookmark and gate Defguard
+  # VPN access to it (mirrored into Defguard by roles/defguard_config).
   - {name: teleport-users, members: []}
   - {name: teleport-admins, members: [lior]}
   # Per-person groups carry claims Kanidm can't derive (given_name/family_name).
@@ -113,3 +113,12 @@ kanidm_oauth2_clients:
     claim_maps:
       given_name: {join: ssv, groups: {person-lior: [Lior]}}
       family_name: {join: ssv, groups: {person-lior: [Dux]}}
+  # Bookmark only: Teleport CE has no OIDC (Enterprise-only) and never uses this client.
+  # It exists so Teleport shows up in the Kanidm app portal for its groups. No logo yet.
+  - name: teleport
+    displayname: Teleport
+    landing: https://teleport.opnsense.internal
+    redirects: [https://teleport.opnsense.internal/]
+    scope_maps:
+      teleport-users: [openid]
+      teleport-admins: [openid]
