@@ -9,6 +9,8 @@ teleport_public_host: "teleport.{{ homelab_domain }}"
 # Fixed at first start (the CAs are bound to it); changing it later needs a fresh data_dir
 teleport_cluster_name: "{{ teleport_public_host }}"
 teleport_web_port: 3080
+# pct exec runs with a minimal PATH that lacks /usr/local/bin (the package's symlinks)
+teleport_bin_dir: /usr/local/bin
 # The script starts Teleport with a generated config (cluster name = hostname) and an
 # invite for teleport-admin with root logins. On the first role run, wipe that state so
 # the cluster comes up with teleport_cluster_name. Guarded by the marker file below.
