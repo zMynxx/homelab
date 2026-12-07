@@ -55,6 +55,14 @@ caddy_routes:
   - host: defguard
     upstream: http://192.168.30.64:8000
 
+  # Teleport proxy in LXC 106 (web UI + tsh over TLS routing/WebSocket upgrades,
+  # proxy_listener_mode multiplex). Teleport serves a self-signed cert on 3080.
+  # Local Teleport users with passkeys/TOTP — CE has no OIDC, so no Kanidm here.
+  - host: teleport
+    upstream: https://192.168.30.65:3080
+    tls_skip_verify: true
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

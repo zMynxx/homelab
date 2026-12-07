@@ -1,0 +1,7 @@
+---
+# Teleport cluster (auth + proxy + ssh) in LXC 106 (created by the community script via just ansible-lxc)
+- name: Teleport access plane
+  hosts: teleport
+  gather_facts: false
+  roles:
+    - teleport

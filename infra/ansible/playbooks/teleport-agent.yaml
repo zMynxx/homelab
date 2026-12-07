@@ -1,0 +1,10 @@
+---
+# Adopt Debian hosts (Proxmox host, LXCs) into Teleport as SSH agents. Add a host to the
+# teleport_agents inventory group to adopt it; the cluster host (auth + proxy) is
+# excluded and managed by the teleport playbook. Safe to run from Semaphore: the join
+# token is minted per run and never stored.
+- name: Teleport SSH agents
+  hosts: "teleport_agents:!teleport"
+  gather_facts: true
+  roles:
+    - teleport_agent

@@ -9,6 +9,8 @@ Manages homelab servers outside the Talos cluster:
 - **Zot** — OCI registry + pull-through cache in LXC 103 (community-scripts install, config by Ansible)
 - **Defguard** — VPN core 2.2.1 in LXC 104 (apt package + PostgreSQL; UI steps in `roles/defguard/defaults/main.yaml`)
 - **Defguard Edge** — public Edge 2.2.1 + Caddy (Dynu DNS-01) in DMZ LXC 105 (apt package; Core steps in `roles/defguard_edge/defaults/main.yaml`)
+- **Teleport** — access plane (auth + proxy + SSH, v19 CE) in LXC 106 behind Caddy (community-scripts install, config by Ansible; local users + passkeys)
+- **Teleport agents** — install + join the SSH agent on hosts in the `teleport_agents` group (token minted per run, nothing stored)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
 - **OPNsense DHCP** — dnsmasq ranges + static hosts (replaced ISC); Unbound forwards local names to it
@@ -24,7 +26,7 @@ Manages homelab servers outside the Talos cluster:
 ansible.cfg              # inventory, roles path, community.sops vars plugin
 requirements.yaml        # collections
 inventory/
-  hosts.yaml             # groups: linux (proxmox, debian_hosts, lxc), firewalls (opnsense)
+  hosts.yaml             # groups: linux (proxmox, debian_hosts, lxc), teleport_agents, firewalls (opnsense)
   group_vars/all/        # main.yaml + secrets.sops.yaml (SOPS-encrypted)
   group_vars/proxmox.yaml
   group_vars/firewalls/  # secrets.sops.yaml (AdGuard admin, Q-Feeds API key, CrowdSec enroll key)
@@ -55,9 +57,11 @@ roles/
   opnsense_model/         # set OPNsense MVC model fields over SSH (GUI validation, config backup)
   opnsense_legacy/       # manage flat legacy config.xml sections over SSH (diff, guards, backup)
   opnsense_rollback/     # timed config.xml auto-restore (arm/disarm/restore) for risky applies
+  teleport/              # teleport.yaml for the community-scripts install (v19 channel, multiplex behind Caddy, first admin invite)
+  teleport_agent/        # Teleport apt repo + SSH agent joined with a per-run token from the auth host
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  kanidm.yaml  routes.yaml  defguard.yaml  defguard-edge.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  kanidm.yaml  routes.yaml  defguard.yaml  defguard-edge.yaml  teleport.yaml  teleport-agent.yaml
 ```
 
 ## Setup

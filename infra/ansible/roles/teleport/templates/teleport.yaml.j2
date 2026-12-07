@@ -1,0 +1,36 @@
+# {{ ansible_managed }}
+version: v3
+teleport:
+  nodename: {{ inventory_hostname }}
+  data_dir: /var/lib/teleport
+  log:
+    output: stderr
+    severity: INFO
+    format:
+      output: text
+
+auth_service:
+  enabled: true
+  cluster_name: {{ teleport_cluster_name }}
+  listen_addr: 0.0.0.0:3025
+  # One port for everything (TLS routing); Caddy forwards 443 to the web listener
+  proxy_listener_mode: multiplex
+  authentication:
+    type: local
+    second_factors: [webauthn, otp]
+    webauthn:
+      rp_id: {{ teleport_public_host }}
+
+ssh_service:
+  enabled: true
+  labels:
+    env: homelab
+    role: teleport
+
+proxy_service:
+  enabled: true
+  web_listen_addr: 0.0.0.0:{{ teleport_web_port }}
+  public_addr: {{ teleport_public_host }}:443
+  # Caddy is the only client; it sends a single X-Forwarded-For
+  trust_x_forwarded_for: true
+  # No https_keypairs/acme: Caddy terminates TLS, Teleport serves a self-signed cert upstream

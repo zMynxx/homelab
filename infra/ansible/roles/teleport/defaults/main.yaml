@@ -1,0 +1,20 @@
+---
+# Config for the community-scripts install (apt package teleport, /etc/teleport.yaml,
+# data in /var/lib/teleport, systemd unit teleport). Community Edition: OIDC/SAML are
+# Enterprise-only, so users are local with passkeys/TOTP and Kanidm is not involved.
+# Apt channel. The script pins stable/v18; the role moves the source to this channel.
+teleport_channel: v19
+# Behind Caddy on OPNsense (TLS terminated there, WebSocket/ALPN upgrades for tsh)
+teleport_public_host: "teleport.{{ homelab_domain }}"
+# Fixed at first start (the CAs are bound to it); changing it later needs a fresh data_dir
+teleport_cluster_name: "{{ teleport_public_host }}"
+teleport_web_port: 3080
+# The script starts Teleport with a generated config (cluster name = hostname) and an
+# invite for teleport-admin with root logins. On the first role run, wipe that state so
+# the cluster comes up with teleport_cluster_name. Guarded by the marker file below.
+teleport_bootstrap_reset: true
+teleport_marker_file: /var/lib/teleport/.ansible-bootstrapped
+# First admin; the role prints a one-time (1h) invite link to set a passkey
+teleport_admin_user: lior
+teleport_admin_roles: [editor, access]
+teleport_admin_logins: [root]

@@ -39,6 +39,14 @@ ansible-oauth2-proxy *ARGS:
 ansible-zot *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/zot.yaml --diff {{ARGS}}
 
+# Configure Teleport (LXC 106, community-scripts install): v19 channel, teleport.yaml, admin invite
+ansible-teleport *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport.yaml --diff {{ARGS}}
+
+# Install + join the Teleport SSH agent on hosts in the teleport_agents group (e.g. just ansible-teleport-agent --limit zot)
+ansible-teleport-agent *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport-agent.yaml --diff {{ARGS}}
+
 # Deploy/update Kanidm (Podman Quadlet) in its LXC; first run stores admin passwords in SOPS
 ansible-kanidm *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/kanidm.yaml --diff {{ARGS}}
