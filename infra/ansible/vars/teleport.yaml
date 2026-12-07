@@ -3,18 +3,48 @@
 # `tctl create --force` whenever this list changes; resources not listed are left alone.
 
 teleport_resources:
-  # Full access to every enrolled Kubernetes cluster (system:masters on the target cluster)
+  # Kubernetes access is read-only by default: changes go through Git (ArgoCD). The
+  # Kubernetes side binds the group below to the built-in `view` ClusterRole (no Secrets)
+  # in gitops/platform/wave-1/teleport-kube-agent/rbac.yaml.
   - kind: role
     version: v7
     metadata:
-      name: kube-access
+      name: kube-viewer
     spec:
+      allow:
+        kubernetes_labels:
+          '*': '*'
+        kubernetes_groups: [teleport:kube-viewers]
+        kubernetes_resources:
+          - {kind: '*', namespace: '*', name: '*', verbs: [get, list, watch]}
+
+  # Break-glass cluster admin (system:masters). Nobody holds it; request it with
+  # `tsh request create --roles=kube-admin --reason=...` and approve with
+  # `just teleport-approve <id>` (self-approval isn't possible). Access ends with the cert.
+  - kind: role
+    version: v7
+    metadata:
+      name: kube-admin
+    spec:
+      options:
+        max_session_ttl: 1h
       allow:
         kubernetes_labels:
           '*': '*'
         kubernetes_groups: [system:masters]
         kubernetes_resources:
           - {kind: '*', namespace: '*', name: '*', verbs: ['*']}
+
+  # Lets its holders request kube-admin
+  - kind: role
+    version: v7
+    metadata:
+      name: kube-admin-requester
+    spec:
+      allow:
+        request:
+          roles: [kube-admin]
+          max_duration: 1h
 
   # Join token for the teleport-kube-agent in the Talos cluster
   # (gitops/platform/wave-1/teleport-kube-agent). The agent proves its identity with its

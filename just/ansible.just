@@ -106,3 +106,11 @@ ansible-routes *ARGS:
 # Apply Defguard Core config (groups from Kanidm, location, MFA, ACLs) from infra/ansible/vars/defguard_config.yaml (use --check to preview)
 ansible-defguard-config *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard-config.yaml --diff {{ARGS}}
+
+# List pending Teleport access requests (e.g. kube-admin break-glass)
+teleport-requests:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible teleport -m ansible.builtin.command -a "/usr/local/bin/tctl requests ls"
+
+# Approve a Teleport access request by ID (requests can't be self-approved in the UI)
+teleport-approve id reason="approved via just":
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible teleport -m ansible.builtin.command -a "/usr/local/bin/tctl requests approve {{id}} --reason '{{reason}}'"

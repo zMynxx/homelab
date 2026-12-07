@@ -20,8 +20,8 @@ tls:
 labels:
   env: homelab
 
-# Kyverno require-resource-limits (the chart's securityContext already passes the
-# non-root / non-privileged policies)
+# Explicit limits (Kyverno baseline convention); the chart already runs non-root with
+# all capabilities dropped, a read-only root filesystem and RuntimeDefault seccomp
 resources:
   requests:
     cpu: 50m

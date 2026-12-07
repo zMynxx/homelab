@@ -3,6 +3,8 @@ kind: Kustomization
 namespace: teleport
 resources:
   - namespace.yaml
+  - rbac.yaml
+  - admission-policy.yaml
 # Root of the CA that signs Caddy's cert on OPNsense (Caddy local CA while TinyCA is down).
 # Public cert, not a secret; the chart only accepts it as a Secret (tls.existingCASecretName).
 secretGenerator:
