@@ -75,3 +75,12 @@ lxc_containers:
     memory: 2048        # script default 1 GB is tight for auth + proxy + web UI on one node
     disk: 8             # session recordings live in /var/lib/teleport
     hwaddr: BC:24:11:9D:80:9C
+
+  - ctid: 107
+    hostname: semaphore
+    description: Semaphore UI — Ansible automation web UI — community-scripts
+    community_script: semaphore
+    cores: 2
+    memory: 2048
+    disk: 8             # script default 4 GB; repo clones, collections and task tmp live in /opt/semaphore
+    hwaddr: BC:24:11:0D:B7:AA

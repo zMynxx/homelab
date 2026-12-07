@@ -28,6 +28,8 @@ all:
               proxmox_vmid: 105
             teleport:
               proxmox_vmid: 106
+            semaphore:
+              proxmox_vmid: 107
     # Hosts adopted into Teleport as SSH nodes (playbooks/teleport-agent.yaml). Add pve,
     # LXCs or Debian servers here; k8s clusters use teleport-kube-agent via GitOps instead.
     teleport_agents:

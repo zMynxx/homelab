@@ -1,0 +1,52 @@
+---
+# Kanidm's cert is signed by Caddy's local CA (TinyCA is still down); trust the root
+# so Semaphore can reach the OIDC discovery/token/JWKS endpoints. Update this file when
+# Caddy switches to a TinyCA cert.
+- name: Trust the Caddy local CA for the Kanidm issuer
+  ansible.builtin.copy:
+    src: caddy-local-ca.crt
+    dest: /usr/local/share/ca-certificates/caddy-local-ca.crt
+    mode: "0644"
+  notify: Update CA certificates
+
+- name: Write the OIDC client secret
+  ansible.builtin.copy:
+    content: "{{ semaphore_oidc_client_secret }}"
+    dest: "{{ semaphore_oidc_client_secret_file }}"
+    mode: "0600"
+  no_log: true
+  notify: Restart semaphore
+
+# Merge into the script-generated config instead of templating it: it holds the
+# cookie and access-key encryption keys, and replacing those breaks stored secrets.
+- name: Read config.json
+  ansible.builtin.slurp:
+    src: "{{ semaphore_config }}"
+  register: semaphore_config_raw
+
+- name: Merge the OIDC settings into config.json
+  ansible.builtin.copy:
+    content: >-
+      {{ semaphore_config_raw.content | b64decode | from_json
+         | combine(semaphore_config_overrides, recursive=true) | to_nice_json(indent=2) }}
+    dest: "{{ semaphore_config }}"
+    mode: "0600"
+  no_log: true   # config.json carries the encryption keys
+  notify: Restart semaphore
+
+- name: Start Semaphore
+  ansible.builtin.systemd_service:
+    name: semaphore
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Semaphore to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ semaphore_port }}/api/ping"
+  register: semaphore_ping
+  until: semaphore_ping.status == 200
+  retries: 30
+  delay: 3

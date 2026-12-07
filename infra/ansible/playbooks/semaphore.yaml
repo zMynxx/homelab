@@ -1,0 +1,7 @@
+---
+# Semaphore UI in LXC 107 (created by the community script via just ansible-lxc)
+- name: Semaphore UI
+  hosts: semaphore
+  gather_facts: false
+  roles:
+    - semaphore

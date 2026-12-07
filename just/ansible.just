@@ -47,6 +47,10 @@ ansible-teleport *ARGS:
 ansible-teleport-agent *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport-agent.yaml --diff {{ARGS}}
 
+# Configure Semaphore UI (LXC 107, community-scripts install): Ansible automation UI with Kanidm OIDC
+ansible-semaphore *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/semaphore.yaml --diff {{ARGS}}
+
 # Deploy/update Kanidm (Podman Quadlet) in its LXC; first run stores admin passwords in SOPS
 ansible-kanidm *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/kanidm.yaml --diff {{ARGS}}

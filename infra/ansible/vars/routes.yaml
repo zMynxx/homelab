@@ -63,6 +63,11 @@ caddy_routes:
     tls_skip_verify: true
     vpn: true
 
+  # Semaphore UI in LXC 107 with native Kanidm OIDC (no oauth2-proxy here).
+  - host: semaphore
+    upstream: http://192.168.30.66:3000
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
