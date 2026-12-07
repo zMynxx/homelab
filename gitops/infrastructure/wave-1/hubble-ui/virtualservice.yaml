@@ -3,7 +3,7 @@ apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
 metadata:
   name: hubble-ui
-  namespace: kube-system
+  namespace: hubble
 spec:
   hosts:
     - hubble.opnsense.internal
@@ -12,6 +12,6 @@ spec:
   http:
     - route:
         - destination:
-            host: hubble-ui.kube-system.svc.cluster.local
+            host: hubble-ui.hubble.svc.cluster.local
             port:
               number: 80

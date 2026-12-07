@@ -103,15 +103,10 @@ hubble:
       limits:
         cpu: 500m
         memory: 512Mi
+  # Hubble UI runs standalone in its own namespace (gitops/infrastructure/wave-1/hubble-ui)
+  # so it pulls through Zot; Relay stays here with the agents (it uses their mTLS certs).
   ui:
-    enabled: true
-    resources:
-      requests:
-        cpu: 50m
-        memory: 64Mi
-      limits:
-        cpu: 200m
-        memory: 128Mi
+    enabled: false
   metrics:
     enabled:
       - dns

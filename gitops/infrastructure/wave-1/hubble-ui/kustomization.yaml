@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+helmCharts:
+  - name: cilium
+    repo: https://helm.cilium.io/
+    version: 1.20.5
+    releaseName: hubble-ui
+    namespace: hubble
+    valuesFile: values.yaml
+resources:
+  - namespace.yaml
+  - virtualservice.yaml
+patches:
+  # Owned by the main Cilium release.
+  - target:
+      kind: Namespace
+      name: cilium-secrets
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: cilium-secrets
+  # The chart hardcodes the Relay address as hubble-relay:80 in its own namespace;
+  # Relay stays in kube-system with the Cilium agents.
+  - target:
+      kind: Deployment
+      name: hubble-ui
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: hubble-ui
+      spec:
+        template:
+          spec:
+            containers:
+              - name: backend
+                env:
+                  - name: FLOWS_API_ADDR
+                    value: hubble-relay.kube-system.svc.cluster.local:80

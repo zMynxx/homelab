@@ -1,0 +1,13 @@
+---
+# Own namespace (not kube-system) so Hubble UI pulls through Zot; kube-system opts out
+# of the registry rewrite as core infrastructure.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hubble
+  labels:
+    app.kubernetes.io/name: hubble-ui
+    app.kubernetes.io/part-of: cilium
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false
