@@ -1,0 +1,13 @@
+---
+# Own namespace (not istio-system) so Kiali pulls through Zot; istio-system opts out
+# of the registry rewrite as core infrastructure.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kiali
+  labels:
+    app.kubernetes.io/name: kiali
+    app.kubernetes.io/part-of: istio
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false

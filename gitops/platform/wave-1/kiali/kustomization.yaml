@@ -5,7 +5,21 @@ helmCharts:
     repo: https://kiali.org/helm-charts
     version: 2.35.0
     releaseName: kiali
-    namespace: istio-system
+    namespace: kiali
     valuesFile: values.yaml
 resources:
+  - namespace.yaml
   - virtualservice.yaml
+patches:
+  # The chart only sets a container securityContext; Kyverno require-non-root also
+  # needs it at pod level.
+  - target:
+      kind: Deployment
+      name: kiali
+    patch: |-
+      - op: add
+        path: /spec/template/spec/securityContext
+        value:
+          runAsNonRoot: true
+          seccompProfile:
+            type: RuntimeDefault

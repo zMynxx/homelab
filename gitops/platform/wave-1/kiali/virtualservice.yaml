@@ -3,7 +3,7 @@ apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
 metadata:
   name: kiali
-  namespace: istio-system
+  namespace: kiali
 spec:
   hosts:
     - kiali.opnsense.internal
@@ -12,6 +12,6 @@ spec:
   http:
     - route:
         - destination:
-            host: kiali.istio-system.svc.cluster.local
+            host: kiali.kiali.svc.cluster.local
             port:
               number: 20001
