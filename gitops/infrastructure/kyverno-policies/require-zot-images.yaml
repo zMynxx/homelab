@@ -30,8 +30,10 @@ spec:
         - key: kubernetes.io/metadata.name
           operator: NotIn
           values: [kube-system]
+  # Background scans don't apply namespaceSelector, so check the opt-out label here too.
   validations:
     - expression: >-
+        namespaceObject.metadata.?labels[?'registry.homelab.internal/rewrite'].orValue('') == 'disabled' ||
         (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
           c.image.startsWith('zot.opnsense.internal/'))
       messageExpression: >-
