@@ -1,0 +1,32 @@
+---
+# PUT /network/{id} carries the location's MFA flow assignment (mfa_flows), so it is managed here.
+# Locations are updated only: creating one needs gateway/edge setup in the UI.
+- name: Read groups, MFA flows and locations
+  ansible.builtin.include_tasks: read.yaml
+  vars:
+    defguard_config_read: [groups, mfa_flows, locations]
+
+- name: Read MFA flow assignments per location
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/location/{{ defguard_config_item.id }}/mfa-flows"
+  loop: "{{ defguard_config_live.locations }}"
+  loop_control:
+    loop_var: defguard_config_item
+    label: "{{ defguard_config_item.name }}"
+  register: defguard_config_loc_mfa
+  check_mode: false
+  changed_when: false
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Plan locations
+  ansible.builtin.set_fact:
+    defguard_config_plan: "{{ lookup('ansible.builtin.template', 'plan_locations.j2') | from_json }}"
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Reconcile locations
+  ansible.builtin.include_tasks: reconcile.yaml
+  vars:
+    defguard_config_what: locations
+    defguard_config_path: network
+    defguard_config_known: "{{ defguard_config_live.locations | map(attribute='name') | list }}"
+    defguard_config_wanted: "{{ defguard_config_locations.keys() | list }}"

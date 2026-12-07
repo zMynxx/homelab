@@ -1,0 +1,14 @@
+---
+# Defguard Core configuration over its REST API (vars/defguard_config.yaml). Group membership is
+# derived from Kanidm (vars/kanidm.yaml). Runs on the controller: no SSH. The API token comes from
+# host_vars/defguard (SOPS) via hostvars. Preview first: just ansible-defguard-config --check --diff
+- name: Defguard Core configuration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/kanidm.yaml
+    - ../vars/routes.yaml           # routes with `vpn: true` get an app rule
+    - ../vars/defguard_config.yaml
+  roles:
+    - defguard_config

@@ -1,0 +1,21 @@
+---
+# Inputs: defguard_config_read — keys of defguard_config_endpoints to (re)fetch
+# Result: defguard_config_live.<key> = parsed JSON
+- name: Read current Defguard state ({{ defguard_config_read | join(', ') }})
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/{{ defguard_config_endpoints[defguard_config_item] }}"
+  loop: "{{ defguard_config_read }}"
+  loop_control:
+    loop_var: defguard_config_item
+  register: defguard_config_get
+  check_mode: false
+  changed_when: false
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Index current state
+  ansible.builtin.set_fact:
+    defguard_config_live: >-
+      {{ defguard_config_live | default({}) | combine(dict(
+           defguard_config_get.results | map(attribute='defguard_config_item')
+           | zip(defguard_config_get.results | map(attribute='json')))) }}
+  no_log: "{{ defguard_config_no_log }}"

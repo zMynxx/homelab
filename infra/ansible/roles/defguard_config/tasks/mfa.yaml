@@ -1,0 +1,18 @@
+---
+- name: Read MFA flows
+  ansible.builtin.include_tasks: read.yaml
+  vars:
+    defguard_config_read: [mfa_flows]
+
+- name: Plan MFA flows
+  ansible.builtin.set_fact:
+    defguard_config_plan: "{{ lookup('ansible.builtin.template', 'plan_mfa.j2') | from_json }}"
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Reconcile MFA flows
+  ansible.builtin.include_tasks: reconcile.yaml
+  vars:
+    defguard_config_what: MFA flows
+    defguard_config_path: mfa-flow
+    defguard_config_known: "{{ defguard_config_live.mfa_flows | map(attribute='title') | list }}"
+    defguard_config_wanted: "{{ defguard_config_mfa_flows.keys() | list }}"

@@ -1,0 +1,44 @@
+---
+# Every Kanidm person (vars/kanidm.yaml) becomes a Defguard user without a password.
+# Why: on the first Kanidm login Defguard links the existing user by email, and the
+# given_name/family_name claims are read only when it creates a new account (openid_login.rs,
+# v2.2.1), so Kanidm needs no per-person claim maps. Users not declared are reported, never deleted.
+- name: Refuse persons without the fields Defguard needs
+  ansible.builtin.assert:
+    that:
+      - item.mail | default([]) | length > 0
+      - item.given_name | default('') | length > 0
+      - item.family_name | default('') | length > 0
+    fail_msg: "Kanidm person {{ item.name }} needs mail, given_name and family_name in vars/kanidm.yaml"
+    quiet: true
+  loop: "{{ kanidm_persons }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Read users
+  ansible.builtin.include_tasks: read.yaml
+  vars:
+    defguard_config_read: [users]
+
+- name: Refuse paginated user lists
+  ansible.builtin.assert:
+    that: defguard_config_live.users.pagination.total_pages | int <= 1
+    quiet: true
+
+- name: Plan users
+  ansible.builtin.set_fact:
+    defguard_config_plan: "{{ lookup('ansible.builtin.template', 'plan_users.j2') | from_json }}"
+  no_log: "{{ defguard_config_no_log }}"
+
+# Lets the group plan count users that this run creates (they do not exist yet in check mode)
+- name: Remember users created by this run
+  ansible.builtin.set_fact:
+    defguard_config_users_new: "{{ defguard_config_plan | selectattr('action', 'eq', 'create') | map(attribute='name') | list }}"
+
+- name: Reconcile users
+  ansible.builtin.include_tasks: reconcile.yaml
+  vars:
+    defguard_config_what: users
+    defguard_config_path: user
+    defguard_config_known: "{{ defguard_config_live.users.data | map(attribute='username') | list }}"
+    defguard_config_wanted: "{{ kanidm_persons | map(attribute='name') | list }}"

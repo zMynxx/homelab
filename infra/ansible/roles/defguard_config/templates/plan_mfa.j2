@@ -1,0 +1,30 @@
+{#- Plan for MFA flows, keyed by title. Steps are compared by position order and sorted methods. -#}
+{% set live = defguard_config_live.mfa_flows %}
+{% set ns = namespace(plan=[]) %}
+{% for title, spec in defguard_config_mfa_flows.items() %}
+{%   set cur = live | selectattr('title', 'eq', title) | first | default(none) %}
+{%   set old_steps = (cur.steps | sort(attribute='position') | list) if cur else [] %}
+{%   set want_steps = [] %}
+{%   set body_steps = [] %}
+{%   for step in spec.steps | default([]) %}
+{%     set _ = want_steps.append({'methods': step.methods | sort | list}) %}
+{%     set item = {'methods': step.methods, 'position': loop.index0} %}
+{%     if loop.index0 < old_steps | length %}{% set _ = item.update({'id': old_steps[loop.index0].id}) %}{% endif %}
+{%     set _ = body_steps.append(item) %}
+{%   endfor %}
+{%   set have_steps = [] %}
+{%   for step in old_steps %}{% set _ = have_steps.append({'methods': step.methods | sort | list}) %}{% endfor %}
+{%   set want = {'title': title, 'steps': want_steps} %}
+{%   set have = {'title': title, 'steps': have_steps} if cur else none %}
+{%   if spec.state | default('present') == 'absent' %}
+{%     set action = 'delete' if cur else 'ok' %}
+{%   elif not cur %}
+{%     set action = 'create' %}
+{%   elif have != want %}
+{%     set action = 'update' %}
+{%   else %}
+{%     set action = 'ok' %}
+{%   endif %}
+{%   set _ = ns.plan.append({'name': title, 'action': action, 'id': cur.id if cur else none, 'body': {'title': title, 'steps': body_steps}, 'show': {'action': action, 'name': title, 'from': have, 'to': want}}) %}
+{% endfor %}
+{{ ns.plan | to_json }}

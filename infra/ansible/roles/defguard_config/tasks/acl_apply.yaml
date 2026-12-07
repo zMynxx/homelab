@@ -1,0 +1,34 @@
+---
+- name: Re-read ACL state to find pending rows
+  ansible.builtin.include_tasks: read.yaml
+  vars:
+    defguard_config_read: [destinations, aliases, rules]
+
+- name: Collect pending ids of managed ACL objects
+  ansible.builtin.set_fact:
+    defguard_config_pending: "{{ lookup('ansible.builtin.template', 'plan_apply.j2') | from_json }}"
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Show pending ACL ids
+  ansible.builtin.debug:
+    msg: >-
+      {{ defguard_config_pending | selectattr('ids') | map(attribute='path')
+         | zip(defguard_config_pending | selectattr('ids') | map(attribute='ids')) | list }}
+  when: defguard_config_pending | selectattr('ids') | list | length > 0
+
+# PUT /acl/{kind}/apply {destinations|aliases|rules: [ids]} pushes only these pending rows
+- name: Apply pending ACL changes
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/acl/{{ defguard_config_item.path }}/apply"
+    method: PUT
+    body: "{{ {defguard_config_item.field: defguard_config_item.ids} }}"
+    status_code: [200, 204]
+  loop: "{{ defguard_config_pending | selectattr('ids') | list }}"
+  loop_control:
+    loop_var: defguard_config_item
+    label: "{{ defguard_config_item.path }}"
+  changed_when: true
+  when:
+    - defguard_config_apply_acl | bool
+    - not ansible_check_mode
+  no_log: "{{ defguard_config_no_log }}"

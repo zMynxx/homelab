@@ -5,15 +5,18 @@ Reads current state from the REST API (token from a logged-in `kanidm-tools` con
 writes through the `kanidm` CLI in that container. Input JSON on stdin:
   {"domain": "...", "apply": false, "secrets": false,
    "persons": [{"name", "displayname", "mail": [...]}],
-   "groups": [{"name", "members": [...]}],
+   "groups": [{"name", "members": [...]}  or  {"name", "state": "absent"}],
    "oauth2": [{"name", "displayname", "landing", "redirects": [...],
                "pkce": true, "legacy_crypto": false, "prefer_short_username": false,
                "image": "file.png",
                "scope_maps": {"group": ["openid", ...]},
-               "claim_maps": {"claim": {"join": "ssv", "groups": {"group": ["value", ...]}}}}],
+               "claim_maps": {"claim": {"join": "ssv", "groups": {"group": ["value", ...]}}},
+               "purge_claim_maps": false}],
    "logo_dir": "/root/kanidm-logos"}
 Output JSON: {"changes": [...], "secrets": {client: secret}}  (secrets only if requested)
-Objects not listed are left alone (built-in accounts/groups exist).
+Objects not listed are left alone (built-in accounts/groups exist). Extra person keys are ignored.
+Explicit removal: a group with state "absent" is deleted; purge_claim_maps deletes every claim
+map of the client that is not declared in claim_maps.
 """
 import json
 import os
@@ -94,6 +97,8 @@ for p in spec.get("persons", []):
         cli(*args)
 
 for g in spec.get("groups", []):
+    if g.get("state") == "absent":
+        continue  # deleted after the OAuth2 clients (their claim maps may reference the group)
     cur = get(f"/v1/group/{g['name']}")
     if cur is None:
         cli("group", "create", g["name"])
@@ -179,6 +184,12 @@ for c in spec.get("oauth2", []):
                 cli("system", "oauth2", "update-claim-map-join", c["name"], claim, cm.get("join", "array"))
         for group in sorted(set(have) - set(cm["groups"])):
             cli("system", "oauth2", "delete-claim-map", c["name"], claim, group)
+    if c.get("purge_claim_maps", False):
+        declared = c.get("claim_maps", {})
+        for claim in sorted(claims):
+            for group in sorted(claims[claim]):
+                if group not in declared.get(claim, {}).get("groups", {}):
+                    cli("system", "oauth2", "delete-claim-map", c["name"], claim, group)
     image = c.get("image")
     if image:
         path = os.path.join(logo_dir, image)
@@ -189,6 +200,10 @@ for c in spec.get("oauth2", []):
             want = f.read()
         if get_image(c["name"]) != want:
             cli("system", "oauth2", "set-image", c["name"], path)
+
+for g in spec.get("groups", []):
+    if g.get("state") == "absent" and get(f"/v1/group/{g['name']}") is not None:
+        cli("group", "delete", g["name"])
 
 secrets = {}
 if spec.get("secrets"):

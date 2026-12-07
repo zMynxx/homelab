@@ -102,3 +102,7 @@ ansible-wireguard *ARGS:
 # Sync Caddy routes in infra/ansible/vars/routes.yaml to OPNsense, then their AdGuard DNS answers
 ansible-routes *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/routes.yaml playbooks/adguard.yaml --diff {{ARGS}}
+
+# Apply Defguard Core config (groups from Kanidm, location, MFA, ACLs) from infra/ansible/vars/defguard_config.yaml (use --check to preview)
+ansible-defguard-config *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard-config.yaml --diff {{ARGS}}

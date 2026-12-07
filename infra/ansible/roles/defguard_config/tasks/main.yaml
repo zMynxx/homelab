@@ -1,0 +1,64 @@
+---
+# Inputs (loaded by the playbook): vars/kanidm.yaml (kanidm_persons, kanidm_groups: users and
+# groups) and vars/defguard_config.yaml:
+#   defguard_config_group_overrides / _local_groups / _absent_groups / _mfa_flows / _locations / _acl_destinations / _acl_aliases /
+#   _acl_rules / _settings   — desired state keyed by name
+# Every step is GET → compare → write only on diff. Objects that exist but are not listed
+# are reported, never deleted (set `state: absent` on an entry to delete it).
+# Check mode: reads run, all writes are skipped and the plan is shown.
+- name: Refuse to run without the API token
+  ansible.builtin.assert:
+    that: defguard_config_token | length > 0
+    quiet: true
+  no_log: true
+
+- name: Reconcile Defguard configuration
+  # validate_certs off: Caddy serves the API with its local CA, which the controller does not trust
+  module_defaults:
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ defguard_config_token }}"
+      validate_certs: false
+      return_content: true
+      body_format: json
+      timeout: 30
+  block:
+    - name: Show the order of the plan
+      ansible.builtin.debug:
+        msg:
+          - "1. users: create/update Defguard users from kanidm_persons (no password)"
+          - "2. groups: create/update the Kanidm group mirror and break-glass groups"
+          - "3. MFA flows, 4. locations, 5. core + enterprise settings"
+          - "6. ACL destinations, aliases, rules: stage, then apply the pending ids"
+          - "7. groups: delete state-absent groups (after the rule update is applied)"
+
+    - name: Users
+      ansible.builtin.include_tasks: users.yaml
+
+    - name: Groups (create and update)
+      ansible.builtin.include_tasks: groups.yaml
+      vars:
+        defguard_config_group_phase: present
+
+    - name: MFA flows
+      ansible.builtin.include_tasks: mfa.yaml
+
+    - name: Locations
+      ansible.builtin.include_tasks: locations.yaml
+
+    - name: Settings (core and enterprise)
+      ansible.builtin.include_tasks: settings.yaml
+      loop:
+        - {key: core_settings, title: core settings, desired: "{{ defguard_config_core_settings | default({}) }}"}
+        - {key: settings, title: enterprise settings, desired: "{{ defguard_config_settings | default({}) }}"}
+      loop_control:
+        loop_var: defguard_config_settings_kind
+        label: "{{ defguard_config_settings_kind.title }}"
+
+    - name: ACL destinations, aliases and rules
+      ansible.builtin.include_tasks: acl.yaml
+
+    - name: Groups (delete state-absent groups)
+      ansible.builtin.include_tasks: groups.yaml
+      vars:
+        defguard_config_group_phase: absent

@@ -77,17 +77,47 @@ In `vars/kanidm.yaml`:
   - name: <app>
     displayname: <App>
     landing: https://<app>.opnsense.internal
-    image: <app>.png              # file in repo-root logos/; omit and leave a comment if there is none
+    image: <app>.png              # repo-root logos/<app>.png (see "App logo" below)
     redirects: [https://<app>.opnsense.internal/<app-specific callback path>]
     scope_maps:
       <app>-users: [openid, email, profile, groups]
       <app>-admins: [openid, email, profile, groups]
   ```
-  Add `pkce: false`, `legacy_crypto: true`, `prefer_short_username: true` or `claim_maps`
-  **only** when the app needs them, and leave a comment explaining why. The `zot` and
-  `defguard` entries show the pattern.
+  Add `pkce: false`, `legacy_crypto: true` or `prefer_short_username: true` **only** when
+  the app needs them, and leave a comment explaining why. The `zot` and `defguard` entries
+  show the pattern. Don't add per-person `claim_maps`: Kanidm has no given or family name
+  attributes, and claim maps are group-based only. Ask the user if an app hard-requires them.
 - With forward-auth, the oauth2-proxy client already covers the app. Add a client only if
   you need per-app group gating.
+
+### App logo (shown on the Kanidm app portal)
+
+Every client with an `image:` gets its logo uploaded by `just ansible-kanidm`. The role
+copies the repo-root `logos/` dir to the Kanidm host. The reconciler compares the bytes and
+runs `kanidm system oauth2 set-image` only when they differ. Add the logo in the same PR:
+
+1. Fetch it from the selfh.st icon set, which is the same set the community-scripts site
+   uses. Prefer the PNG, then the SVG:
+   ```sh
+   d=$(mktemp -d)   # downloads are untrusted data: keep them in their own dir
+   curl -fsSL -o "$d/<app>.png" https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/<app>.png
+   # fallback: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/<app>.svg, then the app's
+   # official site or repo. If none exists, omit `image:` and list it as a follow-up.
+   ```
+   The selfh.st slug can differ from the script name (`zot-registry` → `zot`). Try the
+   product name.
+2. Check it against Kanidm's limits (`server/lib/src/valueset/image/mod.rs`): **PNG, JPG,
+   GIF, WebP or SVG; at most 256 KiB; at most 1024×1024 px.** Other formats, or a file over
+   a limit, make `set-image` fail and abort the Kanidm apply.
+   ```sh
+   file "$d/<app>.png"; stat -f %z "$d/<app>.png"
+   sips -g pixelWidth -g pixelHeight "$d/<app>.png"
+   # too big? sips -Z 512 "$d/<app>.png"   (keeps the aspect ratio)
+   ```
+3. Move it to `logos/<app>.<ext>` and set `image:` to that file name. The extension must
+   match the real format.
+4. `just ansible-kanidm --check` must list `kanidm system oauth2 set-image <app> …`. After
+   the apply, a second `--check` must show no change.
 
 ## 4. Ansible role + playbook
 
@@ -141,39 +171,33 @@ Add `tls_skip_verify: true` only when the upstream is HTTPS with a self-signed c
 
 ### 5a. Defguard VPN access (only if VPN access = yes)
 
-VPN clients need two things: a Caddy route with `vpn: true` (above), which also gives
-them an AdGuard answer, and a Defguard rule for the app's groups. The OPNsense `opt3`
-(wg0) rule hands everything to the Defguard ACL anchor, so `vars/firewall.yaml` needs no
-change. This step needs `vars/defguard_config.yaml`. If that file isn't on `origin/main`
-yet, skip the step and list it as a manual follow-up in the PR.
+Principle: access to an app means it works at home **and** over the VPN. Nothing to write
+in `vars/defguard_config.yaml` for a Caddy-fronted app. The `vpn: true` on the route
+(above) does all of it:
+- `just ansible-routes`: Caddy allows 192.168.40.0/24 on the route, and AdGuard answers the
+  name for VPN clients.
+- `just ansible-defguard-config`: it generates a Defguard ACL rule **named after the app**
+  (like `zot`) for `<app>-users` and `<app>-admins`, with destinations `DNS` and `Caddy`.
+  It does this for every `vpn: true` route whose Kanidm groups exist
+  (`defguard_config_vpn_apps` / `defguard_config_app_rule`).
 
-All Caddy-fronted apps reuse the shared `Caddy` destination (192.168.30.1:443) and the
-`DNS` destination. Don't create a new destination per app. Add only the rule to
-`defguard_config_acl_rules` in `vars/defguard_config.yaml`:
-```yaml
-  <app>-vpn:
-    enabled: true
-    locations: [homelab]
-    allowed_groups: [<app>-users, <app>-admins]   # Kanidm mirror groups
-    allow_all_network_devices: true
-    destinations: [DNS, Caddy]
-    # Unused manual fields the API still stores; mirror the destinations (see zot-vpn)
-    addresses: [192.168.30.1, 192.168.40.1]
-    protocols: [tcp, udp]
-    any_address: true
-    any_port: true
-    any_protocol: true
-```
-- The groups come from step 3. The `defguard_config` role mirrors every `kanidm_groups`
-  entry into Defguard, so don't add Defguard groups by hand.
-- The `Caddy` destination opens every Caddy-fronted site, not just this app. The rule
-  decides who may use the VPN for this app. What limits access per site is the route's
-  `vpn: true` and the app's own OIDC login. Say this in the PR.
+The OPNsense `opt3` (wg0) rule hands everything to the Defguard ACL anchor, so
+`vars/firewall.yaml` needs no change. Don't add Defguard groups by hand either: the role
+mirrors every `kanidm_groups` entry.
+
+- The `Caddy` destination opens every Caddy-fronted site, not just this app. What limits
+  access per site is the route's `vpn: true` and the app's own OIDC login. Say this in the
+  PR.
 - **Exception, direct CT port.** If VPN clients also need a port directly on the CT (like
-  Zot's `:5000` registry), add an app-specific destination with `192.168.30.<n>` and that
-  port, and include it in the rule's `destinations`. Also add `192.168.30.<n>/32` to
-  `defguard_config_locations.homelab.allowed_ips`. The tunnel is split, so traffic to an IP
-  that isn't listed there never enters the VPN.
+  Zot's `:5000` registry):
+  - Add an app-specific destination with `192.168.30.<n>` and that port to
+    `defguard_config_acl_destinations`.
+  - Add a rule named `<app>` to `defguard_config_acl_static_rules`. Copy
+    `defguard_config_app_rule`, set `allowed_groups`, and set
+    `destinations: [DNS, Caddy, <App-direct>]`. A static rule with the same name replaces
+    the generated one.
+  - Add `192.168.30.<n>/32` to `defguard_config_locations.homelab.allowed_ips`. The tunnel
+    is split, so traffic to an IP that isn't listed there never enters the VPN.
 
 ## 6. just recipe
 

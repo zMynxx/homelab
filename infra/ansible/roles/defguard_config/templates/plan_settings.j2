@@ -1,0 +1,7 @@
+{#- Keys of defguard_config_settings_kind.desired whose live value differs -#}
+{% set live = defguard_config_live[defguard_config_settings_kind.key] %}
+{% set diff = {} %}
+{% for key, value in defguard_config_settings_kind.desired.items() %}
+{%   if live.get(key) != value %}{% set _ = diff.update({key: value}) %}{% endif %}
+{% endfor %}
+{{ diff | to_json }}

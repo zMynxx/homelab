@@ -1,0 +1,31 @@
+---
+# Input: defguard_config_acl {kind: destination|alias|rule, live: <plural>, desired: {name: spec}}
+- name: Read ACL state and reference data
+  ansible.builtin.include_tasks: read.yaml
+  vars:
+    defguard_config_read: [groups, locations, destinations, aliases, rules]
+
+- name: Refuse paginated rule lists
+  ansible.builtin.assert:
+    that: defguard_config_live.rules.pagination.total_pages | int <= 1
+    quiet: true
+  when: defguard_config_acl.kind == 'rule'
+
+- name: Plan ACL objects of kind {{ defguard_config_acl.kind }}
+  ansible.builtin.set_fact:
+    defguard_config_plan: "{{ lookup('ansible.builtin.template', 'plan_acl.j2') | from_json }}"
+  vars:
+    defguard_config_acl_kind: "{{ defguard_config_acl.kind }}"
+    defguard_config_acl_desired: "{{ defguard_config_acl.desired }}"
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Reconcile ACL objects of kind {{ defguard_config_acl.kind }}
+  ansible.builtin.include_tasks: reconcile.yaml
+  vars:
+    defguard_config_what: ACL objects of kind {{ defguard_config_acl.kind }}
+    defguard_config_path: acl/{{ defguard_config_acl.kind }}
+    defguard_config_rows: >-
+      {{ defguard_config_live.rules.data if defguard_config_acl.kind == 'rule'
+         else defguard_config_live[defguard_config_acl.live] }}
+    defguard_config_known: "{{ defguard_config_rows | map(attribute='name') | list }}"
+    defguard_config_wanted: "{{ defguard_config_acl.desired.keys() | list }}"
