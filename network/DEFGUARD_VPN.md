@@ -113,7 +113,7 @@ Defguard ACLs operate at L3/L4 only (IP, port, protocol). Caddy fronts every UI 
 | Layer | Phase 5 rule (live) |
 |---|---|
 | Defguard location `homelab` | Allowed IPs `192.168.30.1/32, 192.168.40.1/32`; DNS `192.168.40.1, opnsense.internal`; default policy **Deny**; allowed groups: everyone (`allow_all_groups`); MFA flow `totp-or-biometric` |
-| Defguard Firewall rule `zot-vpn` (groups `zot-users`, `zot-admins`) | destinations `DNS` (192.168.40.1 TCP/UDP 53) and `Caddy` (192.168.30.1 TCP 443) |
+| Defguard Firewall rule per app, e.g. `zot` (groups `zot-users`, `zot-admins`; generated from `vpn: true` routes) | destinations `DNS` (192.168.40.1 TCP/UDP 53) and `Caddy` (192.168.30.1 TCP 443) |
 | OPNsense `opt3` rule (`vars/firewall.yaml`) | non-quick pass; the `defguard/wg0` anchor (tail) decides |
 | Caddy allowlist (`vars/routes.yaml`, `caddy_route` defaults) | default = LAN, VLAN10, VLAN30; `vpn: true` adds 192.168.40.0/24 (`zot`, `kanidm` only) |
 | AdGuard (`vars/adguard.yaml` `Defguard_VPN`, `vpn_only`) | VPN net resolves only `vpn: true` routes, to 192.168.30.1 |
@@ -142,7 +142,7 @@ compares, and writes only on a diff; `--check` shows the plan. Objects not liste
 | Managed | Notes |
 |---|---|
 | Users | Created from `kanidm_persons` (no password), profile fields updated; others reported, never deleted |
-| Groups + membership | Every `kanidm_groups` entry mirrored 1:1; `defguard-admins` is `is_admin` plus the break-glass `lior.dux`; built-in `admin` = `[lior.dux]`; `user` left unmanaged; old `zot-vpn` deleted last |
+| Groups + membership | Every `kanidm_groups` entry mirrored 1:1; `defguard-admins` is `is_admin` plus the break-glass `lior.dux`; built-in `admin` = `[lior.dux]`; `user` left unmanaged |
 | Location `homelab` | Update only, including the MFA flow assignment (written through the location PUT) |
 | MFA flow `totp-or-biometric` | |
 | Firewall destinations, aliases, rules | Staged as drafts, then applied (`defguard_config_apply_acl`, default true) |
@@ -154,7 +154,12 @@ locations, `group_client_traffic_policies`. The API token is `defguard_api_token
 
 ### Expansion
 
-- **More services**: add Caddy allowlist entry + AdGuard rewrite (+ Defguard rule if the destination isn't Caddy).
+- **More services** (app access == local + VPN access): set `vpn: true` on the app's route in
+  `vars/routes.yaml`, then `just ansible-routes` (Caddy allowlist + AdGuard answer) and
+  `just ansible-defguard-config` (generates a Defguard rule named after the app for
+  `<app>-users` / `<app>-admins` → DNS + Caddy). Who may *use* the app stays with the app's own
+  Kanidm login. All VPN apps share Caddy's address, so the network rule can't separate them.
+  A non-Caddy destination needs a hand-written rule in `defguard_config_acl_static_rules`.
 - **Admins**: Defguard group `vpn-admins` → Allowed IPs `192.168.30.0/24` (later VLAN 10), matching firewall rules.
 
 ---

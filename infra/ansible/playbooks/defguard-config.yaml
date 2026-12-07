@@ -8,6 +8,7 @@
   gather_facts: false
   vars_files:
     - ../vars/kanidm.yaml
+    - ../vars/routes.yaml           # routes with `vpn: true` get an app rule
     - ../vars/defguard_config.yaml
   roles:
     - defguard_config
