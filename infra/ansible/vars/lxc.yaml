@@ -66,3 +66,12 @@ lxc_containers:
     hwaddr: BC:24:11:7A:20:10
     vlan: 20               # tagged on vmbr0; switch port 5 carries VLAN 20 tagged
     features: nesting=1    # systemd in an unprivileged container
+
+  - ctid: 106
+    hostname: teleport
+    description: Teleport v19 (Community Edition) access plane behind Caddy, local users + passkeys — community-scripts
+    community_script: teleport
+    cores: 2
+    memory: 2048        # script default 1 GB is tight for auth + proxy + web UI on one node
+    disk: 8             # session recordings live in /var/lib/teleport
+    hwaddr: BC:24:11:9D:80:9C

@@ -1,0 +1,100 @@
+---
+# The community script writes a deb822 source pinned to stable/v18; move it to our channel
+- name: Find the Teleport apt source
+  ansible.builtin.find:
+    paths: /etc/apt/sources.list.d
+    contains: apt\.releases\.teleport\.dev
+  register: teleport_sources
+
+- name: Pin the Teleport apt channel
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: 'stable/v\d+'
+    replace: "stable/{{ teleport_channel }}"
+  loop: "{{ teleport_sources.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: teleport_channel_pin
+
+# Upgrade only when the channel moves (one major at a time); routine updates are
+# left to maintenance.yaml
+- name: Install Teleport from the pinned channel
+  ansible.builtin.apt:
+    name: teleport
+    state: "{{ 'latest' if teleport_channel_pin is changed else 'present' }}"
+    update_cache: "{{ teleport_channel_pin is changed }}"
+  notify: Restart teleport
+
+- name: Check whether this cluster was bootstrapped by Ansible
+  ansible.builtin.stat:
+    path: "{{ teleport_marker_file }}"
+  register: teleport_marker
+
+- name: Reset the script's throwaway cluster
+  when: teleport_bootstrap_reset and not teleport_marker.stat.exists
+  block:
+    - name: Stop Teleport
+      ansible.builtin.systemd_service:
+        name: teleport
+        state: stopped
+
+    - name: Remove the generated cluster state and the script's admin invite
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /var/lib/teleport
+        - /root/teleportadmin.txt
+
+- name: Write teleport.yaml
+  ansible.builtin.template:
+    src: teleport.yaml.j2
+    dest: /etc/teleport.yaml
+    mode: "0600"
+  notify: Restart teleport
+
+- name: Start Teleport
+  ansible.builtin.systemd_service:
+    name: teleport
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the proxy to answer
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:{{ teleport_web_port }}/webapi/ping"
+    validate_certs: false
+  register: teleport_ping
+  until: teleport_ping.status == 200
+  retries: 30
+  delay: 3
+
+- name: Mark the cluster as bootstrapped
+  ansible.builtin.file:
+    path: "{{ teleport_marker_file }}"
+    state: touch
+    mode: "0600"
+    modification_time: preserve
+    access_time: preserve
+
+- name: Check for the admin user
+  ansible.builtin.command: tctl get "users/{{ teleport_admin_user }}"
+  register: teleport_admin
+  changed_when: false
+  failed_when: false
+
+- name: Create the admin user
+  ansible.builtin.command: >-
+    tctl users add {{ teleport_admin_user }}
+    --roles={{ teleport_admin_roles | join(',') }}
+    --logins={{ teleport_admin_logins | join(',') }}
+  register: teleport_admin_invite
+  when: teleport_admin.rc != 0
+  changed_when: true
+
+- name: Show the admin invite (valid for 1h; open it to register a passkey)
+  ansible.builtin.debug:
+    msg: "{{ teleport_admin_invite.stdout_lines }}"
+  when: teleport_admin.rc != 0

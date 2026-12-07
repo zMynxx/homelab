@@ -1,4 +1,4 @@
-collections/
+collections
 .ansible/
 *.retry
 __pycache__/

@@ -1,0 +1,23 @@
+---
+# Teleport SSH agent (ssh_service only) for Debian hosts: the Proxmox host and Debian LXCs.
+# Built to run from Semaphore with no stored secrets: a short-lived join token is minted
+# on the auth host (`tctl tokens add`) on each run that has an unjoined host, and is only
+# written to the agent config on first join.
+#
+# Adopt a host by adding it to the `teleport_agents` inventory group. Not covered here:
+# Talos/k8s clusters use the teleport-kube-agent Helm chart through GitOps, and OPNsense
+# (FreeBSD) is unsupported. The cluster host itself (auth + proxy) is the teleport role.
+teleport_agent_channel: v19
+# Caddy on OPNsense terminates TLS and multiplexes everything on 443 (TLS routing)
+teleport_agent_proxy: "teleport.{{ homelab_domain }}:443"
+# Inventory host that runs tctl and mints the join token
+teleport_agent_auth_host: teleport
+teleport_agent_token_ttl: 30m
+# Extra node labels, merged over the defaults (env: homelab, role: <inventory groups>)
+teleport_agent_labels: {}
+# Rewrite /etc/teleport.yaml on hosts that already joined (drops the stale token line).
+# "Joined" means the node is online in `tctl get nodes`; an offline node gets a fresh
+# token on the next run, which is harmless.
+teleport_agent_reconfigure: false
+# Trust the Caddy local CA (TinyCA is still down) so agents can reach the proxy
+teleport_agent_ca_trust: true

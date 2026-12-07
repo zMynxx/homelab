@@ -1,0 +1,123 @@
+---
+- name: Check the host is Debian-based
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] == 'Debian'
+    fail_msg: "teleport_agent only supports Debian-based hosts (Talos uses the kube-agent chart, OPNsense is unsupported)"
+    quiet: true
+
+# python3-debian is needed by deb822_repository
+- name: Install repository prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - python3-debian
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Caddy's cert is signed by its local CA (TinyCA is still down); trust the root so the
+# agent can reach the proxy on 443. Update this file when Caddy switches to a TinyCA cert.
+- name: Trust the Caddy local CA for the Teleport proxy
+  ansible.builtin.copy:
+    src: caddy-local-ca.crt
+    dest: /usr/local/share/ca-certificates/caddy-local-ca.crt
+    mode: "0644"
+  when: teleport_agent_ca_trust
+  notify: Update CA certificates
+
+- name: Add the Teleport apt repository
+  ansible.builtin.deb822_repository:
+    name: teleport
+    types: deb
+    uris: https://apt.releases.teleport.dev/debian
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: "stable/{{ teleport_agent_channel }}"
+    signed_by: https://deb.releases.teleport.dev/teleport-pubkey.asc
+    state: present
+  register: teleport_agent_repo
+
+# Must happen before the install below, so a handler would run too late
+- name: Refresh the apt cache after a repository change  # noqa: no-handler
+  ansible.builtin.apt:
+    update_cache: true
+  when: teleport_agent_repo is changed
+
+- name: Install Teleport
+  ansible.builtin.apt:
+    name: teleport
+    state: present
+
+# Ask the cluster which nodes are registered (nodename = inventory_hostname). A local
+# marker like host_uuid is written before the join succeeds, so it can't tell.
+- name: List the nodes registered with the cluster
+  ansible.builtin.command: tctl get nodes --format=json
+  delegate_to: "{{ teleport_agent_auth_host }}"
+  run_once: true
+  register: teleport_agent_nodes
+  changed_when: false
+
+- name: Record which hosts still need to join
+  ansible.builtin.set_fact:
+    teleport_agent_needs_join: >-
+      {{ inventory_hostname not in (teleport_agent_nodes.stdout | from_json | default([], true)
+         | map(attribute='spec.hostname') | list) }}
+
+- name: Check whether any targeted host needs a join token
+  ansible.builtin.set_fact:
+    teleport_agent_any_pending: >-
+      {{ ansible_play_hosts
+         | map('extract', hostvars, 'teleport_agent_needs_join')
+         | map('bool') | select | list | length > 0 }}
+  run_once: true
+
+# Generated on the controller and never stored (/dev/null: the password lookup writes nothing)
+- name: Generate a join token
+  ansible.builtin.set_fact:
+    teleport_agent_join_token: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+  run_once: true
+  no_log: true
+  when: teleport_agent_any_pending | bool
+
+- name: Register the join token on the Teleport auth host
+  ansible.builtin.command:
+    argv:
+      - tctl
+      - tokens
+      - add
+      - --type=node
+      - "--value={{ teleport_agent_join_token }}"
+      - "--ttl={{ teleport_agent_token_ttl }}"
+  delegate_to: "{{ teleport_agent_auth_host }}"
+  run_once: true
+  no_log: true
+  changed_when: true
+  when: teleport_agent_any_pending | bool
+
+# The token only matters for the first join; joined hosts keep their config untouched
+# so reruns never restart the agent
+- name: Write teleport.yaml
+  ansible.builtin.template:
+    src: teleport.yaml.j2
+    dest: /etc/teleport.yaml
+    mode: "0600"
+  no_log: true
+  when: teleport_agent_needs_join or teleport_agent_reconfigure
+  notify: Restart teleport
+
+# Flush before starting so a fresh install starts once, with its config in place
+- name: Flush handlers before starting the agent
+  ansible.builtin.meta: flush_handlers
+
+- name: Start teleport
+  ansible.builtin.systemd_service:
+    name: teleport
+    state: started
+    enabled: true
+
+- name: Wait for the agent to report ready
+  ansible.builtin.command: teleport debug readyz
+  register: teleport_agent_readyz
+  until: teleport_agent_readyz.rc == 0
+  retries: 20
+  delay: 3
+  changed_when: false

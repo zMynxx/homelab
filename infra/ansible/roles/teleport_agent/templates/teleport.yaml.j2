@@ -1,0 +1,25 @@
+{# Managed by Ansible (roles/teleport_agent) #}
+{% set labels = {'env': 'homelab', 'role': group_names | join(',')} | combine(teleport_agent_labels) %}
+version: v3
+teleport:
+  nodename: {{ inventory_hostname }}
+  data_dir: /var/lib/teleport
+  proxy_server: {{ teleport_agent_proxy }}
+{% if teleport_agent_needs_join %}
+  join_params:
+    method: token
+    token_name: {{ teleport_agent_join_token }}
+{% endif %}
+  log:
+    output: stderr
+    severity: INFO
+auth_service:
+  enabled: false
+proxy_service:
+  enabled: false
+ssh_service:
+  enabled: true
+  labels:
+{% for key, value in labels.items() %}
+    {{ key }}: {{ value | to_json }}
+{% endfor %}

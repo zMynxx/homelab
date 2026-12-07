@@ -26,6 +26,10 @@ kanidm_groups:
   - {name: kiali-admins, members: [lior]}
   - {name: defguard-users, members: []}
   - {name: defguard-admins, members: [lior]}
+  # Teleport CE has no OIDC (Enterprise-only), so there is no oauth2 client; these groups
+  # only gate Defguard VPN access to it (mirrored into Defguard by roles/defguard_config).
+  - {name: teleport-users, members: []}
+  - {name: teleport-admins, members: [lior]}
   # Per-person groups carry claims Kanidm can't derive (given_name/family_name).
   - {name: person-lior, members: [lior]}
 

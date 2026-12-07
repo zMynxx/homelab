@@ -1,0 +1,5 @@
+---
+- name: Restart teleport
+  ansible.builtin.systemd_service:
+    name: teleport
+    state: restarted
