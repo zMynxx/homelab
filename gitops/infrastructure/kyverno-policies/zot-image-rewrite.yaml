@@ -1,0 +1,78 @@
+---
+# Pull every workload image through Zot (LXC 103): <registry>/<repo> becomes
+# zot.opnsense.internal/<registry>/<repo>. Talos routes that hostname to the LXC
+# (infra/talos/patches/all-nodes.yaml). Keep `upstreams` in sync with zot_sync_upstreams
+# (infra/ansible/roles/zot/defaults/main.yaml); images from other registries are left
+# as they are and show up in the require-zot-images report.
+#
+# - Pods only, on CREATE, autogen off: Deployments etc. keep upstream images in Git
+#   and in the cluster, so Argo CD sees no drift.
+# - Core infrastructure opts out with the namespace label
+#   registry.homelab.internal/rewrite=disabled (kyverno, istio-system, istio-ingress,
+#   spegel); kube-system is excluded by Kyverno itself.
+# - failurePolicy Ignore: if Kyverno is down, pods start with upstream images.
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: zot-image-rewrite
+spec:
+  failurePolicy: Ignore
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+    namespaceSelector:
+      matchExpressions:
+        - key: registry.homelab.internal/rewrite
+          operator: NotIn
+          values: [disabled]
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system]
+  variables:
+    - name: zot
+      expression: "'zot.opnsense.internal'"
+    - name: upstreams
+      expression: >-
+        ['docker.io', 'ghcr.io', 'quay.io', 'registry.k8s.io',
+         'docker.dragonflydb.io', 'gcr.io', 'reg.kyverno.io', 'public.ecr.aws']
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: object.spec.containers.map(c, Object.spec.containers{
+                name: c.name,
+                image: cel.bind(img, c.image,
+                  img.startsWith(variables.zot + '/') ? img :
+                  cel.bind(first, img.split('/')[0],
+                  cel.bind(hasReg, img.contains('/') &&
+                      (first.contains('.') || first.contains(':') || first == 'localhost'),
+                  cel.bind(reg, !hasReg ? 'docker.io' :
+                      (first in ['index.docker.io', 'registry-1.docker.io'] ? 'docker.io' : first),
+                  cel.bind(rest, hasReg ? img.substring(first.size() + 1) : img,
+                  cel.bind(path, reg == 'docker.io' && !rest.contains('/') ? 'library/' + rest : rest,
+                    reg in variables.upstreams ? variables.zot + '/' + reg + '/' + path : img))))))
+              }),
+              ?initContainers: has(object.spec.initContainers) ? optional.of(
+                object.spec.initContainers.map(c, Object.spec.initContainers{
+                  name: c.name,
+                  image: cel.bind(img, c.image,
+                    img.startsWith(variables.zot + '/') ? img :
+                    cel.bind(first, img.split('/')[0],
+                    cel.bind(hasReg, img.contains('/') &&
+                        (first.contains('.') || first.contains(':') || first == 'localhost'),
+                    cel.bind(reg, !hasReg ? 'docker.io' :
+                        (first in ['index.docker.io', 'registry-1.docker.io'] ? 'docker.io' : first),
+                    cel.bind(rest, hasReg ? img.substring(first.size() + 1) : img,
+                    cel.bind(path, reg == 'docker.io' && !rest.contains('/') ? 'library/' + rest : rest,
+                      reg in variables.upstreams ? variables.zot + '/' + reg + '/' + path : img))))))
+                })) : optional.none()
+            }
+          }

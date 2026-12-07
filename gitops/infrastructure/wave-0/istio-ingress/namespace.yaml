@@ -1,0 +1,14 @@
+---
+# Core infrastructure: opts out of the Zot registry rewrite (zot-image-rewrite) so it
+# never depends on Zot to start.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: istio-ingress
+  labels:
+    app.kubernetes.io/name: istio-ingress
+    app.kubernetes.io/part-of: istio
+    app.kubernetes.io/managed-by: argocd
+    registry.homelab.internal/rewrite: disabled
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false
