@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: teleport
+  labels:
+    app.kubernetes.io/name: teleport-kube-agent
+    app.kubernetes.io/part-of: teleport
+    app.kubernetes.io/managed-by: argocd

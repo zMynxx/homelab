@@ -1,0 +1,49 @@
+# Lock down the teleport namespace. A pod there can run as the teleport-kube-agent
+# service account, whose token is what joins a Kubernetes agent to Teleport, and the
+# agent's Teleport identity lives in a Secret there. So only the StatefulSet and Job
+# controllers may create pods (or add ephemeral containers) in it; no user, cluster-admins
+# included, can start a pod that borrows the agent's identity. kube-controller-manager
+# runs with --use-service-account-credentials, so the creator is the per-controller SA.
+# Native ValidatingAdmissionPolicy (not Kyverno) so it holds even if Kyverno is down.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: restrict-teleport-namespace
+  labels:
+    app.kubernetes.io/name: teleport-kube-agent
+    app.kubernetes.io/part-of: teleport
+    app.kubernetes.io/managed-by: argocd
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: teleport
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+  validations:
+    - expression: >-
+        request.userInfo.username in [
+          'system:serviceaccount:kube-system:statefulset-controller',
+          'system:serviceaccount:kube-system:job-controller'
+        ]
+      message: Only the StatefulSet and Job controllers may create pods in the teleport namespace.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: restrict-teleport-namespace
+  labels:
+    app.kubernetes.io/name: teleport-kube-agent
+    app.kubernetes.io/part-of: teleport
+    app.kubernetes.io/managed-by: argocd
+spec:
+  policyName: restrict-teleport-namespace
+  validationActions: [Deny]

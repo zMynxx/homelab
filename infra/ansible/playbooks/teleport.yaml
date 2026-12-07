@@ -3,5 +3,7 @@
 - name: Teleport access plane
   hosts: teleport
   gather_facts: false
+  vars_files:
+    - ../vars/teleport.yaml
   roles:
     - teleport

@@ -18,5 +18,7 @@ teleport_bootstrap_reset: true
 teleport_marker_file: /var/lib/teleport/.ansible-bootstrapped
 # First admin; the role prints a one-time (1h) invite link to set a passkey
 teleport_admin_user: lior
-teleport_admin_roles: [editor, access]
+teleport_admin_roles: [editor, access, kube-viewer, kube-admin-requester]   # kube-*: vars/teleport.yaml
 teleport_admin_logins: [root]
+# Cluster resources (roles, join tokens); set in vars/teleport.yaml
+teleport_resources: []

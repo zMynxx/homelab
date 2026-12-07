@@ -1,0 +1,66 @@
+---
+# Teleport cluster resources (playbooks/teleport.yaml → roles/teleport). Applied with
+# `tctl create --force` whenever this list changes; resources not listed are left alone.
+
+teleport_resources:
+  # Kubernetes access is read-only by default: changes go through Git (ArgoCD). The
+  # Kubernetes side binds the group below to the built-in `view` ClusterRole (no Secrets)
+  # in gitops/platform/wave-1/teleport-kube-agent/rbac.yaml.
+  - kind: role
+    version: v7
+    metadata:
+      name: kube-viewer
+    spec:
+      allow:
+        kubernetes_labels:
+          '*': '*'
+        kubernetes_groups: [teleport:kube-viewers]
+        kubernetes_resources:
+          - {kind: '*', namespace: '*', name: '*', verbs: [get, list, watch]}
+
+  # Break-glass cluster admin (system:masters). Nobody holds it; request it with
+  # `tsh request create --roles=kube-admin --reason=...` and approve with
+  # `just teleport-approve <id>` (self-approval isn't possible). Access ends with the cert.
+  - kind: role
+    version: v7
+    metadata:
+      name: kube-admin
+    spec:
+      options:
+        max_session_ttl: 1h
+      allow:
+        kubernetes_labels:
+          '*': '*'
+        kubernetes_groups: [system:masters]
+        kubernetes_resources:
+          - {kind: '*', namespace: '*', name: '*', verbs: ['*']}
+
+  # Lets its holders request kube-admin
+  - kind: role
+    version: v7
+    metadata:
+      name: kube-admin-requester
+    spec:
+      allow:
+        request:
+          roles: [kube-admin]
+          max_duration: 1h
+
+  # Join token for the teleport-kube-agent in the Talos cluster
+  # (gitops/platform/wave-1/teleport-kube-agent). The agent proves its identity with its
+  # projected service-account token, verified against the cluster's public JWKS below, so
+  # nothing secret is stored. Refresh with `kubectl get --raw /openid/v1/jwks` if the
+  # cluster's service-account signing key ever rotates.
+  - kind: token
+    version: v2
+    metadata:
+      name: kube-agent-turingpi
+    spec:
+      roles: [Kube]
+      join_method: kubernetes
+      kubernetes:
+        type: static_jwks
+        static_jwks:
+          jwks: '{"keys":[{"use":"sig","kty":"RSA","kid":"Ti8GqsN1JXgkC6uAag9eh_vglSbg30xKLckOYy9Dsqo","alg":"RS256","n":"1ZjxdZzbU8TgVtNhgubtVcKoHLWXaz8QofNwt3kTtx6Lbm4pWy9Zso4IqSHxl2475dTfaEdINUMtWbKyag8RwEpV031SnuZE86egX7016vT8zElF9nGCNRl_ck19u60TvVZidJ4SNzfjXC0ZyzlJrKSoCR4SwT6hpldxGJ_CX-zH2nxcT-8W8yldYZOJMlyU8zyfORAkR0aTkaTflkYquyfxhALnclxxOHlTHSgj23m97RvFZZQhbIKqqtBM22Q50dEHB5ZoEeojW_eI6OgyStmN75BOxxM2u9pZEU_8Brpq6BoZW_GZnqWBGOOjaKQNntbv_qZ0tzMYmb_PGyGNylrqxGqLMtCCNw3SGRpx-wD62MYWWjEvueuQbd2B-lyjpG5PrutsTbifwE0VaHJb7oUtK1SSBsC7an70qb_rX7vIjqTPT_EIJfz657-riJD7xqf175aDngTBqy1HlHbngmV8aSrHax8tz0tVcAODNRQ5t_elQE_4sIa0NJCPHNmrb0u9KIzKk9qfFjIC83pRJ6tqWYsoTckFBW2-e1eZqvB0wa8AguSI0u_pSNrOIN4fWwSmnfzoJM3iam-jsD7Tr9JxollJ44BUzBFnUkI2PVXNl0zLSHRd3OMHFZc3kRTNhObQxGNIOPvyey70t-pnVvp4c2qnO8-cmgfiFchWzJs","e":"AQAB"}]}'
+        allow:
+          - service_account: "teleport:teleport-kube-agent"

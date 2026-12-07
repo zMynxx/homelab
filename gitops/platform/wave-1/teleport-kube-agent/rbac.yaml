@@ -1,0 +1,19 @@
+# Teleport role kube-viewer (infra/ansible/vars/teleport.yaml) maps users to this group:
+# read-only access through the built-in `view` ClusterRole, which excludes Secrets.
+# Writes go through Git; break-glass is the requestable kube-admin role (system:masters).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: teleport-kube-viewers
+  labels:
+    app.kubernetes.io/name: teleport-kube-agent
+    app.kubernetes.io/part-of: teleport
+    app.kubernetes.io/managed-by: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: teleport:kube-viewers

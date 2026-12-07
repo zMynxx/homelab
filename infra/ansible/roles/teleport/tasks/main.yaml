@@ -79,8 +79,22 @@
     modification_time: preserve
     access_time: preserve
 
+# Resources go first: the admin user below references roles defined here
+- name: Write cluster resources
+  ansible.builtin.copy:
+    content: "{{ teleport_resources | map('to_nice_yaml', indent=2) | join('---\n') }}"
+    dest: /etc/teleport-resources.yaml
+    mode: "0600"
+  register: teleport_resources_file
+  when: teleport_resources | length > 0
+
+- name: Apply cluster resources  # noqa: no-handler
+  ansible.builtin.command: "{{ teleport_bin_dir }}/tctl create --force /etc/teleport-resources.yaml"
+  when: teleport_resources_file is changed
+  changed_when: true
+
 - name: Check for the admin user
-  ansible.builtin.command: "{{ teleport_bin_dir }}/tctl get users/{{ teleport_admin_user }}"
+  ansible.builtin.command: "{{ teleport_bin_dir }}/tctl get users/{{ teleport_admin_user }} --format=json"
   register: teleport_admin
   changed_when: false
   failed_when: false
@@ -98,3 +112,12 @@
   ansible.builtin.debug:
     msg: "{{ teleport_admin_invite.stdout_lines }}"
   when: teleport_admin.rc != 0
+
+- name: Keep the admin user's roles in sync
+  ansible.builtin.command: >-
+    {{ teleport_bin_dir }}/tctl users update {{ teleport_admin_user }}
+    --set-roles={{ teleport_admin_roles | join(',') }}
+  when:
+    - teleport_admin.rc == 0
+    - (teleport_admin.stdout | from_json)[0].spec.roles | sort != teleport_admin_roles | sort
+  changed_when: true
