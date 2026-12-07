@@ -17,3 +17,53 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: teleport:kube-viewers
+---
+# `view` only covers namespaced resources. Read-only access to the cluster-scoped ones
+# people look at (nodes, storage, CRDs, metrics for `kubectl top`); still no Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: teleport-kube-viewer-cluster
+  labels:
+    app.kubernetes.io/name: teleport-kube-agent
+    app.kubernetes.io/part-of: teleport
+    app.kubernetes.io/managed-by: argocd
+rules:
+  - apiGroups: [""]
+    resources: [nodes, persistentvolumes]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses, csidrivers, csinodes, volumeattachments]
+    verbs: [get, list, watch]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingressclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [scheduling.k8s.io]
+    resources: [priorityclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [node.k8s.io]
+    resources: [runtimeclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes, pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: teleport-kube-viewers-cluster
+  labels:
+    app.kubernetes.io/name: teleport-kube-agent
+    app.kubernetes.io/part-of: teleport
+    app.kubernetes.io/managed-by: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: teleport-kube-viewer-cluster
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: teleport:kube-viewers
