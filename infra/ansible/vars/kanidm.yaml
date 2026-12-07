@@ -99,7 +99,7 @@ kanidm_oauth2_clients:
   - name: defguard
     displayname: Defguard
     landing: https://defguard.opnsense.internal
-    # No logo yet in logos/ (vars/lxc.yaml ctid 104, network/DEFGUARD_VPN.md).
+    image: defguard.png
     redirects:
       - https://defguard.opnsense.internal/auth/callback
       - https://vpn.ezgateway.net/openid/callback

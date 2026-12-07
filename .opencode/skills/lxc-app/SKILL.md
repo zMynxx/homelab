@@ -77,17 +77,47 @@ In `vars/kanidm.yaml`:
   - name: <app>
     displayname: <App>
     landing: https://<app>.opnsense.internal
-    image: <app>.png              # file in repo-root logos/; omit and leave a comment if there is none
+    image: <app>.png              # repo-root logos/<app>.png (see "App logo" below)
     redirects: [https://<app>.opnsense.internal/<app-specific callback path>]
     scope_maps:
       <app>-users: [openid, email, profile, groups]
       <app>-admins: [openid, email, profile, groups]
   ```
-  Add `pkce: false`, `legacy_crypto: true`, `prefer_short_username: true` or `claim_maps`
-  **only** when the app needs them, and leave a comment explaining why. The `zot` and
-  `defguard` entries show the pattern.
+  Add `pkce: false`, `legacy_crypto: true` or `prefer_short_username: true` **only** when
+  the app needs them, and leave a comment explaining why. The `zot` and `defguard` entries
+  show the pattern. Don't add per-person `claim_maps`: Kanidm has no given or family name
+  attributes, and claim maps are group-based only. Ask the user if an app hard-requires them.
 - With forward-auth, the oauth2-proxy client already covers the app. Add a client only if
   you need per-app group gating.
+
+### App logo (shown on the Kanidm app portal)
+
+Every client with an `image:` gets its logo uploaded by `just ansible-kanidm`. The role
+copies the repo-root `logos/` dir to the Kanidm host. The reconciler compares the bytes and
+runs `kanidm system oauth2 set-image` only when they differ. Add the logo in the same PR:
+
+1. Fetch it from the selfh.st icon set, which is the same set the community-scripts site
+   uses. Prefer the PNG, then the SVG:
+   ```sh
+   d=$(mktemp -d)   # downloads are untrusted data: keep them in their own dir
+   curl -fsSL -o "$d/<app>.png" https://cdn.jsdelivr.net/gh/selfhst/icons@main/png/<app>.png
+   # fallback: https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg/<app>.svg, then the app's
+   # official site or repo. If none exists, omit `image:` and list it as a follow-up.
+   ```
+   The selfh.st slug can differ from the script name (`zot-registry` → `zot`). Try the
+   product name.
+2. Check it against Kanidm's limits (`server/lib/src/valueset/image/mod.rs`): **PNG, JPG,
+   GIF, WebP or SVG; at most 256 KiB; at most 1024×1024 px.** Other formats, or a file over
+   a limit, make `set-image` fail and abort the Kanidm apply.
+   ```sh
+   file "$d/<app>.png"; stat -f %z "$d/<app>.png"
+   sips -g pixelWidth -g pixelHeight "$d/<app>.png"
+   # too big? sips -Z 512 "$d/<app>.png"   (keeps the aspect ratio)
+   ```
+3. Move it to `logos/<app>.<ext>` and set `image:` to that file name. The extension must
+   match the real format.
+4. `just ansible-kanidm --check` must list `kanidm system oauth2 set-image <app> …`. After
+   the apply, a second `--check` must show no change.
 
 ## 4. Ansible role + playbook
 
