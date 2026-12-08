@@ -21,6 +21,13 @@ zot_trust_notation: true
 # has more than 2 GB RAM.
 zot_cve_enabled: false
 zot_cve_update_interval: "24h"
+# Search also enables the mgmt extension (/v2/_zot/ext/mgmt) and, with the UI, userprefs.
+# Scrub periodically verifies stored blobs/manifests against their digests (min 2h).
+zot_scrub_interval: "24h"
+# Lint rejects manifests missing these annotations. It also checks manifests written by
+# on-demand sync, and most upstream images lack OCI annotations, so keep this empty
+# unless the requirement is scoped to images pushed by us.
+zot_lint_mandatory_annotations: []
 # Pull-through cache upstreams (sync onDemand). Each upstream lives under its own path
 # prefix, so zot.<domain>/docker.io/library/nginx syncs docker.io/library/nginx. The
 # Kyverno policy zot-image-rewrite rewrites pod images to this layout; keep both lists
