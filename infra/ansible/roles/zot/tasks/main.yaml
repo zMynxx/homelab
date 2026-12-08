@@ -23,8 +23,7 @@
   no_log: true
   notify: Restart zot
 
-# Replaces the example config the community script installs (debug logs, /tmp storage,
-# CVE scanning — the Trivy DB download exhausts a small container's memory)
+# Replaces the example config the community script installs (debug logs, /tmp storage)
 - name: Write config.json
   ansible.builtin.template:
     src: config.json.j2

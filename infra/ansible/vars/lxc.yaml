@@ -44,7 +44,7 @@ lxc_containers:
     description: Zot OCI registry + pull-through cache for the Talos nodes — community-scripts
     community_script: zot-registry
     cores: 2
-    memory: 2048
+    memory: 4096        # Trivy DB download/unpack for CVE scanning OOMs at 2 GB
     disk: 50            # image cache (sync onDemand)
     hwaddr: BC:24:11:06:F2:16
 

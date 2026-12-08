@@ -17,9 +17,9 @@ zot_admins_group: "zot-admins@{{ zot_oidc_group_suffix }}"
 # signing/attesting is done client-side with cosign and pushed as OCI referrers.
 zot_trust_cosign: true
 zot_trust_notation: true
-# CVE scanning via Trivy. The DB download is memory-hungry; keep off until the LXC
-# has more than 2 GB RAM.
-zot_cve_enabled: false
+# CVE scanning via Trivy. The DB download is memory-hungry; needs the LXC at 4 GB RAM
+# (vars/lxc.yaml).
+zot_cve_enabled: true
 zot_cve_update_interval: "24h"
 # Retention: keep the N most recently pushed (synced) tags per repo. Legacy cosign
 # signature/attestation tags (sha256-<digest>.sig/.att) don't count and are kept, so they
