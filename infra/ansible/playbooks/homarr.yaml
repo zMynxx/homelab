@@ -1,0 +1,7 @@
+---
+# Homarr app dashboard in LXC 108 (created by the community script via just ansible-lxc)
+- name: Homarr
+  hosts: homarr
+  gather_facts: false
+  roles:
+    - homarr

@@ -84,3 +84,12 @@ lxc_containers:
     memory: 2048
     disk: 8             # script default 4 GB; repo clones, collections and task tmp live in /opt/semaphore
     hwaddr: BC:24:11:0D:B7:AA
+
+  - ctid: 108
+    hostname: homarr
+    description: Homarr — app dashboard/portal — community-scripts
+    community_script: homarr
+    cores: 2
+    memory: 2048
+    disk: 8
+    hwaddr: BC:24:11:18:DD:8B

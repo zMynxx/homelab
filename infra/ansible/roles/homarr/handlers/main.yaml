@@ -1,0 +1,5 @@
+---
+- name: Restart homarr
+  ansible.builtin.systemd_service:
+    name: homarr
+    state: restarted

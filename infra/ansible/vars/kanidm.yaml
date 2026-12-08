@@ -39,6 +39,8 @@ kanidm_groups:
   - {name: teleport-admins, members: [lior]}
   - {name: semaphore-users, members: []}
   - {name: semaphore-admins, members: [lior]}
+  - {name: homarr-users, members: []}
+  - {name: homarr-admins, members: [lior]}
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy
@@ -141,3 +143,14 @@ kanidm_oauth2_clients:
     scope_maps:
       semaphore-users: [openid, email, profile, groups]
       semaphore-admins: [openid, email, profile, groups]
+  - name: homarr
+    displayname: Homarr
+    landing: https://homarr.opnsense.internal
+    image: homarr.png
+    redirects: [https://homarr.opnsense.internal/api/auth/callback/oidc]
+    # Homarr uses preferred_username as the username, but falls back to the display name
+    # when it contains "@" (Kanidm's default SPN). Short names make the user `lior`.
+    prefer_short_username: true
+    scope_maps:
+      homarr-users: [openid, email, profile, groups]
+      homarr-admins: [openid, email, profile, groups]
