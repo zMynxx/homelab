@@ -42,6 +42,50 @@
 - name: Flush handlers before checking health
   ansible.builtin.meta: flush_handlers
 
+- name: Install the signature sync script
+  ansible.builtin.copy:
+    src: zot-sync-signatures.py
+    dest: /usr/local/bin/zot-sync-signatures
+    mode: "0755"
+
+- name: Install the signature sync service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: zot-sync-signatures.service
+      content: |
+        [Unit]
+        Description=Pull upstream signatures into zot for mirrored images
+        After=zot.service
+        Requires=zot.service
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/zot-sync-signatures http://127.0.0.1:{{ zot_port }}
+    - name: zot-sync-signatures.timer
+      content: |
+        [Unit]
+        Description=Pull upstream signatures into zot ({{ zot_signature_sync_interval }})
+
+        [Timer]
+        OnBootSec=10min
+        OnUnitActiveSec={{ zot_signature_sync_interval }}
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: zot_signature_units
+
+- name: Enable the signature sync timer
+  ansible.builtin.systemd_service:
+    name: zot-sync-signatures.timer
+    state: started
+    enabled: true
+    daemon_reload: "{{ zot_signature_units.changed }}"
+
 - name: Wait for zot to answer
   ansible.builtin.uri:
     url: "http://127.0.0.1:{{ zot_port }}/v2/"
