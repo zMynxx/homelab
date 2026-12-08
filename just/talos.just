@@ -44,6 +44,7 @@ talos-generate:
 	# otherwise kube-apiserver cannot decrypt existing Secrets.
 	echo "Fixing KubeEtcdEncryptionConfig key name..."
 	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-*.yaml; do
+	  grep -q '^  type: controlplane' "$cfg" || continue
 	python3 -I - "$cfg" <<-'PY'
 	import re, sys
 	p = sys.argv[1]; s = open(p).read()
@@ -63,9 +64,11 @@ talos-generate:
 
 	# talhelper 3.1.17 rejects VolumeConfig/ETCD; add it with talosctl (Talos 1.14 machinery).
 	# Running nodes reject it unless etcd already lives on a dedicated partition.
-	# RK1s only: the selector needs an NVMe disk, which the control-plane VMs don't have.
+	# RK1 control planes only: the selector needs an NVMe disk (the VMs have none) and
+	# workers run no etcd.
 	echo "Adding dedicated ETCD VolumeConfig..."
 	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-turingpi-*.yaml; do
+	  grep -q '^  type: controlplane' "$cfg" || continue
 	  talosctl machineconfig patch "$cfg" --patch @"{{TALOS_DIR}}/patches/etcd-volume.yaml" -o "$cfg"
 	done
 

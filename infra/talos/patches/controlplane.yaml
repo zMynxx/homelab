@@ -48,3 +48,12 @@ kind: KubeAPIServerConfig
 certExtraSANs:
   - 192.168.30.99
   - turingpi.homelab.internal
+---
+# Disable kube-proxy (control-plane-only document) — Cilium replaces it via eBPF.
+# NOTE: forwardKubeDNSToHost is intentionally NOT set here. The running
+# cluster uses the default (true); the previous override at the wrong schema
+# path never applied. Revisit only if Cilium BPF masquerade is enabled later.
+# Talos 1.14+: KubeProxyConfig replaces the deprecated .cluster.proxy.disabled.
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false

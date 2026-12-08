@@ -58,7 +58,7 @@ nodes:
 
   - hostname: turingpi-4
     ipAddress: 192.168.30.105 # Mac Adress: 16:98:62:87:6e:1b
-    controlPlane: true
+    controlPlane: false # worker since the control plane moved to the Proxmox VMs
     talosImageURL: factory.talos.dev/installer/2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b076d7
     installDiskSelector:
       size: ">= 8GB"
@@ -67,8 +67,6 @@ nodes:
       - deviceSelector:
           physical: true
         dhcp: true
-        vip:
-          ip: 192.168.30.99
     nodeLabels:
       node-role: heavy
       topology.kubernetes.io/zone: slot-4
