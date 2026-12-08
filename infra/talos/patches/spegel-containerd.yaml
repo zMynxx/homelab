@@ -1,0 +1,11 @@
+---
+# Spegel serves layers from each node's containerd content store. Talos discards
+# compressed layers after unpacking by default, so peers advertise blobs they no
+# longer have and pulls fail with BLOB_UNKNOWN. Keep them (required by Spegel).
+machine:
+  files:
+    - path: /etc/cri/conf.d/20-customization.part
+      op: create
+      content: |
+        [plugins."io.containerd.cri.v1.images"]
+          discard_unpacked_layers = false
