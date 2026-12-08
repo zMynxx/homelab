@@ -5,7 +5,7 @@ talosVersion: v1.14.7
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 kubernetesVersion: v1.36.7
 endpoint: https://192.168.30.99:6443
-allowSchedulingOnControlPlanes: true
+allowSchedulingOnControlPlanes: false
 cniConfig:
   name: none
 additionalApiServerCertSans:
@@ -69,9 +69,8 @@ nodes:
     patches:
       - patches/nvme-storage.yaml
 
-  # Control-plane VMs on Proxmox (pve). They take over etcd and the API server from the
-  # RK1s one at a time (talos-masters-in-proxmox plan). Tainted so only system DaemonSets
-  # run here while allowSchedulingOnControlPlanes is still true.
+  # Control-plane VMs on Proxmox (pve): etcd + the API server. Workloads run on the RK1
+  # workers (allowSchedulingOnControlPlanes: false taints the control planes).
   - hostname: talos-cp-1
     ipAddress: 192.168.30.110 # MAC Address: bc:24:11:7a:1c:10 (Proxmox VM)
     controlPlane: true
@@ -86,8 +85,6 @@ nodes:
           ip: 192.168.30.99
     nodeLabels:
       topology.kubernetes.io/zone: pve
-    nodeTaints:
-      node-role.kubernetes.io/control-plane: ":NoSchedule"
 
   - hostname: talos-cp-2
     ipAddress: 192.168.30.111 # MAC Address: bc:24:11:7a:1c:11 (Proxmox VM)
@@ -103,8 +100,6 @@ nodes:
           ip: 192.168.30.99
     nodeLabels:
       topology.kubernetes.io/zone: pve
-    nodeTaints:
-      node-role.kubernetes.io/control-plane: ":NoSchedule"
 
   - hostname: talos-cp-3
     ipAddress: 192.168.30.112 # MAC Address: bc:24:11:7a:1c:12 (Proxmox VM)
@@ -120,5 +115,3 @@ nodes:
           ip: 192.168.30.99
     nodeLabels:
       topology.kubernetes.io/zone: pve
-    nodeTaints:
-      node-role.kubernetes.io/control-plane: ":NoSchedule"

@@ -9,4 +9,5 @@ helmCharts:
     namespace: longhorn-system
     valuesFile: values.yaml
 resources:
+  - namespace.yaml
   - virtualservice.yaml
