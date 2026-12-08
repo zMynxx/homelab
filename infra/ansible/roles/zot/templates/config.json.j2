@@ -38,6 +38,8 @@
   "extensions": {
     "ui": {"enable": true},
     "search": {"enable": true{% if zot_cve_enabled %}, "cve": {"updateInterval": "{{ zot_cve_update_interval }}"}{% endif %}},
+    "scrub": {"enable": true, "interval": "{{ zot_scrub_interval }}"},
+    "lint": {"enable": true, "mandatoryAnnotations": {{ zot_lint_mandatory_annotations | to_json }}},
     "trust": {
       "enable": true,
       "cosign": {{ zot_trust_cosign | lower }},
