@@ -64,6 +64,16 @@ configs:
 repoServer:
   networkPolicy:
     create: false
+  # Charts are pulled from zot through Caddy (oci://zot.opnsense.internal/...); helm (Go)
+  # also loads every PEM file in /etc/ssl/certs, so this adds Caddy's local CA.
+  volumes:
+    - name: caddy-local-ca
+      configMap:
+        name: argocd-caddy-local-ca
+  volumeMounts:
+    - name: caddy-local-ca
+      mountPath: /etc/ssl/certs/caddy-local-ca.crt
+      subPath: ca.crt
   resources:
     requests:
       cpu: 50m
