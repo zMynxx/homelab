@@ -14,6 +14,7 @@ additionalApiServerCertSans:
 patches:
   - patches/all-nodes.yaml
   - patches/nvme-storage.yaml
+  - patches/spegel-containerd.yaml
 controlPlane:
   patches:
     - patches/controlplane.yaml
