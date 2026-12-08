@@ -1,0 +1,36 @@
+---
+# Proxmox VMs (playbooks/vm.yaml). vmid is the key. The role CREATES missing VMs and starts
+# them; it never modifies or destroys existing ones. Each VM also needs a dnsmasq static
+# lease for its hwaddr (vars/dhcp.yaml).
+#
+# Talos control planes: boot the Talos ISO into maintenance mode, then join with
+# `talosctl apply-config --insecure` (infra/talos). Boot order is disk first, so after the
+# install they boot from the disk and the ISO is ignored.
+talos_version: v1.14.7
+# factory.talos.dev schematic: amd64 + siderolabs/qemu-guest-agent (same as talconfig.yaml)
+talos_schematic: ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515
+talos_iso: "talos-{{ talos_version }}-{{ talos_schematic[:8] }}-metal-amd64.iso"
+talos_iso_url: "https://factory.talos.dev/image/{{ talos_schematic }}/{{ talos_version }}/metal-amd64.iso"
+
+vms:
+  - vmid: 110
+    name: talos-cp-1
+    cores: 2
+    memory: 4096
+    disk: 32
+    hwaddr: BC:24:11:7A:1C:10
+    iso: "{{ talos_iso }}"
+  - vmid: 111
+    name: talos-cp-2
+    cores: 2
+    memory: 4096
+    disk: 32
+    hwaddr: BC:24:11:7A:1C:11
+    iso: "{{ talos_iso }}"
+  - vmid: 112
+    name: talos-cp-3
+    cores: 2
+    memory: 4096
+    disk: 32
+    hwaddr: BC:24:11:7A:1C:12
+    iso: "{{ talos_iso }}"

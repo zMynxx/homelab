@@ -1,0 +1,64 @@
+---
+# Input: `vm`, one item of vms (vars/vm.yaml). Runs on the Proxmox host.
+- name: Check whether the VM exists — {{ vm.vmid }}
+  ansible.builtin.command: qm status {{ vm.vmid }}
+  register: proxmox_vm_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Create the VM — {{ vm.vmid }}
+  ansible.builtin.command:
+    argv:
+      - qm
+      - create
+      - "{{ vm.vmid }}"
+      - --name
+      - "{{ vm.name }}"
+      - --ostype
+      - l26
+      - --machine
+      - q35
+      - --cpu
+      - host
+      - --sockets
+      - "1"
+      - --cores
+      - "{{ vm.cores }}"
+      - --memory
+      - "{{ vm.memory }}"
+      # Talos doesn't support memory ballooning
+      - --balloon
+      - "0"
+      - --scsihw
+      - virtio-scsi-single
+      - --scsi0
+      - "{{ vm.storage | default(proxmox_vm_storage) }}:{{ vm.disk }},discard=on,ssd=1,iothread=1"
+      - --net0
+      - "virtio={{ vm.hwaddr }},bridge={{ proxmox_vm_bridge }}"
+      - --ide2
+      - "{{ proxmox_vm_iso_storage }}:iso/{{ vm.iso }},media=cdrom"
+      - --boot
+      - order=scsi0;ide2
+      - --agent
+      - enabled=1
+      - --onboot
+      - "1"
+      - --tags
+      - "{{ vm.tags | default('talos') }}"
+  changed_when: true
+  when: proxmox_vm_status.rc != 0
+
+- name: Read the VM state — {{ vm.vmid }}
+  ansible.builtin.command: qm status {{ vm.vmid }}
+  register: proxmox_vm_state
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or proxmox_vm_status.rc == 0
+
+- name: Start the VM — {{ vm.vmid }}
+  ansible.builtin.command: qm start {{ vm.vmid }}
+  changed_when: true
+  when:
+    - proxmox_vm_state.stdout is defined
+    - "'status: running' not in proxmox_vm_state.stdout"

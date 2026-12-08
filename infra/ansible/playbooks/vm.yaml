@@ -1,0 +1,27 @@
+---
+# Create Proxmox VMs listed in vars/vm.yaml. Limit to some with -e vm_names=talos-cp-1
+# (comma-separated) to add them one at a time.
+- name: Ensure Proxmox VMs exist and run
+  hosts: proxmox
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/vm.yaml
+  vars:
+    vm_selected: "{{ vms if vm_names is not defined else vms | selectattr('name', 'in', vm_names.split(',')) | list }}"
+  pre_tasks:
+    - name: Download the Talos ISO
+      ansible.builtin.get_url:
+        url: "{{ talos_iso_url }}"
+        dest: "/var/lib/vz/template/iso/{{ talos_iso }}"
+        mode: "0644"
+        timeout: 600
+
+  tasks:
+    - name: Ensure VM
+      ansible.builtin.include_role:
+        name: proxmox_vm
+      loop: "{{ vm_selected }}"
+      loop_control:
+        loop_var: vm
+        label: "{{ vm.vmid }} {{ vm.name }}"

@@ -63,8 +63,9 @@ talos-generate:
 
 	# talhelper 3.1.17 rejects VolumeConfig/ETCD; add it with talosctl (Talos 1.14 machinery).
 	# Running nodes reject it unless etcd already lives on a dedicated partition.
+	# RK1s only: the selector needs an NVMe disk, which the control-plane VMs don't have.
 	echo "Adding dedicated ETCD VolumeConfig..."
-	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-*.yaml; do
+	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-turingpi-*.yaml; do
 	  talosctl machineconfig patch "$cfg" --patch @"{{TALOS_DIR}}/patches/etcd-volume.yaml" -o "$cfg"
 	done
 

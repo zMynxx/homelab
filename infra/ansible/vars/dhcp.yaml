@@ -52,6 +52,9 @@ dnsmasq_hosts:
   - {host: turingpi-1, ip: 192.168.30.103, hwaddr: "aa:b2:46:d5:be:e7", descr: "Node #1"}
   - {host: turingpi-3, ip: 192.168.30.104, hwaddr: "86:7c:01:bc:03:e2", descr: "Node #3"}
   - {host: turingpi-4, ip: 192.168.30.105, hwaddr: "16:98:62:87:6e:1b", descr: "Node #4"}
+  - {host: talos-cp-1, ip: 192.168.30.110, hwaddr: "bc:24:11:7a:1c:10", descr: Talos control plane VM 110 on pve}
+  - {host: talos-cp-2, ip: 192.168.30.111, hwaddr: "bc:24:11:7a:1c:11", descr: Talos control plane VM 111 on pve}
+  - {host: talos-cp-3, ip: 192.168.30.112, hwaddr: "bc:24:11:7a:1c:12", descr: Talos control plane VM 112 on pve}
 
 # Model spec used by playbooks/dhcp.yaml
 dnsmasq_model_spec:

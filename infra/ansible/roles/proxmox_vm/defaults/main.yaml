@@ -1,0 +1,5 @@
+---
+proxmox_vm_storage: "{{ pve_storage }}"
+proxmox_vm_bridge: "{{ pve_bridge }}"
+proxmox_vm_iso_storage: "{{ pve_template_storage }}"
+proxmox_vm_iso_dir: /var/lib/vz/template/iso
