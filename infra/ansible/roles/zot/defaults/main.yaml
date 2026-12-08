@@ -21,6 +21,10 @@ zot_trust_notation: true
 # has more than 2 GB RAM.
 zot_cve_enabled: false
 zot_cve_update_interval: "24h"
+# Retention: keep the N most recently pushed (synced) tags per repo. Legacy cosign
+# signature/attestation tags (sha256-<digest>.sig/.att) don't count and are kept, so they
+# can't push real versions out; untagged manifests go after 24h.
+zot_retention_keep_tags: 5
 # Search also enables the mgmt extension (/v2/_zot/ext/mgmt) and, with the UI, userprefs.
 # Scrub periodically verifies stored blobs/manifests against their digests (min 2h).
 zot_scrub_interval: "24h"
@@ -28,6 +32,9 @@ zot_scrub_interval: "24h"
 # on-demand sync, and most upstream images lack OCI annotations, so keep this empty
 # unless the requirement is scoped to images pushed by us.
 zot_lint_mandatory_annotations: []
+# zot syncs signatures/referrers only when a client asks; a timer asks for every image
+# (files/zot-sync-signatures.py).
+zot_signature_sync_interval: "1h"
 # Pull-through cache upstreams (sync onDemand). Each upstream lives under its own path
 # prefix, so zot.<domain>/docker.io/library/nginx syncs docker.io/library/nginx. The
 # Kyverno policy zot-image-rewrite rewrites pod images to this layout; keep both lists

@@ -1,6 +1,23 @@
 {
   "distSpecVersion": "1.1.1",
-  "storage": {"rootDirectory": "{{ zot_root_dir }}", "gc": true, "dedupe": true},
+  "storage": {
+    "rootDirectory": "{{ zot_root_dir }}", "gc": true, "dedupe": true,
+    "retention": {
+      "delay": "24h",
+      "policies": [
+        {
+          "repositories": ["**"],
+          "deleteReferrers": false,
+          "deleteUntagged": true,
+          "keepTags": [
+            {"patterns": ["^([^s]|s[^h]|sh[^a]|sha[^2]|sha2[^5]|sha25[^6]|sha256[^-]).*$", "^.{1,6}$"],
+             "mostRecentlyPushedCount": {{ zot_retention_keep_tags }}},
+            {"patterns": ["^sha256-[0-9a-f]{64}\\.(sig|att|sbom)$"]}
+          ]
+        }
+      ]
+    }
+  },
   "http": {
     "address": "0.0.0.0",
     "port": "{{ zot_port }}",
