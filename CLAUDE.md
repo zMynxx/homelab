@@ -12,7 +12,6 @@ just talos-apply          # Apply configs to nodes (maintenance mode only — NO
 just talos-bootstrap      # Bootstrap etcd (once per cluster lifetime)
 just talos-kubeconfig     # Fetch and merge kubeconfig
 just talos-spegel         # Install Spegel P2P image mirror
-just talos-zot            # Install Zot in-cluster registry cache
 just talos-upgrade v1.x.y # Rolling Talos OS upgrade (one node at a time, --wait)
 ```
 
@@ -72,12 +71,24 @@ Verify after: `talosctl -n 192.168.30.103,192.168.30.104,192.168.30.105 version 
 
 ## Critical Pitfalls (learned the hard way)
 
-### 1. Kyverno blocks system namespace pods silently
-`require-non-root`, `disallow-privileged`, `require-resource-limits` are all `Enforce` + `ADMISSION: true`.
-Without namespace exemptions they block pod creation for cert-manager, istiod, ztunnel, Cilium — silently.
-Symptom: ReplicaSet shows `DESIRED=1, CURRENT=0`, zero pods, zero `FailedCreate` events, only background `PolicyViolation` warnings.
-Fix: `infra/k8s/kyverno/policies/baseline.yaml` must use `exclude.any` format and exempt:
-`cert-manager, istio-system, kube-system, cilium, kyverno, spegel, registry, longhorn-system, longhorn-mount`
+### 1. Kyverno 1.20 only runs CEL policies
+Kyverno 1.20 silently stopped executing legacy `kyverno.io/v1` ClusterPolicies (`READY False — policy is not enforced`).
+All policies in `gitops/infrastructure/kyverno-policies/` are `policies.kyverno.io/v1` `ValidatingPolicy` / `MutatingPolicy` (CEL).
+- Baseline validations (`baseline.yaml`) are in **Audit**; the system namespaces are exempted via `namespaceSelector`. Under Deny,
+  missing exemptions block pod creation silently (ReplicaSet `DESIRED=1, CURRENT=0`, no `FailedCreate` events).
+- YAML anchors don't span `---` documents: an alias in another document makes the CLI/Argo drop that policy silently.
+- Background scans may not apply `namespaceSelector`; guard label-based exclusions in the CEL expression (`namespaceObject`).
+- Test with the Kyverno CLI (`kyverno apply … --values-file`) and `kubectl apply --dry-run=server -k`.
+
+### 1a. Images and Helm charts go through Zot (LXC 103)
+- `zot-image-rewrite` (MutatingPolicy) rewrites pod images to `zot.opnsense.internal/<registry>/<repo>`; pods only, so Argo sees no drift.
+  `require-zot-images` reports (Audit) anything else.
+- Core infrastructure opts out with the namespace label `registry.homelab.internal/rewrite: disabled`
+  (`kyverno`, `istio-system`, `istio-ingress`, `spegel`; `kube-system` by name). Non-core apps live in their own namespaces (`kiali`, `hubble`).
+- Nodes reach zot through the Talos mirror for `zot.opnsense.internal` (Spegel, then `http://192.168.30.63:5000`); Argo CD's
+  repo-server pulls Helm charts as `oci://zot.opnsense.internal/<registry>/<path>` through Caddy (it trusts Caddy's local CA).
+- New upstream registry → add it to `zot_sync_upstreams` (Ansible) **and** the `upstreams` list in `zot-image-rewrite.yaml`.
+- Spegel needs `discard_unpacked_layers = false` (`infra/talos/patches/spegel-containerd.yaml`); otherwise pulls fail with `BLOB_UNKNOWN`.
 
 ### 2. Cilium kubeProxyReplacement must be true
 Talos disables kube-proxy via `cluster.proxy.disabled: true`. If Cilium also has `kubeProxyReplacement: false`, nothing handles service routing. Must be `true`.
