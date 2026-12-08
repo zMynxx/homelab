@@ -49,13 +49,3 @@ machine:
         endpoints:
           - http://localhost:5001
           - https://reg.kyverno.io
-
----
-# Disable kube-proxy — Cilium replaces it via eBPF.
-# NOTE: forwardKubeDNSToHost is intentionally NOT set here. The running
-# cluster uses the default (true); the previous override at the wrong schema
-# path never applied. Revisit only if Cilium BPF masquerade is enabled later.
-# Talos 1.14+: KubeProxyConfig replaces the deprecated .cluster.proxy.disabled.
-apiVersion: v1alpha1
-kind: KubeProxyConfig
-enabled: false
