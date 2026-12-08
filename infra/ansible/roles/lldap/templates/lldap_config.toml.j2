@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Replaces the package sample config (lldap/lldap_config.toml from the Masgalor package).
+ldap_host = "0.0.0.0"
+ldap_port = {{ lldap_ldap_port }}
+http_host = "0.0.0.0"
+http_port = {{ lldap_http_port }}
+# Public URL behind Caddy, used in password reset links
+http_url = "{{ lldap_external_url }}"
+jwt_secret = "{{ lldap_jwt_secret }}"
+ldap_base_dn = "{{ lldap_base_dn }}"
+ldap_user_dn = "{{ lldap_admin_user }}"
+ldap_user_email = "{{ lldap_admin_email }}"
+ldap_user_pass = "{{ lldap_admin_password }}"
+# SOPS is the source of truth for the admin password: reset it on every start
+force_ldap_user_pass_reset = "always"
+database_url = "sqlite://{{ lldap_data_dir }}/users.db?mode=rwc"
+key_seed = "{{ lldap_key_seed }}"
+# Silence the warning about the ignored key_file when key_seed is set
+key_file = ""

@@ -1,0 +1,7 @@
+---
+# LLDAP in LXC 109 (created by the community script via just ansible-lxc)
+- name: LLDAP
+  hosts: lldap
+  gather_facts: false
+  roles:
+    - lldap
