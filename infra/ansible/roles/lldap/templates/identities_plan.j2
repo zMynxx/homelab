@@ -9,7 +9,7 @@
 {%-   set _ = wanted_users.append({'id': lldap_id[p.name], 'email': (p.mail | default([]) | first | default('')), 'displayName': p.displayname | default(p.name), 'firstName': p.given_name | default(''), 'lastName': p.family_name | default('')}) -%}
 {%- endfor -%}
 {%- for s in identity_service_accounts | default([]) -%}
-{%-   set _ = wanted_users.append({'id': s.name, 'email': s.mail | default(''), 'displayName': s.displayname | default(s.name), 'firstName': '', 'lastName': ''}) -%}
+{%-   set _ = wanted_users.append({'id': s.name, 'email': s.mail | default(s.name ~ '@' ~ homelab_domain), 'displayName': s.displayname | default(s.name), 'firstName': '', 'lastName': ''}) -%}
 {%- endfor -%}
 {#- first_name/last_name are LLDAP attributes: send the set ones, remove the empty ones -#}
 {%- for w in wanted_users -%}

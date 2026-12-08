@@ -9,6 +9,8 @@
     that:
       # An empty or unloaded identities file would otherwise delete every user
       - identity_persons | default([]) | length > 0
+      # LLDAP rejects users without an email (service accounts default to <name>@<domain>)
+      - identity_persons | default([]) | rejectattr('mail', 'defined') | list | length == 0
       - (_lldap_ids | unique | length) == (_lldap_ids | length)
       - (_lldap_uids | unique | length) == (_lldap_uids | length)
       - lldap_admin_user not in _lldap_uids
@@ -18,7 +20,7 @@
       - (identity_service_accounts | default([]) | map(attribute='name')
           | difference(lldap_service_passwords.keys())) == []
     fail_msg: >-
-      vars/identities.yaml is invalid: it needs at least one person; names must be unique and not
+      vars/identities.yaml is invalid: it needs at least one person, each with a mail; names must be unique and not
       '{{ lldap_admin_user }}' (lldap_name included); group members must be declared persons;
       service-account groups must exist; every service account needs
       lldap_secret_service_passwords.<name> in host_vars/lldap SOPS.

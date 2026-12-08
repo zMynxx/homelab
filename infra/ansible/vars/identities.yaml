@@ -48,6 +48,7 @@ identity_groups:
 # LLDAP-only accounts for machines (LDAP bind users). Not mirrored to Kanidm or Defguard.
 # `groups` may name LLDAP built-ins (lldap_strict_readonly, lldap_password_manager, lldap_admin)
 # or identity_groups entries. Each needs a password in lldap_secret_service_passwords.<name>.
+# LLDAP requires an email: `mail` defaults to <name>@<homelab_domain>.
 identity_service_accounts:
   # Keycloak's LDAP user federation (read-only bind)
   - name: keycloak-bind
