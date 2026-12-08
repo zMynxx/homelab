@@ -9,6 +9,7 @@ CP_NODES       := "192.168.30.110,192.168.30.111,192.168.30.112"
 WORKER_NODES   := "192.168.30.103,192.168.30.104,192.168.30.105"
 BOOTSTRAP_NODE := "192.168.30.110"
 VIP            := "192.168.30.99"
+KUBE_CONTEXT   := env("KUBE_CONTEXT", "admin@turingpi")
 
 # Generate Talos machine configs (decrypts TinyCA root CA + cluster secrets from SOPS, then runs talhelper)
 talos-generate:
@@ -79,6 +80,21 @@ talos-apply:
 	  talosctl apply-config --insecure --nodes "$ip" --file "$cfg"
 	done
 	echo "Configs applied. Nodes are rebooting — wait ~2 min before bootstrapping."
+
+# Label the workers (controlPlane: false in talconfig.yaml) so `kubectl get nodes` shows ROLES=worker.
+# The kubelet may not set node-role.kubernetes.io/* itself (NodeRestriction); re-run after a node rejoins.
+talos-label-workers:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	python3 -I - "{{TALOS_DIR}}/talconfig.yaml" <<-'PY' | while read -r NODE; do
+	import re, sys
+	s = open(sys.argv[1]).read()
+	for host, cp in re.findall(r"- hostname: (\S+).*?\n    controlPlane: (\w+)", s, re.S):
+	    if cp == "false":
+	        print(host)
+	PY
+	  kubectl --context "{{KUBE_CONTEXT}}" label node "$NODE" node-role.kubernetes.io/worker= --overwrite
+	done
 
 # Bootstrap etcd on the first control plane node (run once per cluster lifetime)
 talos-bootstrap:

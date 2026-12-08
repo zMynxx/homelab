@@ -33,6 +33,7 @@ Control planes moved from the RK1s to Proxmox VMs on 2026-12-08 (etcd + API serv
 `local-zfs`). The VMs are created by `just ansible-vm` (`infra/ansible/vars/vm.yaml`) and use their own
 Image Factory build (amd64 + `qemu-guest-agent`). **A pve reboot takes the whole control plane down**:
 schedule `just ansible-update --limit pve` (workloads keep running, nothing new is scheduled meanwhile).
+Workers show `ROLES=worker` via `just talos-label-workers` (the kubelet cannot set `node-role.kubernetes.io/*`); re-run it after a worker is reset and rejoins.
 
 BMC: `192.168.30.102` (`turingpi.local`). Hostnames do not match physical slots (turingpi-3 is in slot 4, turingpi-4 in slot 3).
 
