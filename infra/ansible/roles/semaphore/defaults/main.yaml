@@ -1,0 +1,31 @@
+---
+# Config for the community-scripts install (/usr/bin/semaphore from the .deb, config and
+# SQLite DB in /opt/semaphore, systemd unit semaphore, local admin password in
+# /root/semaphore.creds). The script generates the cookie/encryption keys in config.json;
+# this role keeps them and only merges in the settings below.
+semaphore_port: 3000
+semaphore_dir: /opt/semaphore
+semaphore_config: "{{ semaphore_dir }}/config.json"
+# Native OIDC via Kanidm. Who may sign in is decided by Kanidm's scope maps
+# (semaphore-users / semaphore-admins); group-to-role mapping is a Semaphore Pro feature,
+# so admin rights are granted in the UI by the local admin.
+semaphore_external_url: "https://semaphore.{{ homelab_domain }}"
+semaphore_oidc_issuer: "https://kanidm.{{ homelab_domain }}/oauth2/openid/semaphore"
+semaphore_oidc_client_id: semaphore
+# Kanidm's client secret, from the kanidm host's SOPS vars (roles/kanidm identities)
+semaphore_oidc_client_secret: "{{ hostvars['kanidm'].kanidm_oauth2_secrets[semaphore_oidc_client_id] }}"
+semaphore_oidc_client_secret_file: "{{ semaphore_dir }}/oidc-client-secret"
+
+semaphore_config_overrides:
+  web_host: "{{ semaphore_external_url }}"
+  oidc_providers:
+    kanidm:   # provider ID, in the callback URL and identity records: keep stable
+      display_name: Sign in with Kanidm
+      provider_url: "{{ semaphore_oidc_issuer }}"
+      client_id: "{{ semaphore_oidc_client_id }}"
+      client_secret_file: "{{ semaphore_oidc_client_secret_file }}"
+      redirect_url: "{{ semaphore_external_url }}/api/auth/oidc/kanidm/redirect"
+      scopes: [openid, profile, email]
+      username_claim: preferred_username
+      name_claim: name
+      email_claim: email

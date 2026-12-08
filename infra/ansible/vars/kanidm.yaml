@@ -37,6 +37,8 @@ kanidm_groups:
   # VPN access to it (mirrored into Defguard by roles/defguard_config).
   - {name: teleport-users, members: []}
   - {name: teleport-admins, members: [lior]}
+  - {name: semaphore-users, members: []}
+  - {name: semaphore-admins, members: [lior]}
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy
@@ -126,3 +128,16 @@ kanidm_oauth2_clients:
     scope_maps:
       teleport-users: [openid]
       teleport-admins: [openid]
+  - name: semaphore
+    displayname: Semaphore UI
+    landing: https://semaphore.opnsense.internal
+    image: semaphore.png
+    redirects: [https://semaphore.opnsense.internal/api/auth/oidc/kanidm/redirect]
+    # Semaphore's OIDC client sends no code_challenge (api/login.go), so Kanidm 1.12's
+    # enforced PKCE would reject it. Short usernames make the Semaphore login `lior`
+    # instead of the SPN `lior@kanidm.opnsense.internal`.
+    pkce: false
+    prefer_short_username: true
+    scope_maps:
+      semaphore-users: [openid, email, profile, groups]
+      semaphore-admins: [openid, email, profile, groups]
