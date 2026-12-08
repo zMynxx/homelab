@@ -67,7 +67,8 @@ Defguard Core + Postgres, LXC 104 192.168.30.64 ──┘
 
 ## Authentication — Kanidm
 
-Declared in `infra/ansible/vars/kanidm.yaml`, reconciled by `roles/kanidm`.
+People and groups are declared in `infra/ansible/vars/identities.yaml` (OAuth2 clients in
+`vars/kanidm.yaml`), reconciled by `roles/kanidm`.
 
 - Groups: `defguard-users` (scope-mapped; only members can get tokens), `defguard-admins`.
 - OAuth2 client `defguard`:

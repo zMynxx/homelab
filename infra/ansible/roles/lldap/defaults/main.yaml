@@ -7,6 +7,8 @@ lldap_ldap_port: 3890
 lldap_config_file: /etc/lldap/lldap_config.toml
 lldap_data_dir: /var/lib/lldap
 lldap_external_url: "https://lldap.{{ homelab_domain }}"
+# The reconcile runs inside the CT and talks to lldap locally
+lldap_api_url: "http://127.0.0.1:{{ lldap_http_port }}"
 # opnsense.internal -> dc=opnsense,dc=internal. Changing it after users exist renames every DN.
 lldap_base_dn: "dc={{ homelab_domain.split('.') | join(',dc=') }}"
 lldap_admin_user: admin
@@ -16,6 +18,16 @@ lldap_admin_email: "admin@{{ homelab_domain }}"
 lldap_admin_password: "{{ lldap_secret_admin_password }}"
 lldap_jwt_secret: "{{ lldap_secret_jwt_secret }}"
 lldap_key_seed: "{{ lldap_secret_key_seed }}"
+# Identity reconcile (tasks/identities.yaml) from vars/identities.yaml. Git is the source of
+# truth, deletions included; these built-ins are never deleted.
+lldap_builtin_groups: [lldap_admin, lldap_password_manager, lldap_strict_readonly]
+# Exact membership of the built-in groups (service accounts listing one are added on top).
+# Keep the admin user in lldap_admin, or you lock yourself out of the UI.
+lldap_builtin_group_members:
+  lldap_admin: ["{{ lldap_admin_user }}"]
+  lldap_password_manager: []
+  lldap_strict_readonly: []
+lldap_service_passwords: "{{ lldap_secret_service_passwords | default({}) }}"
 # The package's insecure sample seed. Seeing it in the live config means the install is
 # still untouched (only the default admin exists).
 lldap_default_key_seed: "RanD0m STR1ng"

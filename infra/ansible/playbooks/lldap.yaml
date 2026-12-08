@@ -1,7 +1,10 @@
 ---
-# LLDAP in LXC 109 (created by the community script via just ansible-lxc)
+# LLDAP in LXC 109 (created by the community script via just ansible-lxc). Also reconciles
+# users and groups from vars/identities.yaml.
 - name: LLDAP
   hosts: lldap
   gather_facts: false
+  vars_files:
+    - ../vars/identities.yaml
   roles:
     - lldap

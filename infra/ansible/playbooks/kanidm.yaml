@@ -4,6 +4,7 @@
   hosts: kanidm
   gather_facts: false
   vars_files:
+    - ../vars/identities.yaml
     - ../vars/kanidm.yaml
   roles:
     - kanidm

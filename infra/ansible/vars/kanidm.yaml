@@ -3,44 +3,13 @@
 # Listed objects are created/updated; unlisted ones are left alone (built-ins exist).
 # A group entry with `state: absent` is deleted. A client with `purge_claim_maps: true` loses every
 # claim map it has that is not declared in its `claim_maps`.
-# This file is also the source of truth for Defguard users and groups (roles/defguard_config):
-# every person becomes a Defguard user (given_name/family_name are used only there), every
-# group a Defguard group with the same members.
 # OAuth2 client secrets are read back into inventory/host_vars/kanidm/secrets.sops.yaml
 # as kanidm_oauth2_secrets.<client>.
 
-kanidm_persons:
-  - name: lior
-    displayname: Lior Dux
-    mail: [lior.dux@develeap.com]
-    given_name: Lior    # Defguard profile only; Kanidm ignores these two keys
-    family_name: Dux
-
-# Every app has <app>-users (read/normal access) and <app>-admins (full access).
-# Both groups get the app's scopes; the app maps the `groups` claim to its roles.
-kanidm_groups:
-  - {name: argocd-users, members: []}
-  - {name: argocd-admins, members: [lior]}
-  - {name: grafana-users, members: []}
-  - {name: grafana-admins, members: [lior]}
-  - {name: longhorn-users, members: []}
-  - {name: longhorn-admins, members: [lior]}
-  - {name: zot-users, members: []}
-  - {name: zot-admins, members: [lior]}
-  - {name: hubble-users, members: []}
-  - {name: hubble-admins, members: [lior]}
-  - {name: kiali-users, members: []}
-  - {name: kiali-admins, members: [lior]}
-  - {name: defguard-users, members: []}
-  - {name: defguard-admins, members: [lior]}
-  # Teleport CE has no OIDC; these groups only show the portal bookmark and gate Defguard
-  # VPN access to it (mirrored into Defguard by roles/defguard_config).
-  - {name: teleport-users, members: []}
-  - {name: teleport-admins, members: [lior]}
-  - {name: semaphore-users, members: []}
-  - {name: semaphore-admins, members: [lior]}
-  - {name: homarr-users, members: []}
-  - {name: homarr-admins, members: [lior]}
+# People and groups live in vars/identities.yaml (shared with LLDAP and Defguard); load it
+# before this file.
+kanidm_persons: "{{ identity_persons }}"
+kanidm_groups: "{{ identity_groups }}"
 
 kanidm_oauth2_clients:
   - name: oauth2-proxy

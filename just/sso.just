@@ -1,7 +1,7 @@
 # SSO Operations - Kanidm (LXC 101) + oauth2-proxy (LXC 102)
 #
-# Persons, groups, group members, OAuth2 clients and logos are declared in
-# infra/ansible/vars/kanidm.yaml and reconciled by `just ansible-kanidm` (which
+# Persons, groups and group members are declared in infra/ansible/vars/identities.yaml,
+# OAuth2 clients and logos in infra/ansible/vars/kanidm.yaml; both are reconciled by `just ansible-kanidm` (which
 # also stores client secrets in host_vars/kanidm/secrets.sops.yaml). Members not
 # listed there are removed on the next run, so edit that file instead of using
 # the kanidm CLI. These recipes cover read-only and one-off operations only.

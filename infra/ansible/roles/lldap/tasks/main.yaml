@@ -51,3 +51,6 @@
   until: lldap_health.status == 200
   retries: 30
   delay: 3
+
+- name: Users and groups from vars/identities.yaml
+  ansible.builtin.import_tasks: identities.yaml
