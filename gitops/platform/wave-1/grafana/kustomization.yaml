@@ -4,7 +4,7 @@ resources:
   - virtualservice.yaml
 helmCharts:
   - name: &name grafana
-    repo: https://grafana.github.io/helm-charts
+    repo: oci://zot.opnsense.internal/ghcr.io/grafana/helm-charts
     version: 10.5.15
     releaseName: *name
     namespace: monitoring

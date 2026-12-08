@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 helmCharts:
   - name: &name cilium
-    repo: https://helm.cilium.io/
+    repo: oci://zot.opnsense.internal/quay.io/cilium/charts
     version: 1.20.5
     releaseName: *name
     namespace: kube-system
