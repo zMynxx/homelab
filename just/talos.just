@@ -4,8 +4,10 @@ TALOS_DIR      := justfile_directory() + "/infra/talos"
 
 SOPS_FILE      := HOMELAB_DIR + "/infra/tinyca/pki/pki-export/pki-export.sops.yaml"
 TALOSCONFIG    := TALOS_DIR + "/clusterconfig/talosconfig"
-CP_NODES       := "192.168.30.103,192.168.30.104,192.168.30.105"
-BOOTSTRAP_NODE := "192.168.30.103"
+# Control planes: Proxmox VMs (talos-cp-1..3); workers: TuringPi RK1s (turingpi-1/3/4)
+CP_NODES       := "192.168.30.110,192.168.30.111,192.168.30.112"
+WORKER_NODES   := "192.168.30.103,192.168.30.104,192.168.30.105"
+BOOTSTRAP_NODE := "192.168.30.110"
 VIP            := "192.168.30.99"
 
 # Generate Talos machine configs (decrypts TinyCA root CA + cluster secrets from SOPS, then runs talhelper)
@@ -64,27 +66,14 @@ talos-generate:
 
 	# talhelper 3.1.17 rejects VolumeConfig/ETCD; add it with talosctl (Talos 1.14 machinery).
 	# Running nodes reject it unless etcd already lives on a dedicated partition.
-	# RK1 control planes only: the selector needs an NVMe disk (the VMs have none) and
-	# workers run no etcd.
-	echo "Adding dedicated ETCD VolumeConfig..."
-	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-turingpi-*.yaml; do
-	  grep -q '^  type: controlplane' "$cfg" || continue
-	  talosctl machineconfig patch "$cfg" --patch @"{{TALOS_DIR}}/patches/etcd-volume.yaml" -o "$cfg"
-	done
-
 	echo "Done. Configs written to infra/talos/clusterconfig/"
 
 # Apply machine configs to all nodes (nodes must be in Talos maintenance mode)
-# Current static IPs are .103/.104/.105 on VLAN 30 (nodes flashed, in maintenance mode)
 talos-apply:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	for hostname in turingpi-1 turingpi-3 turingpi-4; do
-	  case "$hostname" in
-	    turingpi-1) ip="192.168.30.103" ;;
-	    turingpi-3) ip="192.168.30.104" ;;
-	    turingpi-4) ip="192.168.30.105" ;;
-	  esac
+	for pair in talos-cp-1:110 talos-cp-2:111 talos-cp-3:112 turingpi-1:103 turingpi-3:104 turingpi-4:105; do
+	  hostname=${pair%%:*}; ip="192.168.30.${pair##*:}"
 	  cfg="{{TALOS_DIR}}/clusterconfig/turingpi-${hostname}.yaml"
 	  echo "Applying config to $hostname ($ip)..."
 	  talosctl apply-config --insecure --nodes "$ip" --file "$cfg"
@@ -161,18 +150,22 @@ talos-etcd-defrag:
 	done
 	"${TC[@]}" -n {{CP_NODES}} etcd status
 
-# Rolling Talos upgrade (usage: just talos-upgrade v1.9.5)
+# Rolling Talos upgrade, one node at a time, control planes first (usage: just talos-upgrade v1.15.0).
+# Each node uses its own installer image from talconfig.yaml (VMs and RK1s differ).
+# Check `talosctl -n <ip> version` first and never re-run against a node already at target.
 talos-upgrade version:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	SCHEMATIC_ID=$(grep talosImageURL "{{TALOS_DIR}}/talconfig.yaml" | \
-	  head -1 | sed 's|.*factory.talos.dev/installer/||' | tr -d '"')
-	IMAGE="factory.talos.dev/installer/${SCHEMATIC_ID}:{{version}}"
-	echo "Upgrading all nodes to {{version}} (image: $IMAGE)"
-	for NODE in 192.168.30.103 192.168.30.104 192.168.30.105; do
-	  echo "Upgrading $NODE..."
+	python3 -I - "{{TALOS_DIR}}/talconfig.yaml" <<-'PY' | while read -r NODE IMAGE; do
+	import re, sys
+	s = open(sys.argv[1]).read()
+	nodes = re.findall(r"ipAddress: (\S+).*?\n    controlPlane: (\w+).*?talosImageURL: (\S+)", s, re.S)
+	for ip, cp, img in sorted(nodes, key=lambda n: n[1] != "true"):
+	    print(ip, img)
+	PY
+	  echo "Upgrading $NODE ($IMAGE:{{version}})..."
 	  talosctl --talosconfig "{{TALOSCONFIG}}" \
-	    -n "$NODE" upgrade --image "$IMAGE" --wait
+	    -n "$NODE" upgrade --image "$IMAGE:{{version}}" --wait
 	  echo "$NODE done."
 	done
 
@@ -180,11 +173,11 @@ talos-upgrade version:
 talos-reset:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	echo "WARNING: This wipes all 3 nodes. All cluster data will be lost."
+	echo "WARNING: This wipes all 6 nodes. All cluster data will be lost."
 	echo -n "Type 'yes' to confirm: "
 	read -r CONFIRM
 	[[ "$CONFIRM" == "yes" ]] || { echo "Aborted."; exit 1; }
-	for NODE in 192.168.30.103 192.168.30.104 192.168.30.105; do
+	for NODE in 192.168.30.110 192.168.30.111 192.168.30.112 192.168.30.103 192.168.30.104 192.168.30.105; do
 	  echo "Resetting $NODE..."
 	  talosctl --talosconfig "{{TALOSCONFIG}}" \
 	    -n "$NODE" reset --graceful=false --wait=false 2>/dev/null || true

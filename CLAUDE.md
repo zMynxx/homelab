@@ -20,11 +20,19 @@ just talos-upgrade v1.x.y # Rolling Talos OS upgrade (one node at a time, --wait
 **Target version**: v1.14.7  
 **Schematic**: `2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b076d7` (fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools)
 
-| Node | IP | Physical slot | Status as of 2026-11-30 |
-|---|---|---|---|
-| turingpi-1 | 192.168.30.103 | 1 | v1.14.7 — current |
-| turingpi-3 | 192.168.30.104 | 4 | v1.14.7 — current |
-| turingpi-4 | 192.168.30.105 | 3 | v1.14.7 — current |
+| Node | IP | Role | Where | Status as of 2026-12-08 |
+|---|---|---|---|---|
+| talos-cp-1 | 192.168.30.110 | control plane | Proxmox VM 110 (pve) | v1.14.7 |
+| talos-cp-2 | 192.168.30.111 | control plane | Proxmox VM 111 (pve) | v1.14.7 |
+| talos-cp-3 | 192.168.30.112 | control plane | Proxmox VM 112 (pve) | v1.14.7 |
+| turingpi-1 | 192.168.30.103 | worker | TuringPi slot 1 | v1.14.7 |
+| turingpi-3 | 192.168.30.104 | worker | TuringPi slot 4 | v1.14.7 |
+| turingpi-4 | 192.168.30.105 | worker | TuringPi slot 3 | v1.14.7 |
+
+Control planes moved from the RK1s to Proxmox VMs on 2026-12-08 (etcd + API server on SSD-backed
+`local-zfs`). The VMs are created by `just ansible-vm` (`infra/ansible/vars/vm.yaml`) and use their own
+Image Factory build (amd64 + `qemu-guest-agent`). **A pve reboot takes the whole control plane down**:
+schedule `just ansible-update --limit pve` (workloads keep running, nothing new is scheduled meanwhile).
 
 BMC: `192.168.30.102` (`turingpi.local`). Hostnames do not match physical slots (turingpi-3 is in slot 4, turingpi-4 in slot 3).
 
@@ -44,7 +52,7 @@ BMC: `192.168.30.102` (`turingpi.local`). Hostnames do not match physical slots 
 ```bash
 just talos-upgrade v1.14.7
 ```
-Verify after: `talosctl -n 192.168.30.103,192.168.30.104,192.168.30.105 version | grep -E "NODE|Tag"`
+Verify after: `talosctl -n 192.168.30.110,192.168.30.111,192.168.30.112,192.168.30.103,192.168.30.104,192.168.30.105 version | grep -E "NODE|Tag"`
 
 **If a node reverts to v1.13.6 again**:
 1. Check cert: `talosctl config info` — if expired, regenerate first
@@ -84,7 +92,7 @@ All policies in `gitops/infrastructure/kyverno-policies/` are `policies.kyverno.
 - `zot-image-rewrite` (MutatingPolicy) rewrites pod images to `zot.opnsense.internal/<registry>/<repo>`; pods only, so Argo sees no drift.
   `require-zot-images` reports (Audit) anything else.
 - Core infrastructure opts out with the namespace label `registry.homelab.internal/rewrite: disabled`
-  (`kyverno`, `istio-system`, `istio-ingress`, `spegel`; `kube-system` by name). Non-core apps live in their own namespaces (`kiali`, `hubble`).
+  (`kyverno`, `istio-system`, `istio-ingress`, `spegel`, `longhorn-system`; `kube-system` by name). Non-core apps live in their own namespaces (`kiali`, `hubble`).
 - Nodes reach zot through the Talos mirror for `zot.opnsense.internal` (Spegel, then `http://192.168.30.63:5000`); Argo CD's
   repo-server pulls Helm charts as `oci://zot.opnsense.internal/<registry>/<path>` through Caddy (it trusts Caddy's local CA).
 - New upstream registry → add it to `zot_sync_upstreams` (Ansible) **and** the `upstreams` list in `zot-image-rewrite.yaml`.
@@ -113,11 +121,11 @@ Not a networking or Cilium issue.
 6. Istio Ambient — ArgoCD app `istio` (`gitops/infrastructure/istio`, Helm charts from blob.istio.io; bump one minor at a time, then `kubectl -n istio-ingress rollout restart deploy/istio-ingressgateway`)
 
 ## Cluster Details
-- Nodes: turingpi-1 (192.168.30.103), turingpi-3 (192.168.30.104), turingpi-4 (192.168.30.105)
-- VIP: 192.168.30.99
+- Control planes: talos-cp-1..3 (192.168.30.110–112, Proxmox VMs); workers: turingpi-1/3/4 (192.168.30.103–105, RK1)
+- VIP: 192.168.30.99 (held by a control-plane VM)
 - Pod CIDR: 10.244.0.0/16
 - Service CIDR: 10.96.0.0/12
-- All nodes are control-plane (3-node cluster, no dedicated workers)
+- Control planes are tainted (`allowSchedulingOnControlPlanes: false`); workloads run on the RK1 workers
 - Talos config generated via `talhelper` from `infra/talos/talconfig.yaml`
 
 ## Secrets Management

@@ -4,10 +4,6 @@ cluster:
     # Expose etcd metrics on a dedicated port (used by Prometheus later)
     extraArgs:
       listen-metrics-urls: http://0.0.0.0:2381
-      # etcd runs on slow eMMC: defaults (100ms/1000ms) cause spurious leader
-      # elections under write load. Keep election-timeout = 10x heartbeat.
-      heartbeat-interval: "250"
-      election-timeout: "2500"
 ---
 # PodSecurity admission (Talos 1.14+: replaces .cluster.apiServer.admissionControl,
 # which is deprecated and mutually exclusive with this document).
