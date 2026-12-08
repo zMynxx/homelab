@@ -34,7 +34,8 @@ inventory/
 vars/
   lxc.yaml               # Proxmox containers (create-only, ctid = key)
   teleport.yaml          # Teleport cluster resources (roles, join tokens) applied with tctl create
-  kanidm.yaml            # Kanidm persons, groups, OAuth2 clients (secrets → host_vars/kanidm SOPS)
+  identities.yaml        # people, groups, service accounts: LLDAP (full reconcile), Kanidm, Defguard
+  kanidm.yaml            # Kanidm OAuth2 clients (secrets → host_vars/kanidm SOPS)
   routes.yaml            # desired Caddy routes
   adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
   dhcp.yaml              # dnsmasq settings, DHCP ranges, static hosts

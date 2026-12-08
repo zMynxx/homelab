@@ -1,0 +1,85 @@
+{#- LLDAP identity plan (JSON): vars/identities.yaml (wanted) vs the live directory
+    (lldap_live: GraphQL users + groups). Everything not wanted is deleted, except the admin
+    user and the built-in groups. -#}
+{#- People can carry an LLDAP-only `lldap_name`; members reference `name`, so map it -#}
+{%- set lldap_id = {} -%}
+{%- for p in identity_persons -%}{%- set _ = lldap_id.update({p.name: p.lldap_name | default(p.name)}) -%}{%- endfor -%}
+{%- set wanted_users = [] -%}
+{%- for p in identity_persons -%}
+{%-   set _ = wanted_users.append({'id': lldap_id[p.name], 'email': (p.mail | default([]) | first | default('')), 'displayName': p.displayname | default(p.name), 'firstName': p.given_name | default(''), 'lastName': p.family_name | default('')}) -%}
+{%- endfor -%}
+{%- for s in identity_service_accounts | default([]) -%}
+{%-   set _ = wanted_users.append({'id': s.name, 'email': s.mail | default(''), 'displayName': s.displayname | default(s.name), 'firstName': '', 'lastName': ''}) -%}
+{%- endfor -%}
+{#- first_name/last_name are LLDAP attributes: send the set ones, remove the empty ones -#}
+{%- for w in wanted_users -%}
+{%-   set attrs = [] -%}{%- set unset = [] -%}
+{%-   for key, attr in [('firstName', 'first_name'), ('lastName', 'last_name')] -%}
+{%-     if w[key] -%}{%- set _ = attrs.append({'name': attr, 'value': [w[key]]}) -%}{%- else -%}{%- set _ = unset.append(attr) -%}{%- endif -%}
+{%-   endfor -%}
+{%-   set _ = w.update({'attributes': attrs, 'unset': unset}) -%}
+{%- endfor -%}
+{%- set wanted_ids = wanted_users | map(attribute='id') | list -%}
+{%- set live_users = {} -%}
+{%- for u in lldap_live.users -%}{%- set _ = live_users.update({u.id: u}) -%}{%- endfor -%}
+
+{%- set users_create = [] -%}{%- set users_update = [] -%}{%- set users_delete = [] -%}
+{%- for w in wanted_users -%}
+{%-   if w.id not in live_users -%}
+{%-     set _ = users_create.append(w) -%}
+{%-   else -%}
+{%-     set l = live_users[w.id] -%}
+{%-     if (l.email | lower) != (w.email | lower) or l.displayName != w.displayName or l.firstName != w.firstName or l.lastName != w.lastName -%}
+{%-       set _ = users_update.append(w) -%}
+{%-     endif -%}
+{%-   endif -%}
+{%- endfor -%}
+{%- for id in live_users if id not in wanted_ids and id != lldap_admin_user -%}
+{%-   set _ = users_delete.append(id) -%}
+{%- endfor -%}
+
+{#- Wanted membership per managed group -#}
+{%- set wanted_members = {} -%}
+{%- for g in identity_groups if g.state | default('present') != 'absent' -%}
+{%-   set _ = wanted_members.update({g.name: g.members | default([]) | map('extract', lldap_id) | list}) -%}
+{%- endfor -%}
+{%- for b in lldap_builtin_groups -%}
+{%-   set _ = wanted_members.update({b: lldap_builtin_group_members[b] | default([]) | list}) -%}
+{%- endfor -%}
+{%- for s in identity_service_accounts | default([]) -%}
+{%-   for g in s.groups | default([]) -%}
+{%-     set _ = wanted_members[g].append(s.name) -%}
+{%-   endfor -%}
+{%- endfor -%}
+
+{%- set live_groups = {} -%}
+{%- for g in lldap_live.groups -%}{%- set _ = live_groups.update({g.displayName: g}) -%}{%- endfor -%}
+{%- set groups_create = [] -%}{%- set groups_delete = [] -%}
+{%- for name in wanted_members if name not in live_groups and name not in lldap_builtin_groups -%}
+{%-   set _ = groups_create.append(name) -%}
+{%- endfor -%}
+{%- for name, g in live_groups.items() if name not in wanted_members -%}
+{%-   set _ = groups_delete.append({'id': g.id, 'name': name}) -%}
+{%- endfor -%}
+
+{%- set members_add = [] -%}{%- set members_remove = [] -%}
+{%- for name, members in wanted_members.items() -%}
+{%-   set live = (live_groups[name].users | map(attribute='id') | list) if name in live_groups else [] -%}
+{%-   for u in members | unique if u not in live -%}
+{%-     set _ = members_add.append({'user': u, 'group': name}) -%}
+{%-   endfor -%}
+{%-   for u in live if u not in members and u not in users_delete -%}
+{%-     set _ = members_remove.append({'user': u, 'group': name}) -%}
+{%-   endfor -%}
+{%- endfor -%}
+{%- set lines = [] -%}
+{%- for u in users_create -%}{%- set _ = lines.append('create user ' ~ u.id) -%}{%- endfor -%}
+{%- for u in users_update -%}{%- set _ = lines.append('update user ' ~ u.id) -%}{%- endfor -%}
+{%- for g in groups_create -%}{%- set _ = lines.append('create group ' ~ g) -%}{%- endfor -%}
+{%- for m in members_add -%}{%- set _ = lines.append('add member ' ~ m.user ~ ' → ' ~ m.group) -%}{%- endfor -%}
+{%- for m in members_remove -%}{%- set _ = lines.append('remove member ' ~ m.user ~ ' → ' ~ m.group) -%}{%- endfor -%}
+{%- for u in users_delete -%}{%- set _ = lines.append('DELETE user ' ~ u) -%}{%- endfor -%}
+{%- for g in groups_delete -%}{%- set _ = lines.append('DELETE group ' ~ g.name) -%}{%- endfor -%}
+{{ {'lines': lines, 'users_create': users_create, 'users_update': users_update, 'users_delete': users_delete,
+    'groups_create': groups_create, 'groups_delete': groups_delete,
+    'members_add': members_add, 'members_remove': members_remove} | to_json }}

@@ -1,0 +1,226 @@
+---
+# Reconcile LLDAP users and groups from vars/identities.yaml through the GraphQL API (as the
+# admin, from inside the CT). Git is the source of truth: unlisted users and groups are deleted,
+# except the admin user and lldap_builtin_groups. People get no password (the admin sets one in
+# the UI); service accounts get theirs from SOPS via the LDAP password-modify operation.
+# Preview: just ansible-lldap --check (reads the live state, shows the plan, changes nothing).
+- name: Validate vars/identities.yaml
+  ansible.builtin.assert:
+    that:
+      # An empty or unloaded identities file would otherwise delete every user
+      - identity_persons | default([]) | length > 0
+      - (_lldap_ids | unique | length) == (_lldap_ids | length)
+      - (_lldap_uids | unique | length) == (_lldap_uids | length)
+      - lldap_admin_user not in _lldap_uids
+      - (identity_groups | map(attribute='members') | flatten | difference(_lldap_names)) == []
+      - (identity_service_accounts | default([]) | map(attribute='groups') | flatten
+          | difference(identity_groups | map(attribute='name')) | difference(lldap_builtin_groups)) == []
+      - (identity_service_accounts | default([]) | map(attribute='name')
+          | difference(lldap_service_passwords.keys())) == []
+    fail_msg: >-
+      vars/identities.yaml is invalid: it needs at least one person; names must be unique and not
+      '{{ lldap_admin_user }}' (lldap_name included); group members must be declared persons;
+      service-account groups must exist; every service account needs
+      lldap_secret_service_passwords.<name> in host_vars/lldap SOPS.
+    quiet: true
+  vars:
+    _lldap_names: "{{ identity_persons | default([]) | map(attribute='name') | list }}"
+    _lldap_sa_names: "{{ identity_service_accounts | default([]) | map(attribute='name') | list }}"
+    _lldap_ids: "{{ [_lldap_names, _lldap_sa_names] | flatten }}"
+    # LLDAP user IDs: lldap_name when set
+    _lldap_person_uids: >-
+      {{ identity_persons | default([]) | map(attribute='lldap_name', default=None)
+         | zip(_lldap_names) | map('select') | map('first') | list }}
+    _lldap_uids: "{{ [_lldap_person_uids, _lldap_sa_names] | flatten }}"
+
+- name: Log in to the LLDAP API
+  ansible.builtin.uri:
+    url: "{{ lldap_api_url }}/auth/simple/login"
+    method: POST
+    body_format: json
+    body: {username: "{{ lldap_admin_user }}", password: "{{ lldap_admin_password }}"}
+  register: lldap_login
+  no_log: true
+  check_mode: false
+
+- name: Reconcile through the GraphQL API
+  module_defaults:
+    ansible.builtin.uri:
+      url: "{{ lldap_api_url }}/api/graphql"
+      method: POST
+      headers: {Authorization: "Bearer {{ lldap_login.json.token }}"}
+      body_format: json
+  block:
+    - name: Read live users and groups
+      ansible.builtin.uri:
+        body:
+          query: >-
+            { users { id email displayName firstName lastName }
+              groups { id displayName users { id } } }
+      register: lldap_read
+      failed_when: lldap_read.status != 200 or lldap_read.json.errors is defined
+      check_mode: false
+
+    - name: Plan the identity changes
+      ansible.builtin.set_fact:
+        lldap_plan: "{{ lookup('ansible.builtin.template', 'identities_plan.j2') | from_json }}"
+      vars:
+        lldap_live: "{{ lldap_read.json.data }}"
+
+    - name: Show the plan
+      ansible.builtin.debug:
+        msg: "{{ lldap_plan.lines if lldap_plan.lines else 'LLDAP identities already match vars/identities.yaml' }}"
+
+    - name: Create groups
+      register: lldap_result
+      failed_when: lldap_result.status != 200 or lldap_result.json.errors is defined
+      changed_when: true
+      ansible.builtin.uri:
+        body:
+          query: "mutation($name: String!) { createGroup(name: $name) { id } }"
+          variables: {name: "{{ item }}"}
+      loop: "{{ lldap_plan.groups_create }}"
+
+    - name: Create users
+      register: lldap_result
+      failed_when: lldap_result.status != 200 or lldap_result.json.errors is defined
+      changed_when: true
+      ansible.builtin.uri:
+        body:
+          query: "mutation($user: CreateUserInput!) { createUser(user: $user) { id } }"
+          variables:
+            user: "{{ {'id': item.id, 'displayName': item.displayName, 'attributes': item.attributes}
+                      | combine({'email': item.email} if item.email else {}) }}"
+      loop: "{{ lldap_plan.users_create }}"
+      loop_control: {label: "{{ item.id }}"}
+
+    - name: Update users
+      register: lldap_result
+      failed_when: lldap_result.status != 200 or lldap_result.json.errors is defined
+      changed_when: true
+      ansible.builtin.uri:
+        body:
+          query: "mutation($user: UpdateUserInput!) { updateUser(user: $user) { ok } }"
+          variables:
+            user: "{{ {'id': item.id, 'displayName': item.displayName,
+                       'insertAttributes': item.attributes, 'removeAttributes': item.unset}
+                      | combine({'email': item.email} if item.email else {}) }}"
+      loop: "{{ lldap_plan.users_update }}"
+      loop_control: {label: "{{ item.id }}"}
+
+    # Group IDs, including the groups created above
+    - name: Re-read groups
+      ansible.builtin.uri:
+        body: {query: "{ groups { id displayName } }"}
+      changed_when: false
+      check_mode: false
+      register: lldap_groups_read
+
+    - name: Add group members
+      register: lldap_result
+      failed_when: lldap_result.status != 200 or lldap_result.json.errors is defined
+      changed_when: true
+      ansible.builtin.uri:
+        body:
+          query: "mutation($u: String!, $g: Int!) { addUserToGroup(userId: $u, groupId: $g) { ok } }"
+          variables: {u: "{{ item.user }}", g: "{{ _lldap_group_ids[item.group] | default(0) }}"}
+      vars: &lldap_group_ids
+        # Groups created in check mode have no ID yet (the mutation is skipped anyway)
+        _lldap_group_ids: "{{ lldap_groups_read.json.data.groups | items2dict(key_name='displayName', value_name='id') }}"
+      loop: "{{ lldap_plan.members_add }}"
+      loop_control: {label: "{{ item.user }} → {{ item.group }}"}
+
+    - name: Remove group members
+      register: lldap_result
+      failed_when: lldap_result.status != 200 or lldap_result.json.errors is defined
+      changed_when: true
+      ansible.builtin.uri:
+        body:
+          query: "mutation($u: String!, $g: Int!) { removeUserFromGroup(userId: $u, groupId: $g) { ok } }"
+          variables: {u: "{{ item.user }}", g: "{{ _lldap_group_ids[item.group] | default(0) }}"}
+      vars: *lldap_group_ids
+      loop: "{{ lldap_plan.members_remove }}"
+      loop_control: {label: "{{ item.user }} ✕ {{ item.group }}"}
+
+    - name: Delete users not in vars/identities.yaml
+      register: lldap_result
+      failed_when: lldap_result.status != 200 or lldap_result.json.errors is defined
+      changed_when: true
+      ansible.builtin.uri:
+        body:
+          query: "mutation($u: String!) { deleteUser(userId: $u) { ok } }"
+          variables: {u: "{{ item }}"}
+      loop: "{{ lldap_plan.users_delete }}"
+
+    - name: Delete groups not in vars/identities.yaml
+      register: lldap_result
+      failed_when: lldap_result.status != 200 or lldap_result.json.errors is defined
+      changed_when: true
+      ansible.builtin.uri:
+        body:
+          query: "mutation($g: Int!) { deleteGroup(groupId: $g) { ok } }"
+          variables: {g: "{{ item.id }}"}
+      loop: "{{ lldap_plan.groups_delete }}"
+      loop_control: {label: "{{ item.name }}"}
+
+# Service-account passwords (SOPS). The GraphQL API can't set passwords, so use the LDAP
+# password-modify operation; secrets go through stdin or a root-only file, never argv.
+- name: Install the LDAP client tools
+  ansible.builtin.apt:
+    name: ldap-utils
+    state: present
+
+- name: Check service-account passwords
+  ansible.builtin.command:
+    cmd: >-
+      ldapwhoami -x -H ldap://127.0.0.1:{{ lldap_ldap_port }}
+      -D uid={{ item.name }},ou=people,{{ lldap_base_dn }} -y /dev/stdin
+    stdin: "{{ lldap_service_passwords[item.name] }}"
+    stdin_add_newline: false
+  register: lldap_sa_bind
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ identity_service_accounts | default([]) }}"
+  loop_control: {label: "{{ item.name }}"}
+  no_log: true
+
+- name: Set service-account passwords
+  when: _lldap_sa_unset | length > 0
+  vars:
+    _lldap_sa_unset: "{{ lldap_sa_bind.results | rejectattr('rc', 'eq', 0) | map(attribute='item.name') | list }}"
+  block:
+    - name: Create the staging directory (root-only)
+      ansible.builtin.file:
+        path: /run/lldap-ansible
+        state: directory
+        mode: "0700"
+
+    - name: Stage the admin bind password
+      ansible.builtin.copy:
+        dest: /run/lldap-ansible/{{ lldap_admin_user }}
+        content: "{{ lldap_admin_password }}"
+        mode: "0600"
+      no_log: true
+
+    - name: Stage the new service-account passwords
+      ansible.builtin.copy:
+        dest: "/run/lldap-ansible/{{ item }}"
+        content: "{{ lldap_service_passwords[item] }}"
+        mode: "0600"
+      loop: "{{ _lldap_sa_unset }}"
+      no_log: true
+
+    - name: Set the password with ldappasswd
+      ansible.builtin.command:
+        cmd: >-
+          ldappasswd -x -H ldap://127.0.0.1:{{ lldap_ldap_port }}
+          -D uid={{ lldap_admin_user }},ou=people,{{ lldap_base_dn }} -y /run/lldap-ansible/{{ lldap_admin_user }}
+          -T /run/lldap-ansible/{{ item }} uid={{ item }},ou=people,{{ lldap_base_dn }}
+      changed_when: true
+      loop: "{{ _lldap_sa_unset }}"
+  always:
+    - name: Remove the staged passwords
+      ansible.builtin.file:
+        path: /run/lldap-ansible
+        state: absent

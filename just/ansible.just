@@ -51,7 +51,7 @@ ansible-teleport *ARGS:
 ansible-homarr *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/homarr.yaml --diff {{ARGS}}
 
-# Configure LLDAP (LXC 109, community-scripts install): config + admin password from SOPS
+# Configure LLDAP (LXC 109, community-scripts install): config, admin from SOPS, users/groups from vars/identities.yaml (--check previews)
 ansible-lldap *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lldap.yaml --diff {{ARGS}}
 

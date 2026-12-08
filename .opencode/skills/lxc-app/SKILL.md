@@ -70,9 +70,10 @@ no PKCE, RS256-only, or required name claims. Search the app's docs if needed.
 
 ## 3. Kanidm identity (skip for SSO mode none)
 
-In `vars/kanidm.yaml`:
-- Add the groups `{name: <app>-users, members: []}` and `{name: <app>-admins, members: [lior]}`.
-- Add the client to `kanidm_oauth2_clients`:
+- In `vars/identities.yaml` (shared by LLDAP, Kanidm and Defguard), add the groups
+  `{name: <app>-users, members: []}` and `{name: <app>-admins, members: [lior]}`.
+  `just ansible-lldap` creates them in LLDAP too.
+- In `vars/kanidm.yaml`, add the client to `kanidm_oauth2_clients`:
   ```yaml
   - name: <app>
     displayname: <App>
@@ -183,7 +184,7 @@ in `vars/defguard_config.yaml` for a Caddy-fronted app. The `vpn: true` on the r
 
 The OPNsense `opt3` (wg0) rule hands everything to the Defguard ACL anchor, so
 `vars/firewall.yaml` needs no change. Don't add Defguard groups by hand either: the role
-mirrors every `kanidm_groups` entry.
+mirrors every `identity_groups` entry (`vars/identities.yaml`).
 
 - The `Caddy` destination opens every Caddy-fronted site, not just this app. What limits
   access per site is the route's `vpn: true` and the app's own OIDC login. Say this in the
@@ -270,8 +271,9 @@ If the user closes the PR without merging, ask before removing the worktree.
 - Kanidm 1.12 enforces PKCE and signs ID tokens with ES256. Many apps need
   `pkce: false` and/or `legacy_crypto: true`.
 - Kanidm's `groups` claim contains SPNs (`<group>@kanidm.opnsense.internal`), not bare names.
-- Kanidm group members are reconciled from `vars/kanidm.yaml`, so imperative
-  `kanidm group add-members` changes get reverted. `just/sso.just` only has read-only
+- Group members are reconciled from `vars/identities.yaml`, so imperative
+  `kanidm group add-members` or LLDAP UI changes get reverted. LLDAP also deletes users and
+  groups that aren't listed there. `just/sso.just` only has read-only
   recipes, credential reset and `sso-rotate-secret`.
 - Containers are unprivileged and use the `pct exec` connection with no SSH inside.
   Kernel NFS servers and some device access won't work.
