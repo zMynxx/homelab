@@ -74,6 +74,11 @@ caddy_routes:
     upstream: http://192.168.30.67:7575
     vpn: true
 
+  # LLDAP web UI in LXC 109. No OIDC: LLDAP's own login (admin + users' self-service
+  # password change). LDAP clients bind to ldap://192.168.30.68:3890 directly.
+  - host: lldap
+    upstream: http://192.168.30.68:17170
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

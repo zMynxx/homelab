@@ -93,3 +93,12 @@ lxc_containers:
     memory: 2048
     disk: 8
     hwaddr: BC:24:11:18:DD:8B
+
+  - ctid: 109
+    hostname: lldap
+    description: LLDAP — lightweight LDAP user directory (planned Keycloak backend) — community-scripts
+    community_script: lldap
+    cores: 1
+    memory: 512
+    disk: 4
+    hwaddr: BC:24:11:44:67:44

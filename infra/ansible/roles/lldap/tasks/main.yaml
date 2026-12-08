@@ -1,0 +1,53 @@
+---
+# The community script starts lldap with the package's sample config (key_seed
+# "RanD0m STR1ng", admin password "password"). LLDAP refuses to start once the key seed
+# changes, so on first configure drop the fresh DB (it only holds that default admin) and
+# let lldap recreate it with our seed and admin password.
+- name: Check for the package's sample key seed
+  ansible.builtin.command:
+    cmd: grep -qF 'key_seed = "{{ lldap_default_key_seed }}"' {{ lldap_config_file }}
+  register: lldap_sample_seed
+  changed_when: false
+  failed_when: lldap_sample_seed.rc > 1
+  check_mode: false
+
+- name: Reset the untouched sample install
+  when: lldap_sample_seed.rc == 0
+  block:
+    - name: Stop lldap
+      ansible.builtin.systemd_service:
+        name: lldap
+        state: stopped
+
+    - name: Remove the sample database
+      ansible.builtin.file:
+        path: "{{ lldap_data_dir }}/{{ item }}"
+        state: absent
+      loop: [users.db, users.db-shm, users.db-wal]
+
+- name: Write lldap_config.toml
+  ansible.builtin.template:
+    src: lldap_config.toml.j2
+    dest: "{{ lldap_config_file }}"
+    owner: lldap
+    group: lldap
+    mode: "0600"
+  no_log: true
+  notify: Restart lldap
+
+- name: Start lldap
+  ansible.builtin.systemd_service:
+    name: lldap
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for lldap to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ lldap_http_port }}/health"
+  register: lldap_health
+  until: lldap_health.status == 200
+  retries: 30
+  delay: 3

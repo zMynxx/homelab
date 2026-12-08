@@ -1,0 +1,21 @@
+---
+# Config for the community-scripts install (apt package lldap from the Masgalor OBS repo:
+# /usr/bin/lldap, /etc/lldap/lldap_config.toml, SQLite DB in /var/lib/lldap, systemd unit
+# lldap running as user lldap). No OIDC: LLDAP is an LDAP directory with its own web UI login.
+lldap_http_port: 17170
+lldap_ldap_port: 3890
+lldap_config_file: /etc/lldap/lldap_config.toml
+lldap_data_dir: /var/lib/lldap
+lldap_external_url: "https://lldap.{{ homelab_domain }}"
+# opnsense.internal -> dc=opnsense,dc=internal. Changing it after users exist renames every DN.
+lldap_base_dn: "dc={{ homelab_domain.split('.') | join(',dc=') }}"
+lldap_admin_user: admin
+lldap_admin_email: "admin@{{ homelab_domain }}"
+# From inventory/host_vars/lldap/secrets.sops.yaml. Never change lldap_key_seed once users
+# have passwords: it derives the key that encrypts them, and LLDAP refuses to start on a change.
+lldap_admin_password: "{{ lldap_secret_admin_password }}"
+lldap_jwt_secret: "{{ lldap_secret_jwt_secret }}"
+lldap_key_seed: "{{ lldap_secret_key_seed }}"
+# The package's insecure sample seed. Seeing it in the live config means the install is
+# still untouched (only the default admin exists).
+lldap_default_key_seed: "RanD0m STR1ng"

@@ -1,0 +1,5 @@
+---
+- name: Restart lldap
+  ansible.builtin.systemd_service:
+    name: lldap
+    state: restarted
