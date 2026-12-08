@@ -43,6 +43,10 @@ ansible-zot *ARGS:
 ansible-teleport *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport.yaml --diff {{ARGS}}
 
+# Configure Homarr (LXC 108, community-scripts install): app dashboard with Kanidm OIDC
+ansible-homarr *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/homarr.yaml --diff {{ARGS}}
+
 # Install + join the Teleport SSH agent on hosts in the teleport_agents group (e.g. just ansible-teleport-agent --limit zot)
 ansible-teleport-agent *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport-agent.yaml --diff {{ARGS}}

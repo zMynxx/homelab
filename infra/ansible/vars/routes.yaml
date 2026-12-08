@@ -68,6 +68,12 @@ caddy_routes:
     upstream: http://192.168.30.66:3000
     vpn: true
 
+  # Homarr app dashboard in LXC 108 with native Kanidm OIDC (nginx on 7575 fronts
+  # Next.js and its /websockets).
+  - host: homarr
+    upstream: http://192.168.30.67:7575
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

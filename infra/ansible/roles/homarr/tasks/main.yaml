@@ -1,0 +1,54 @@
+---
+# Kanidm's cert is signed by Caddy's local CA (TinyCA is still down). Homarr's OIDC
+# client trusts the root CAs in this dir, not the system store. Update this file when
+# Caddy switches to a TinyCA cert.
+- name: Create the trusted certificates directory
+  ansible.builtin.file:
+    path: "{{ homarr_trusted_certificates_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Trust the Caddy local CA for the Kanidm issuer
+  ansible.builtin.copy:
+    src: caddy-local-ca.crt
+    dest: "{{ homarr_trusted_certificates_dir }}/caddy-local-ca.crt"
+    mode: "0644"
+  notify: Restart homarr
+
+# Edit single keys: the install script generated SECRET_ENCRYPTION_KEY in this file,
+# and losing it makes the stored integration secrets unreadable.
+- name: Configure Kanidm OIDC in homarr.env
+  ansible.builtin.lineinfile:
+    path: "{{ homarr_env_file }}"
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}='{{ item.value }}'"
+    mode: "0600"
+  loop:
+    - {key: AUTH_PROVIDERS, value: oidc}
+    - {key: AUTH_OIDC_ISSUER, value: "{{ homarr_oidc_issuer }}"}
+    - {key: AUTH_OIDC_CLIENT_ID, value: "{{ homarr_oidc_client_id }}"}
+    - {key: AUTH_OIDC_CLIENT_SECRET, value: "{{ homarr_oidc_client_secret }}"}
+    - {key: AUTH_OIDC_CLIENT_NAME, value: Kanidm}
+    - {key: AUTH_OIDC_AUTO_LOGIN, value: "true"}
+    - {key: HOMARR_TRUSTED_PROXIES, value: "{{ homarr_trusted_proxies | join(',') }}"}
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+  notify: Restart homarr
+
+- name: Start Homarr
+  ansible.builtin.systemd_service:
+    name: homarr
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Homarr to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ homarr_port }}/api/health/live"
+  register: homarr_live
+  until: homarr_live.status == 200
+  retries: 30
+  delay: 3
