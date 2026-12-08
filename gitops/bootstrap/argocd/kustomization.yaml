@@ -3,7 +3,7 @@ kind: Kustomization
 namespace: argocd
 helmCharts:
   - name: &name argo-cd
-    repo: https://argoproj.github.io/argo-helm
+    repo: oci://zot.opnsense.internal/ghcr.io/argoproj/argo-helm
     version: 10.20.2
     releaseName: argocd
     namespace: argocd

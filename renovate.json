@@ -23,6 +23,11 @@
   ],
   "packageRules": [
     {
+      "description": "Images and charts pulled through zot (zot.opnsense.internal/<registry>/<repo>): look up the real upstream",
+      "matchPackageNames": ["zot.opnsense.internal/**"],
+      "overridePackageName": "{{{replace 'zot\\.opnsense\\.internal/' '' packageName}}}"
+    },
+    {
       "description": "Major updates need explicit approval from the Dependency Dashboard",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
