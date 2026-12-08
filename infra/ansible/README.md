@@ -53,7 +53,7 @@ roles/
   proxmox_lxc/           # create missing containers from a template, start, wait for DHCP
   kanidm/                # Kanidm via Podman Quadlet; recover admin passwords into SOPS
   oauth2_proxy/          # config.toml for the community-scripts oauth2-proxy install
-  zot/                   # config.json for the community-scripts zot install (no CVE scan, disk storage)
+  zot/                   # config.json for the community-scripts zot install (Trivy CVE scan, disk storage)
   defguard/              # Defguard Core 2.2.1 (apt repo, PostgreSQL, systemd)
   defguard_config/       # Defguard Core config via REST API (GET → compare → PUT on diff; ACL apply step)
   defguard_edge/         # public Defguard Edge 2.2.1 + Caddy with caddy-dns/dynu (apt repo, systemd)
