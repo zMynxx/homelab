@@ -13,7 +13,6 @@ additionalApiServerCertSans:
   - turingpi.homelab.internal
 patches:
   - patches/all-nodes.yaml
-  - patches/nvme-storage.yaml
   - patches/spegel-containerd.yaml
 controlPlane:
   patches:
@@ -35,6 +34,8 @@ nodes:
     nodeLabels:
       node-role: standard
       topology.kubernetes.io/zone: slot-1
+    patches:
+      - patches/nvme-storage.yaml
 
   - hostname: turingpi-3
     ipAddress: 192.168.30.104 # Mac Adress: 86:7c:01:bc:03:e2
@@ -52,6 +53,8 @@ nodes:
     nodeLabels:
       node-role: standard
       topology.kubernetes.io/zone: slot-3
+    patches:
+      - patches/nvme-storage.yaml
 
   - hostname: turingpi-4
     ipAddress: 192.168.30.105 # Mac Adress: 16:98:62:87:6e:1b
@@ -69,3 +72,59 @@ nodes:
     nodeLabels:
       node-role: heavy
       topology.kubernetes.io/zone: slot-4
+    patches:
+      - patches/nvme-storage.yaml
+
+  # Control-plane VMs on Proxmox (pve). They take over etcd and the API server from the
+  # RK1s one at a time (talos-masters-in-proxmox plan). Tainted so only system DaemonSets
+  # run here while allowSchedulingOnControlPlanes is still true.
+  - hostname: talos-cp-1
+    ipAddress: 192.168.30.110 # MAC Address: bc:24:11:7a:1c:10 (Proxmox VM)
+    controlPlane: true
+    # amd64 + siderolabs/qemu-guest-agent
+    talosImageURL: factory.talos.dev/installer/ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515
+    installDisk: /dev/sda
+    networkInterfaces:
+      - deviceSelector:
+          physical: true
+        dhcp: true
+        vip:
+          ip: 192.168.30.99
+    nodeLabels:
+      topology.kubernetes.io/zone: pve
+    nodeTaints:
+      node-role.kubernetes.io/control-plane: ":NoSchedule"
+
+  - hostname: talos-cp-2
+    ipAddress: 192.168.30.111 # MAC Address: bc:24:11:7a:1c:11 (Proxmox VM)
+    controlPlane: true
+    # amd64 + siderolabs/qemu-guest-agent
+    talosImageURL: factory.talos.dev/installer/ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515
+    installDisk: /dev/sda
+    networkInterfaces:
+      - deviceSelector:
+          physical: true
+        dhcp: true
+        vip:
+          ip: 192.168.30.99
+    nodeLabels:
+      topology.kubernetes.io/zone: pve
+    nodeTaints:
+      node-role.kubernetes.io/control-plane: ":NoSchedule"
+
+  - hostname: talos-cp-3
+    ipAddress: 192.168.30.112 # MAC Address: bc:24:11:7a:1c:12 (Proxmox VM)
+    controlPlane: true
+    # amd64 + siderolabs/qemu-guest-agent
+    talosImageURL: factory.talos.dev/installer/ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515
+    installDisk: /dev/sda
+    networkInterfaces:
+      - deviceSelector:
+          physical: true
+        dhcp: true
+        vip:
+          ip: 192.168.30.99
+    nodeLabels:
+      topology.kubernetes.io/zone: pve
+    nodeTaints:
+      node-role.kubernetes.io/control-plane: ":NoSchedule"

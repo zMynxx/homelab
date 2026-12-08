@@ -27,6 +27,10 @@ ansible-update *ARGS:
 ansible-update-check *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/maintenance.yaml --diff --check {{ARGS}}
 
+# Create Proxmox VMs listed in infra/ansible/vars/vm.yaml (one at a time: -e vm_names=talos-cp-1)
+ansible-vm *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/vm.yaml --diff {{ARGS}}
+
 # Create LXC containers listed in infra/ansible/vars/lxc.yaml
 ansible-lxc *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lxc.yaml --diff {{ARGS}}
