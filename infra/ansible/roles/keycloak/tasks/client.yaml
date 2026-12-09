@@ -106,6 +106,9 @@
             - {parent: "{{ keycloak_gate_alias }}-deny", provider: deny-access-authenticator}
           loop_control: {label: "{{ item.parent }}: {{ item.provider }}"}
 
+        - name: Refresh the admin token (gate requirements)
+          ansible.builtin.include_tasks: client_token.yaml
+
         - name: Read the gate executions
           when: not ansible_check_mode   # the flow above only exists after a real run
           ansible.builtin.uri:
@@ -151,6 +154,30 @@
           ansible.builtin.uri:
             url: "{{ keycloak_realm_api }}/authentication/flows"
           register: keycloak_flows_read
+      # A half-built flow would be skipped next time (create-only): remove it, then fail
+      rescue:
+        - name: Refresh the admin token (cleanup)
+          ansible.builtin.include_tasks: client_token.yaml
+
+        - name: Find the half-built gate flow
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows"
+          register: keycloak_flows_cleanup
+
+        - name: Delete the half-built gate flow
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ item.id }}"
+            method: DELETE
+            status_code: 204
+          loop: "{{ keycloak_flows_cleanup.json | selectattr('alias', 'eq', keycloak_gate_alias) }}"
+          loop_control: {label: "{{ item.alias }}"}
+
+        - name: Stop after cleaning up
+          ansible.builtin.fail:
+            msg: "Building {{ keycloak_gate_alias }} failed and the partial flow was deleted; fix the error above and re-run."
+
+    - name: Refresh the admin token (client)
+      ansible.builtin.include_tasks: client_token.yaml
 
     - name: Read the client
       ansible.builtin.uri:
@@ -204,6 +231,9 @@
         - keycloak_client_drift | length > 0 or keycloak_secret_read.json.value | default('') != keycloak_client_secret
       no_log: true
 
+    - name: Refresh the admin token (scopes and role)
+      ansible.builtin.include_tasks: client_token.yaml
+
     - name: Read the client's default scopes
       ansible.builtin.uri:
         url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/default-client-scopes"
@@ -253,6 +283,9 @@
       register: keycloak_access_read
       check_mode: false
       when: keycloak_client is not none
+
+    - name: Refresh the admin token (group grants)
+      ansible.builtin.include_tasks: client_token.yaml
 
     - name: Read the realm groups
       ansible.builtin.uri:
