@@ -9,7 +9,7 @@
     method: POST
     body_format: form-urlencoded
     body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
-    status_code: [200, 401]   # 401 only in check mode before the first apply (tmpadm is used)
+    status_code: [200, 400, 401]   # only in check mode before the first apply (tmpadm is used)
   register: keycloak_realm_login
   check_mode: false
   no_log: true
@@ -23,7 +23,8 @@
                     else keycloak_tmpadm_login.json.access_token }}
       body_format: json
   vars:
-    keycloak_ldap: "{{ keycloak_ldap_read.json | default([]) | first | default(None) }}"
+    # Lookups answer 404 (with an error object) until the realm exists: trust only 200
+    keycloak_ldap: "{{ (keycloak_ldap_read.json if keycloak_ldap_read.status | default(0) == 200 else []) | first | default(None) }}"
     # Placeholder until the provider exists (first check-mode run); those calls are skipped then
     keycloak_ldap_id: "{{ (keycloak_ldap or {}).id | default('pending') }}"
     keycloak_mappers_url: >-
@@ -41,14 +42,14 @@
       {%- endfor -%}{{ d }}
     keycloak_mapper_plan: >-
       {%- set live = keycloak_mappers_read.json | default([]) -%}
-      {%- set plan = {'create': [], 'update': [], 'delete': []} -%}
+      {%- set plan = {'create': [], 'change': [], 'delete': []} -%}
       {%- for m in keycloak_ldap_mappers -%}
       {%-   set l = live | selectattr('name', 'eq', m.name) | list -%}
       {%-   if not l -%}{%- set _ = plan.create.append(m) -%}
       {%-   elif l[0].providerId != m.providerId -%}{%- set _ = plan.delete.append(l[0]) -%}{%- set _ = plan.create.append(m) -%}
       {%-   else -%}
       {%-     set merged = l[0].config | combine(m.config) -%}
-      {%-     if merged != l[0].config -%}{%- set _ = plan.update.append(l[0] | combine({'config': merged})) -%}{%- endif -%}
+      {%-     if merged != l[0].config -%}{%- set _ = plan.change.append(l[0] | combine({'config': merged})) -%}{%- endif -%}
       {%-   endif -%}
       {%- endfor -%}
       {%- for l in live if l.name not in keycloak_ldap_mappers | map(attribute='name') -%}
@@ -101,7 +102,7 @@
           config: "{{ keycloak_ldap_config | combine({'bindCredential': [keycloak_ldap_bind_password]}) }}"
         status_code: 201
       changed_when: true
-      when: keycloak_ldap_read.json | default([]) | length == 0
+      when: keycloak_ldap is none
       no_log: true
 
     - name: Re-read the LLDAP provider
@@ -173,7 +174,7 @@
         body: "{{ item }}"
         status_code: 204
       changed_when: true
-      loop: "{{ keycloak_mapper_plan.update }}"
+      loop: "{{ keycloak_mapper_plan.change }}"
       loop_control: {label: "{{ item.name }}"}
 
     - name: Delete mappers not in keycloak_ldap_mappers
@@ -200,7 +201,9 @@
         body: "{{ keycloak_groups_scope }}"
         status_code: 201
       changed_when: true
-      when: keycloak_scopes_read.json | default([]) | selectattr('name', 'eq', 'groups') | list | length == 0
+      when: >-
+        (keycloak_scopes_read.json if keycloak_scopes_read.status == 200 else [])
+        | selectattr('name', 'eq', 'groups') | list | length == 0
 
     - name: Re-read the LLDAP mappers for the sync
       ansible.builtin.uri:

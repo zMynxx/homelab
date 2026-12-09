@@ -8,13 +8,15 @@
     method: POST
     body_format: form-urlencoded
     body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
-    status_code: [200, 401]
+    status_code: [200, 400, 401]   # bad credentials: 400 invalid_grant (Keycloak 26), 401 before
   register: keycloak_admin_login
   check_mode: false
   no_log: true
 
+# Tasks in the block must not re-register keycloak_admin_login: the block's `when` is
+# evaluated again for each of them.
 - name: Bootstrap the SOPS admin from tmpadm
-  when: keycloak_admin_login.status == 401
+  when: keycloak_admin_login.status != 200
   block:
     - name: Read the script's temporary admin
       ansible.builtin.slurp:
@@ -87,14 +89,14 @@
         method: POST
         body_format: form-urlencoded
         body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
-      register: keycloak_admin_login
+      register: keycloak_new_admin_login
       no_log: true
 
     - name: Look up tmpadm
       when: not ansible_check_mode   # needs the admin created above
       ansible.builtin.uri:
         url: "{{ keycloak_api_url }}/admin/realms/master/users?username=tmpadm&exact=true"
-        headers: {Authorization: "Bearer {{ keycloak_admin_login.json.access_token }}"}
+        headers: {Authorization: "Bearer {{ keycloak_new_admin_login.json.access_token }}"}
       register: keycloak_tmpadm_lookup
 
     - name: Delete tmpadm
@@ -102,7 +104,7 @@
       ansible.builtin.uri:
         url: "{{ keycloak_api_url }}/admin/realms/master/users/{{ item.id }}"
         method: DELETE
-        headers: {Authorization: "Bearer {{ keycloak_admin_login.json.access_token }}"}
+        headers: {Authorization: "Bearer {{ keycloak_new_admin_login.json.access_token }}"}
         status_code: 204
       changed_when: true
       loop: "{{ keycloak_tmpadm_lookup.json }}"
