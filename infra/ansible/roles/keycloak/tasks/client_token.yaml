@@ -1,0 +1,14 @@
+---
+# Fresh admin token for the client reconcile. Master admin tokens live 60 s and every call
+# through pct exec takes seconds, so client.yaml refreshes before each segment.
+- name: Refresh the admin token
+  ansible.builtin.uri:
+    url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+    method: POST
+    headers: {}
+    body_format: form-urlencoded
+    body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+    validate_certs: "{{ keycloak_api_validate_certs }}"
+  register: keycloak_client_login
+  check_mode: false
+  no_log: true

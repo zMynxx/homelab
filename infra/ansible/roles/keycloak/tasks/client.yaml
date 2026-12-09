@@ -8,6 +8,7 @@
     method: POST
     body_format: form-urlencoded
     body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+    validate_certs: "{{ keycloak_api_validate_certs }}"
   register: keycloak_client_login
   check_mode: false
   no_log: true
@@ -17,6 +18,7 @@
     ansible.builtin.uri:
       headers: {Authorization: "Bearer {{ keycloak_client_login.json.access_token }}"}
       body_format: json
+      validate_certs: "{{ keycloak_api_validate_certs }}"
   vars:
     keycloak_realm_api: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
     keycloak_gate_alias: "gate-{{ kc.client_id }}"
@@ -122,7 +124,7 @@
             url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias | urlencode }}/executions"
             method: PUT
             body: "{{ item | combine({'requirement': _req[item.displayName] | default(_req[item.providerId | default('')] | default(item.requirement))}) }}"
-            status_code: 202
+            status_code: [202, 204]   # 26.x answers 204
           changed_when: true
           loop: "{{ keycloak_gate_executions.json }}"
           loop_control: {label: "{{ item.displayName }}"}

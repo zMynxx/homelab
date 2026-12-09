@@ -1,10 +1,27 @@
 ---
-# Keycloak in LXC 113 (created by the community script via just ansible-lxc). Federates users
-# and groups read-only from LLDAP; the bind password comes from host_vars/lldap (SOPS).
-- name: Keycloak
+# Keycloak in LXC 113 (created by the community script via just ansible-lxc).
+# Play 1 (in the CT): service, database password, permanent admin.
+# Play 2 (controller): realm, read-only LLDAP federation and OIDC clients (vars/keycloak.yaml)
+# over the admin API through Caddy. The LLDAP bind password comes from host_vars/lldap (SOPS).
+- name: Keycloak service
   hosts: keycloak
+  gather_facts: false
+  roles:
+    - keycloak
+
+- name: Keycloak realm and clients
+  hosts: localhost
+  connection: local
   gather_facts: false
   vars_files:
     - ../vars/keycloak.yaml
-  roles:
-    - keycloak
+  vars:
+    keycloak_api_url: "https://keycloak.{{ homelab_domain }}"
+    keycloak_secret_admin_password: "{{ hostvars['keycloak'].keycloak_secret_admin_password }}"
+    keycloak_secret_db_password: "{{ hostvars['keycloak'].keycloak_secret_db_password }}"
+    keycloak_secret_client_secrets: "{{ hostvars['keycloak'].keycloak_secret_client_secrets }}"
+  tasks:
+    - name: Realm, federation and clients
+      ansible.builtin.include_role:
+        name: keycloak
+        tasks_from: api
