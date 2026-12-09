@@ -54,8 +54,9 @@
   block:
     # Gate flow first: the client binds it by id. Create-only (rename the alias to rebuild).
     #   gate-<client> (top level)
-    #     authenticate  REQUIRED   cookie OR username/password
-    #     deny          CONDITIONAL  user lacks <client>.access → deny access
+    #     gate-<client>-authenticate  REQUIRED     cookie OR gate-<client>-forms (username/password)
+    #     gate-<client>-deny          CONDITIONAL  user lacks <client>.access → deny access
+    # Aliases are URL path segments, so no spaces.
     - name: Read the authentication flows
       ansible.builtin.uri:
         url: "{{ keycloak_realm_api }}/authentication/flows"
@@ -80,42 +81,42 @@
 
         - name: Add the gate subflows
           ansible.builtin.uri:
-            url: "{{ keycloak_realm_api }}/authentication/flows/{{ item.parent }}/executions/flow"
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ item.parent | urlencode }}/executions/flow"
             method: POST
             body: {alias: "{{ item.alias }}", type: basic-flow, provider: registration-page-form, description: ""}
             status_code: 201
           changed_when: true
           loop:
-            - {parent: "{{ keycloak_gate_alias }}", alias: "{{ keycloak_gate_alias }} authenticate"}
-            - {parent: "{{ keycloak_gate_alias }} authenticate", alias: "{{ keycloak_gate_alias }} forms"}
-            - {parent: "{{ keycloak_gate_alias }}", alias: "{{ keycloak_gate_alias }} deny"}
+            - {parent: "{{ keycloak_gate_alias }}", alias: "{{ keycloak_gate_alias }}-authenticate"}
+            - {parent: "{{ keycloak_gate_alias }}-authenticate", alias: "{{ keycloak_gate_alias }}-forms"}
+            - {parent: "{{ keycloak_gate_alias }}", alias: "{{ keycloak_gate_alias }}-deny"}
           loop_control: {label: "{{ item.alias }}"}
 
         - name: Add the gate executions
           ansible.builtin.uri:
-            url: "{{ keycloak_realm_api }}/authentication/flows/{{ item.parent }}/executions/execution"
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ item.parent | urlencode }}/executions/execution"
             method: POST
             body: {provider: "{{ item.provider }}"}
             status_code: 201
           changed_when: true
           loop:
-            - {parent: "{{ keycloak_gate_alias }} authenticate", provider: auth-cookie}
-            - {parent: "{{ keycloak_gate_alias }} forms", provider: auth-username-password-form}
-            - {parent: "{{ keycloak_gate_alias }} deny", provider: conditional-user-role}
-            - {parent: "{{ keycloak_gate_alias }} deny", provider: deny-access-authenticator}
+            - {parent: "{{ keycloak_gate_alias }}-authenticate", provider: auth-cookie}
+            - {parent: "{{ keycloak_gate_alias }}-forms", provider: auth-username-password-form}
+            - {parent: "{{ keycloak_gate_alias }}-deny", provider: conditional-user-role}
+            - {parent: "{{ keycloak_gate_alias }}-deny", provider: deny-access-authenticator}
           loop_control: {label: "{{ item.parent }}: {{ item.provider }}"}
 
         - name: Read the gate executions
           when: not ansible_check_mode   # the flow above only exists after a real run
           ansible.builtin.uri:
-            url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias }}/executions"
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias | urlencode }}/executions"
           register: keycloak_gate_executions
 
         # Executions are created DISABLED; set each requirement by its display name or provider
         - name: Set the execution requirements
           when: not ansible_check_mode   # the flow above only exists after a real run
           ansible.builtin.uri:
-            url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias }}/executions"
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias | urlencode }}/executions"
             method: PUT
             body: "{{ item | combine({'requirement': _req[item.displayName] | default(_req[item.providerId | default('')] | default(item.requirement))}) }}"
             status_code: 202
@@ -123,11 +124,11 @@
           loop: "{{ keycloak_gate_executions.json }}"
           loop_control: {label: "{{ item.displayName }}"}
           vars:
-            _req: "{{ {keycloak_gate_alias ~ ' authenticate': 'REQUIRED',
+            _req: "{{ {keycloak_gate_alias ~ '-authenticate': 'REQUIRED',
                        'auth-cookie': 'ALTERNATIVE',
-                       keycloak_gate_alias ~ ' forms': 'ALTERNATIVE',
+                       keycloak_gate_alias ~ '-forms': 'ALTERNATIVE',
                        'auth-username-password-form': 'REQUIRED',
-                       keycloak_gate_alias ~ ' deny': 'CONDITIONAL',
+                       keycloak_gate_alias ~ '-deny': 'CONDITIONAL',
                        'conditional-user-role': 'REQUIRED',
                        'deny-access-authenticator': 'REQUIRED'} }}"
 
