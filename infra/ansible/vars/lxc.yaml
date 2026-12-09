@@ -102,3 +102,12 @@ lxc_containers:
     memory: 512
     disk: 4
     hwaddr: BC:24:11:44:67:44
+
+  - ctid: 113          # 110-112 are the Talos control-plane VMs (shared Proxmox ID space)
+    hostname: keycloak
+    description: Keycloak — OIDC identity provider, users/groups federated from LLDAP — community-scripts
+    community_script: keycloak
+    cores: 2
+    memory: 3072        # script default 2 GB; Keycloak's JVM and PostgreSQL 16 share the CT
+    disk: 8             # script default 4 GB is tight for Keycloak + PostgreSQL
+    hwaddr: BC:24:11:A5:17:09

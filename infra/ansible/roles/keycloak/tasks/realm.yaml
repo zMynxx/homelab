@@ -1,0 +1,234 @@
+---
+# The keycloak_realm realm with LLDAP as a read-only user federation. Users and groups are
+# never created in Keycloak: they come from LLDAP (vars/identities.yaml) on every sync. The
+# LDAP mappers are exactly keycloak_ldap_mappers; any other mapper is deleted.
+# Admin tokens live 60 s, so log in again here.
+- name: Log in for the realm reconcile
+  ansible.builtin.uri:
+    url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+    method: POST
+    body_format: form-urlencoded
+    body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+    status_code: [200, 401]   # 401 only in check mode before the first apply (tmpadm is used)
+  register: keycloak_realm_login
+  check_mode: false
+  no_log: true
+
+- name: Reconcile the realm
+  module_defaults:
+    ansible.builtin.uri:
+      headers:
+        Authorization: >-
+          Bearer {{ keycloak_realm_login.json.access_token if keycloak_realm_login.status == 200
+                    else keycloak_tmpadm_login.json.access_token }}
+      body_format: json
+  vars:
+    keycloak_ldap: "{{ keycloak_ldap_read.json | default([]) | first | default(None) }}"
+    # Placeholder until the provider exists (first check-mode run); those calls are skipped then
+    keycloak_ldap_id: "{{ (keycloak_ldap or {}).id | default('pending') }}"
+    keycloak_mappers_url: >-
+      {{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components?parent={{ keycloak_ldap_id
+      }}&type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper
+    keycloak_realm_drift: >-
+      {%- set d = [] -%}
+      {%- for k, v in keycloak_realm_settings.items() if (keycloak_realm_read.json | default({}))[k] | default(None) != v -%}
+      {%-   set _ = d.append(k) -%}
+      {%- endfor -%}{{ d }}
+    keycloak_ldap_drift: >-
+      {%- set d = [] -%}
+      {%- for k, v in keycloak_ldap_config.items() if (keycloak_ldap.config | default({}))[k] | default([]) != v -%}
+      {%-   set _ = d.append(k) -%}
+      {%- endfor -%}{{ d }}
+    keycloak_mapper_plan: >-
+      {%- set live = keycloak_mappers_read.json | default([]) -%}
+      {%- set plan = {'create': [], 'update': [], 'delete': []} -%}
+      {%- for m in keycloak_ldap_mappers -%}
+      {%-   set l = live | selectattr('name', 'eq', m.name) | list -%}
+      {%-   if not l -%}{%- set _ = plan.create.append(m) -%}
+      {%-   elif l[0].providerId != m.providerId -%}{%- set _ = plan.delete.append(l[0]) -%}{%- set _ = plan.create.append(m) -%}
+      {%-   else -%}
+      {%-     set merged = l[0].config | combine(m.config) -%}
+      {%-     if merged != l[0].config -%}{%- set _ = plan.update.append(l[0] | combine({'config': merged})) -%}{%- endif -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {%- for l in live if l.name not in keycloak_ldap_mappers | map(attribute='name') -%}
+      {%-   set _ = plan.delete.append(l) -%}
+      {%- endfor -%}{{ plan }}
+  block:
+    - name: Read the realm
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
+        status_code: [200, 404]
+      register: keycloak_realm_read
+      check_mode: false
+
+    - name: Create the realm
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms"
+        method: POST
+        body: "{{ keycloak_realm_settings }}"
+        status_code: 201
+      changed_when: true
+      when: keycloak_realm_read.status == 404
+
+    - name: Update the realm settings
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
+        method: PUT
+        body: "{{ keycloak_realm_settings }}"
+        status_code: 204
+      changed_when: true
+      when:
+        - keycloak_realm_read.status == 200
+        - keycloak_realm_drift | length > 0
+
+    - name: Read the LLDAP provider
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components?type=org.keycloak.storage.UserStorageProvider&name=lldap"
+        status_code: [200, 404]   # 404: realm not created yet (check mode)
+      register: keycloak_ldap_read
+      check_mode: false
+
+    - name: Create the LLDAP provider
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components"
+        method: POST
+        body:
+          name: lldap
+          providerId: ldap
+          providerType: org.keycloak.storage.UserStorageProvider
+          parentId: "{{ keycloak_realm_read.json.id | default(keycloak_realm) }}"
+          config: "{{ keycloak_ldap_config | combine({'bindCredential': [keycloak_ldap_bind_password]}) }}"
+        status_code: 201
+      changed_when: true
+      when: keycloak_ldap_read.json | default([]) | length == 0
+      no_log: true
+
+    - name: Re-read the LLDAP provider
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components?type=org.keycloak.storage.UserStorageProvider&name=lldap"
+        status_code: [200, 404]
+      register: keycloak_ldap_read
+      check_mode: false
+
+    # bindCredential reads back masked, so check it by binding instead of comparing
+    - name: Test the LLDAP bind credential
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/testLDAPConnection"
+        method: POST
+        body:
+          action: testAuthentication
+          componentId: "{{ keycloak_ldap_id }}"
+          connectionUrl: "{{ keycloak_ldap_url }}"
+          bindDn: "{{ keycloak_ldap_bind_dn }}"
+          bindCredential: "**********"
+          authType: simple
+          useTruststoreSpi: always
+        status_code: [204, 400]
+      register: keycloak_ldap_bind_test
+      check_mode: false
+      when: keycloak_ldap is not none
+
+    - name: Update the LLDAP provider
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components/{{ keycloak_ldap_id }}"
+        method: PUT
+        body: >-
+          {{ keycloak_ldap | combine({'config': keycloak_ldap.config | combine(keycloak_ldap_config)
+             | combine({'bindCredential': [keycloak_ldap_bind_password]}
+                       if keycloak_ldap_bind_test.status | default(204) != 204 else {})}) }}
+        status_code: 204
+      changed_when: true
+      when:
+        - keycloak_ldap is not none
+        - keycloak_ldap_drift | length > 0 or keycloak_ldap_bind_test.status | default(204) != 204
+      no_log: true
+
+    - name: Show LLDAP provider drift
+      ansible.builtin.debug:
+        msg: "config drift: {{ keycloak_ldap_drift }}, bind ok: {{ keycloak_ldap_bind_test.status | default('n/a') == 204 }}"
+      when: keycloak_ldap is not none and (keycloak_ldap_drift | length > 0 or keycloak_ldap_bind_test.status | default(204) != 204)
+
+    - name: Read the LLDAP mappers
+      ansible.builtin.uri:
+        url: "{{ keycloak_mappers_url }}"
+      register: keycloak_mappers_read
+      check_mode: false
+      when: keycloak_ldap is not none
+
+    - name: Create mappers
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components"
+        method: POST
+        body: "{{ item | combine({'parentId': keycloak_ldap_id, 'providerType': 'org.keycloak.storage.ldap.mappers.LDAPStorageMapper'}) }}"
+        status_code: 201
+      changed_when: true
+      loop: "{{ keycloak_mapper_plan.create }}"
+      loop_control: {label: "{{ item.name }}"}
+
+    - name: Update mappers
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components/{{ item.id }}"
+        method: PUT
+        body: "{{ item }}"
+        status_code: 204
+      changed_when: true
+      loop: "{{ keycloak_mapper_plan.update }}"
+      loop_control: {label: "{{ item.name }}"}
+
+    - name: Delete mappers not in keycloak_ldap_mappers
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/components/{{ item.id }}"
+        method: DELETE
+        status_code: 204
+      changed_when: true
+      loop: "{{ keycloak_mapper_plan.delete }}"
+      loop_control: {label: "{{ item.name }}"}
+
+    - name: Read the client scopes
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/client-scopes"
+        status_code: [200, 404]
+      register: keycloak_scopes_read
+      check_mode: false
+
+    # Apps request `groups` to get the LLDAP group names (no path) in their tokens
+    - name: Create the groups client scope
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/client-scopes"
+        method: POST
+        body: "{{ keycloak_groups_scope }}"
+        status_code: 201
+      changed_when: true
+      when: keycloak_scopes_read.json | default([]) | selectattr('name', 'eq', 'groups') | list | length == 0
+
+    - name: Re-read the LLDAP mappers for the sync
+      ansible.builtin.uri:
+        url: "{{ keycloak_mappers_url }}"
+      register: keycloak_mappers_read
+      check_mode: false
+      when: keycloak_ldap is not none
+
+    - name: Sync groups from LLDAP
+      ansible.builtin.uri:
+        url: >-
+          {{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/user-storage/{{ keycloak_ldap_id }}/mappers/{{
+          keycloak_mappers_read.json | selectattr('name', 'eq', 'groups') | map(attribute='id') | first | default('pending') }}/sync?direction=fedToKeycloak
+        method: POST
+      register: keycloak_group_sync
+      changed_when: (keycloak_group_sync.json.added | default(0)) + (keycloak_group_sync.json.removed | default(0)) > 0
+      failed_when: keycloak_group_sync.status != 200 or keycloak_group_sync.json.failed | default(0) > 0
+      when: keycloak_ldap is not none
+
+    - name: Sync users from LLDAP
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}/user-storage/{{ keycloak_ldap_id }}/sync?action=triggerFullSync"
+        method: POST
+      register: keycloak_user_sync
+      changed_when: (keycloak_user_sync.json.added | default(0)) + (keycloak_user_sync.json.removed | default(0)) > 0
+      failed_when: keycloak_user_sync.status != 200 or keycloak_user_sync.json.failed | default(0) > 0
+      when: keycloak_ldap is not none
+
+    - name: Show the sync result
+      ansible.builtin.debug:
+        msg: "groups: {{ keycloak_group_sync.json | default('skipped') }}; users: {{ keycloak_user_sync.json | default('skipped') }}"

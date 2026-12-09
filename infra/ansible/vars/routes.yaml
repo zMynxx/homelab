@@ -79,6 +79,12 @@ caddy_routes:
   - host: lldap
     upstream: http://192.168.30.68:17170
 
+  # Keycloak in LXC 113 (OIDC provider; users and groups federated read-only from LLDAP).
+  # vpn: VPN clients of apps that log in through Keycloak are redirected here.
+  - host: keycloak
+    upstream: http://192.168.30.69:8080
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

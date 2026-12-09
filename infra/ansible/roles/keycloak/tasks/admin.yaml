@@ -1,0 +1,114 @@
+---
+# Permanent master-realm admin from SOPS. First run: log in as the script's temporary
+# `tmpadm`, create keycloak_admin_user with the admin role, then delete tmpadm and its creds
+# file. Later runs just log in as keycloak_admin_user. The API is reached inside the CT.
+- name: Log in as the SOPS admin
+  ansible.builtin.uri:
+    url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+    method: POST
+    body_format: form-urlencoded
+    body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+    status_code: [200, 401]
+  register: keycloak_admin_login
+  check_mode: false
+  no_log: true
+
+- name: Bootstrap the SOPS admin from tmpadm
+  when: keycloak_admin_login.status == 401
+  block:
+    - name: Read the script's temporary admin
+      ansible.builtin.slurp:
+        src: /root/keycloak.creds
+      register: keycloak_tmpadm_creds
+      check_mode: false
+      no_log: true
+
+    - name: Log in as tmpadm
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+        method: POST
+        body_format: form-urlencoded
+        body:
+          grant_type: password
+          client_id: admin-cli
+          username: tmpadm
+          password: "{{ keycloak_tmpadm_creds.content | b64decode | regex_search('Password: (\\S+)', '\\1') | first }}"
+      register: keycloak_tmpadm_login
+      check_mode: false
+      no_log: true
+
+    - name: Create the SOPS admin, its password and the admin role
+      module_defaults:
+        ansible.builtin.uri:
+          headers: {Authorization: "Bearer {{ keycloak_tmpadm_login.json.access_token }}"}
+          body_format: json
+      block:
+        - name: Create the admin user
+          ansible.builtin.uri:
+            url: "{{ keycloak_api_url }}/admin/realms/master/users"
+            method: POST
+            body: {username: "{{ keycloak_admin_user }}", enabled: true}
+            status_code: [201, 409]   # 409: exists with another password, reset below
+          changed_when: true
+
+        - name: Look up the admin user
+          ansible.builtin.uri:
+            url: "{{ keycloak_api_url }}/admin/realms/master/users?username={{ keycloak_admin_user }}&exact=true"
+          register: keycloak_admin_lookup
+          check_mode: false
+
+        - name: Set the admin password
+          ansible.builtin.uri:
+            url: "{{ keycloak_api_url }}/admin/realms/master/users/{{ keycloak_admin_lookup.json[0].id | default('') }}/reset-password"
+            method: PUT
+            body: {type: password, value: "{{ keycloak_admin_password }}", temporary: false}
+            status_code: 204
+          changed_when: true
+          no_log: true
+
+        - name: Read the master admin role
+          ansible.builtin.uri:
+            url: "{{ keycloak_api_url }}/admin/realms/master/roles/admin"
+          register: keycloak_admin_role
+          check_mode: false
+
+        - name: Grant the admin role
+          ansible.builtin.uri:
+            url: "{{ keycloak_api_url }}/admin/realms/master/users/{{ keycloak_admin_lookup.json[0].id | default('') }}/role-mappings/realm"
+            method: POST
+            body: ["{{ keycloak_admin_role.json }}"]
+            status_code: 204
+          changed_when: true
+
+    - name: Log in as the new admin
+      when: not ansible_check_mode   # needs the admin created above
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+        method: POST
+        body_format: form-urlencoded
+        body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+      register: keycloak_admin_login
+      no_log: true
+
+    - name: Look up tmpadm
+      when: not ansible_check_mode   # needs the admin created above
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/master/users?username=tmpadm&exact=true"
+        headers: {Authorization: "Bearer {{ keycloak_admin_login.json.access_token }}"}
+      register: keycloak_tmpadm_lookup
+
+    - name: Delete tmpadm
+      when: not ansible_check_mode   # needs the admin created above
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/master/users/{{ item.id }}"
+        method: DELETE
+        headers: {Authorization: "Bearer {{ keycloak_admin_login.json.access_token }}"}
+        status_code: 204
+      changed_when: true
+      loop: "{{ keycloak_tmpadm_lookup.json }}"
+      loop_control: {label: tmpadm}
+
+    - name: Remove the tmpadm creds file
+      ansible.builtin.file:
+        path: /root/keycloak.creds
+        state: absent

@@ -55,6 +55,10 @@ ansible-homarr *ARGS:
 ansible-lldap *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lldap.yaml --diff {{ARGS}}
 
+# Configure Keycloak (LXC 113, community-scripts install): service, admin, homelab realm + LLDAP federation
+ansible-keycloak *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/keycloak.yaml --diff {{ARGS}}
+
 # Install + join the Teleport SSH agent on hosts in the teleport_agents group (e.g. just ansible-teleport-agent --limit zot)
 ansible-teleport-agent *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport-agent.yaml --diff {{ARGS}}
