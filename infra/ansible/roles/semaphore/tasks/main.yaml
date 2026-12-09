@@ -1,8 +1,8 @@
 ---
-# Kanidm's cert is signed by Caddy's local CA (TinyCA is still down); trust the root
+# Keycloak's cert (via Caddy) is signed by Caddy's local CA (TinyCA is still down); trust the root
 # so Semaphore can reach the OIDC discovery/token/JWKS endpoints. Update this file when
 # Caddy switches to a TinyCA cert.
-- name: Trust the Caddy local CA for the Kanidm issuer
+- name: Trust the Caddy local CA for the Keycloak issuer
   ansible.builtin.copy:
     src: caddy-local-ca.crt
     dest: /usr/local/share/ca-certificates/caddy-local-ca.crt
@@ -19,6 +19,7 @@
 
 # Merge into the script-generated config instead of templating it: it holds the
 # cookie and access-key encryption keys, and replacing those breaks stored secrets.
+# oidc_providers is replaced as a whole so a dropped provider doesn't linger.
 - name: Read config.json
   ansible.builtin.slurp:
     src: "{{ semaphore_config }}"
@@ -28,7 +29,8 @@
   ansible.builtin.copy:
     content: >-
       {{ semaphore_config_raw.content | b64decode | from_json
-         | combine(semaphore_config_overrides, recursive=true) | to_nice_json(indent=2) }}
+         | combine(semaphore_config_overrides, recursive=true)
+         | combine({'oidc_providers': semaphore_config_overrides.oidc_providers}) | to_nice_json(indent=2) }}
     dest: "{{ semaphore_config }}"
     mode: "0600"
   no_log: true   # config.json carries the encryption keys

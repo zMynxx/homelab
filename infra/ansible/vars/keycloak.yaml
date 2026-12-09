@@ -15,3 +15,9 @@ keycloak_clients:
     root_url: https://homarr.opnsense.internal
     redirect_uris: [https://homarr.opnsense.internal/api/auth/callback/oidc]
     access_groups: [homarr-users, homarr-admins]
+  - client_id: semaphore
+    name: Semaphore UI
+    root_url: https://semaphore.opnsense.internal
+    # <provider id> in the path is the oidc_providers key in roles/semaphore (keycloak)
+    redirect_uris: [https://semaphore.opnsense.internal/api/auth/oidc/keycloak/redirect]
+    access_groups: [semaphore-users, semaphore-admins]
