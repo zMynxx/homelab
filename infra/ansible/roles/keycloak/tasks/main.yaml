@@ -67,3 +67,9 @@
 
 - name: Realm and LLDAP federation
   ansible.builtin.import_tasks: realm.yaml
+
+# After the realm sync, so the LLDAP groups that access_groups name exist
+- name: OIDC clients
+  ansible.builtin.include_tasks: client.yaml
+  loop: "{{ keycloak_clients }}"
+  loop_control: {loop_var: kc, label: "{{ kc.client_id }}"}

@@ -4,5 +4,7 @@
 - name: Keycloak
   hosts: keycloak
   gather_facts: false
+  vars_files:
+    - ../vars/keycloak.yaml
   roles:
     - keycloak

@@ -33,6 +33,9 @@ keycloak_ldap_user_filter: >-
 keycloak_ldap_group_filter: (&(!(cn=lldap_admin))(!(cn=lldap_password_manager))(!(cn=lldap_strict_readonly)))
 keycloak_ldap_full_sync_period: 900   # seconds; the role also syncs on every run
 
+# OIDC clients: vars/keycloak.yaml (loaded by playbooks/keycloak.yaml)
+keycloak_clients: []
+
 # Realm settings the role enforces (other settings are left to the console)
 keycloak_realm_settings:
   realm: "{{ keycloak_realm }}"

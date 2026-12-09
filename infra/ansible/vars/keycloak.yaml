@@ -1,0 +1,17 @@
+---
+# Keycloak OIDC clients in the homelab realm (playbooks/keycloak.yaml → roles/keycloak/tasks/client.yaml).
+# Users and groups come from LLDAP (vars/identities.yaml); this file only declares apps.
+# Per client:
+#   client_id, name, root_url, redirect_uris   the OIDC client (confidential, code flow only)
+#   access_groups                               only members of these groups can log in. The role
+#                                               gives them the client role `access` and binds a
+#                                               browser flow that denies everyone else, also for
+#                                               users already signed in to Keycloak through another app
+# The client secret is generated in inventory/host_vars/keycloak/secrets.sops.yaml
+# (keycloak_secret_client_secrets.<client_id>) and pushed to Keycloak; apps read it from there.
+keycloak_clients:
+  - client_id: homarr
+    name: Homarr
+    root_url: https://homarr.opnsense.internal
+    redirect_uris: [https://homarr.opnsense.internal/api/auth/callback/oidc]
+    access_groups: [homarr-users, homarr-admins]
