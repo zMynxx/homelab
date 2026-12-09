@@ -72,6 +72,14 @@
       changed_when: true
       when: keycloak_realm_read.status == 404
 
+    # The provider's parentId is the realm's id, a UUID since Keycloak 26 (not its name)
+    - name: Re-read the realm
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
+        status_code: [200, 404]
+      register: keycloak_realm_read
+      check_mode: false
+
     - name: Update the realm settings
       ansible.builtin.uri:
         url: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
@@ -98,7 +106,7 @@
           name: lldap
           providerId: ldap
           providerType: org.keycloak.storage.UserStorageProvider
-          parentId: "{{ keycloak_realm_read.json.id | default(keycloak_realm) }}"
+          parentId: "{{ keycloak_realm_read.json.id | default('pending') }}"
           config: "{{ keycloak_ldap_config | combine({'bindCredential': [keycloak_ldap_bind_password]}) }}"
         status_code: 201
       changed_when: true
@@ -150,6 +158,18 @@
         msg: "config drift: {{ keycloak_ldap_drift }}, bind ok: {{ keycloak_ldap_bind_test.status | default('n/a') == 204 }}"
       when: keycloak_ldap is not none and (keycloak_ldap_drift | length > 0 or keycloak_ldap_bind_test.status | default(204) != 204)
 
+    - name: Refresh the admin token (mappers)
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+        method: POST
+        headers: {}
+        body_format: form-urlencoded
+        body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+        status_code: [200, 400, 401]
+      register: keycloak_realm_login
+      check_mode: false
+      no_log: true
+
     - name: Read the LLDAP mappers
       ansible.builtin.uri:
         url: "{{ keycloak_mappers_url }}"
@@ -165,6 +185,7 @@
         status_code: 201
       changed_when: true
       loop: "{{ keycloak_mapper_plan.create }}"
+      when: keycloak_ldap is not none   # never create mappers without a real parent
       loop_control: {label: "{{ item.name }}"}
 
     - name: Update mappers
@@ -175,6 +196,7 @@
         status_code: 204
       changed_when: true
       loop: "{{ keycloak_mapper_plan.change }}"
+      when: keycloak_ldap is not none   # never create mappers without a real parent
       loop_control: {label: "{{ item.name }}"}
 
     - name: Delete mappers not in keycloak_ldap_mappers
@@ -184,7 +206,20 @@
         status_code: 204
       changed_when: true
       loop: "{{ keycloak_mapper_plan.delete }}"
+      when: keycloak_ldap is not none   # never create mappers without a real parent
       loop_control: {label: "{{ item.name }}"}
+
+    - name: Refresh the admin token (scope and sync)
+      ansible.builtin.uri:
+        url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+        method: POST
+        headers: {}
+        body_format: form-urlencoded
+        body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+        status_code: [200, 400, 401]
+      register: keycloak_realm_login
+      check_mode: false
+      no_log: true
 
     - name: Read the client scopes
       ansible.builtin.uri:
