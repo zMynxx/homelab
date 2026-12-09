@@ -1,0 +1,368 @@
+---
+# One OIDC client from keycloak_clients (loop var: kc). Confidential code-flow client with the
+# SOPS secret, the `groups` scope, and a group gate: client role `access` mapped to exactly
+# kc.access_groups, plus a browser-flow override that denies users without that role.
+- name: Refresh the admin token ({{ kc.client_id }})
+  ansible.builtin.uri:
+    url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
+    method: POST
+    body_format: form-urlencoded
+    body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
+    validate_certs: "{{ keycloak_api_validate_certs }}"
+  register: keycloak_client_login
+  check_mode: false
+  no_log: true
+
+- name: Reconcile client {{ kc.client_id }}
+  module_defaults:
+    ansible.builtin.uri:
+      headers: {Authorization: "Bearer {{ keycloak_client_login.json.access_token }}"}
+      body_format: json
+      validate_certs: "{{ keycloak_api_validate_certs }}"
+  vars:
+    keycloak_realm_api: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
+    keycloak_gate_alias: "gate-{{ kc.client_id }}"
+    keycloak_client_secret: "{{ keycloak_secret_client_secrets[kc.client_id] }}"
+    keycloak_client: "{{ (keycloak_client_read.json | default([])) | first | default(None) }}"
+    keycloak_client_uuid: "{{ (keycloak_client or {}).id | default('pending') }}"
+    # keycloak_flows_built is set only when the build block ran; a skipped task still registers,
+    # so the build block must never re-register keycloak_flows_read
+    keycloak_gate_flow: >-
+      {{ (keycloak_flows_built.json if keycloak_flows_built.json is defined else keycloak_flows_read.json | default([]))
+         | selectattr('alias', 'eq', keycloak_gate_alias) | first | default(None) }}
+    # Expected gate structure: (subflow alias | provider, requirement, level), in order
+    keycloak_gate_expected:
+      - [authenticate, REQUIRED, 0]
+      - [auth-cookie, ALTERNATIVE, 1]
+      - [forms, ALTERNATIVE, 1]
+      - [auth-username-password-form, REQUIRED, 2]
+      - [deny, CONDITIONAL, 0]
+      - [conditional-user-role, REQUIRED, 1]
+      - [deny-access-authenticator, REQUIRED, 1]
+    # Settings the role enforces on the client (anything else is left alone)
+    keycloak_client_wanted:
+      clientId: "{{ kc.client_id }}"
+      name: "{{ kc.name }}"
+      enabled: true
+      protocol: openid-connect
+      publicClient: false
+      clientAuthenticatorType: client-secret
+      standardFlowEnabled: true
+      implicitFlowEnabled: false
+      directAccessGrantsEnabled: false
+      serviceAccountsEnabled: false
+      rootUrl: "{{ kc.root_url }}"
+      baseUrl: /
+      redirectUris: "{{ kc.redirect_uris }}"
+      webOrigins: ["+"]
+      attributes: {post.logout.redirect.uris: "+"}
+      authenticationFlowBindingOverrides: {browser: "{{ (keycloak_gate_flow or {}).id | default('') }}"}
+    keycloak_client_drift: >-
+      {%- set d = [] -%}
+      {%- for k, v in keycloak_client_wanted.items() -%}
+      {%-   set live = (keycloak_client or {})[k] | default(None) -%}
+      {%-   if v is mapping -%}
+      {%-     if (live or {}) | combine(v) != (live or {}) -%}{%- set _ = d.append(k) -%}{%- endif -%}
+      {%-   elif live != v -%}{%- set _ = d.append(k) -%}{%- endif -%}
+      {%- endfor -%}{{ d }}
+  block:
+    # Gate flow first: the client binds it by id. Create-only (rename the alias to rebuild).
+    #   gate-<client> (top level)
+    #     gate-<client>-authenticate  REQUIRED     cookie OR gate-<client>-forms (username/password)
+    #     gate-<client>-deny          CONDITIONAL  user lacks <client>.access → deny access
+    # Aliases are URL path segments, so no spaces.
+    - name: Read the authentication flows
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/authentication/flows"
+      register: keycloak_flows_read
+      check_mode: false
+
+    - name: Build the gate flow
+      when: keycloak_gate_flow is none
+      block:
+        - name: Create the gate flow
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows"
+            method: POST
+            body:
+              alias: "{{ keycloak_gate_alias }}"
+              description: "Browser login for {{ kc.client_id }}: only {{ kc.access_groups | join(', ') }} (managed by Ansible)"
+              providerId: basic-flow
+              topLevel: true
+              builtIn: false
+            status_code: 201
+          changed_when: true
+
+        # Order matters: alternatives run in creation order, and Cookie must come first so an
+        # existing Keycloak session is reused instead of showing the login form
+        - name: Add the gate steps
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ item.parent | urlencode }}/executions/{{ item.kind }}"
+            method: POST
+            body: >-
+              {{ {'alias': item.alias, 'type': 'basic-flow', 'provider': 'registration-page-form', 'description': ''}
+                 if item.kind == 'flow' else {'provider': item.provider} }}
+            status_code: 201
+          changed_when: true
+          loop:
+            - {kind: flow, parent: "{{ keycloak_gate_alias }}", alias: "{{ keycloak_gate_alias }}-authenticate"}
+            - {kind: execution, parent: "{{ keycloak_gate_alias }}-authenticate", provider: auth-cookie}
+            - {kind: flow, parent: "{{ keycloak_gate_alias }}-authenticate", alias: "{{ keycloak_gate_alias }}-forms"}
+            - {kind: execution, parent: "{{ keycloak_gate_alias }}-forms", provider: auth-username-password-form}
+            - {kind: flow, parent: "{{ keycloak_gate_alias }}", alias: "{{ keycloak_gate_alias }}-deny"}
+            - {kind: execution, parent: "{{ keycloak_gate_alias }}-deny", provider: conditional-user-role}
+            - {kind: execution, parent: "{{ keycloak_gate_alias }}-deny", provider: deny-access-authenticator}
+          loop_control: {label: "{{ item.parent }}: {{ item.alias | default(item.provider) }}"}
+
+        - name: Refresh the admin token (gate requirements)
+          ansible.builtin.include_tasks: client_token.yaml
+
+        - name: Read the gate executions
+          when: not ansible_check_mode   # the flow above only exists after a real run
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias | urlencode }}/executions"
+          register: keycloak_gate_executions
+
+        # Executions are created DISABLED; set each requirement by its display name or provider
+        - name: Set the execution requirements
+          when: not ansible_check_mode   # the flow above only exists after a real run
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias | urlencode }}/executions"
+            method: PUT
+            body: "{{ item | combine({'requirement': _req[item.displayName] | default(_req[item.providerId | default('')] | default(item.requirement))}) }}"
+            status_code: [202, 204]   # 26.x answers 204
+          changed_when: true
+          loop: "{{ keycloak_gate_executions.json }}"
+          loop_control: {label: "{{ item.displayName }}"}
+          vars:
+            _req: "{{ {keycloak_gate_alias ~ '-authenticate': 'REQUIRED',
+                       'auth-cookie': 'ALTERNATIVE',
+                       keycloak_gate_alias ~ '-forms': 'ALTERNATIVE',
+                       'auth-username-password-form': 'REQUIRED',
+                       keycloak_gate_alias ~ '-deny': 'CONDITIONAL',
+                       'conditional-user-role': 'REQUIRED',
+                       'deny-access-authenticator': 'REQUIRED'} }}"
+
+        # negate: true → the deny subflow runs when the user does NOT have <client>.access
+        - name: Configure the role condition
+          when: not ansible_check_mode   # the flow above only exists after a real run
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/executions/{{ item.id }}/config"
+            method: POST
+            body:
+              alias: "{{ keycloak_gate_alias }}-lacks-access"
+              config: {condUserRole: "{{ kc.client_id }}.access", negate: "true"}
+            status_code: 201
+          changed_when: true
+          loop: "{{ keycloak_gate_executions.json | selectattr('providerId', 'defined') | selectattr('providerId', 'eq', 'conditional-user-role') }}"
+          loop_control: {label: "{{ kc.client_id }}.access"}
+
+        - name: Re-read the authentication flows
+          when: not ansible_check_mode   # the flow above only exists after a real run
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows"
+          register: keycloak_flows_built
+      # A half-built flow would be skipped next time (create-only): remove it, then fail
+      rescue:
+        - name: Refresh the admin token (cleanup)
+          ansible.builtin.include_tasks: client_token.yaml
+
+        - name: Find the half-built gate flow
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows"
+          register: keycloak_flows_cleanup
+
+        - name: Delete the half-built gate flow
+          ansible.builtin.uri:
+            url: "{{ keycloak_realm_api }}/authentication/flows/{{ item.id }}"
+            method: DELETE
+            status_code: 204
+          loop: "{{ keycloak_flows_cleanup.json | selectattr('alias', 'eq', keycloak_gate_alias) }}"
+          loop_control: {label: "{{ item.alias }}"}
+
+        - name: Stop after cleaning up
+          ansible.builtin.fail:
+            msg: "Building {{ keycloak_gate_alias }} failed and the partial flow was deleted; fix the error above and re-run."
+
+    # Every run: the bound flow must still be the gate (it is create-only, so drift is fatal)
+    - name: Read the gate structure
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/authentication/flows/{{ keycloak_gate_alias | urlencode }}/executions"
+      register: keycloak_gate_read
+      check_mode: false
+      when: keycloak_gate_flow is not none
+
+    - name: Read the gate condition
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/authentication/config/{{ _cond.authenticationConfig | default('none') }}"
+        status_code: [200, 404]
+      register: keycloak_gate_condition
+      check_mode: false
+      when: keycloak_gate_flow is not none
+      vars:
+        _cond: >-
+          {{ keycloak_gate_read.json | selectattr('providerId', 'defined')
+             | selectattr('providerId', 'eq', 'conditional-user-role') | first | default({}) }}
+
+    - name: Check the gate structure
+      ansible.builtin.assert:
+        that:
+          - _live == keycloak_gate_expected
+          - keycloak_gate_condition.json.config.condUserRole | default('') == kc.client_id ~ '.access'
+          - keycloak_gate_condition.json.config.negate | default('') == 'true'
+        fail_msg: >-
+          {{ keycloak_gate_alias }} is not the expected gate ({{ _live }}). It is create-only: unbind it (set the
+          client {{ kc.client_id }} browser flow override to "" — an empty map is ignored), delete it, and re-run.
+        quiet: true
+      when: keycloak_gate_flow is not none
+      vars:
+        _live: >-
+          {%- set l = [] -%}
+          {%- for e in keycloak_gate_read.json -%}
+          {%-   set sub = e.displayName | regex_replace('^' ~ keycloak_gate_alias ~ '-', '') -%}
+          {%-   set key = sub if e.authenticationFlow | default(false) else e.providerId -%}
+          {%-   set _ = l.append([key, e.requirement, e.level]) -%}
+          {%- endfor -%}{{ l }}
+
+    - name: Refresh the admin token (client)
+      ansible.builtin.include_tasks: client_token.yaml
+
+    - name: Read the client
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients?clientId={{ kc.client_id }}"
+      register: keycloak_client_read
+      check_mode: false
+
+    - name: Create the client
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients"
+        method: POST
+        body: "{{ keycloak_client_wanted | combine({'secret': keycloak_client_secret,
+                  'defaultClientScopes': ['web-origins', 'acr', 'roles', 'profile', 'basic', 'email', 'groups']}) }}"
+        status_code: 201
+      changed_when: true
+      when: keycloak_client is none
+      no_log: true
+
+    - name: Re-read the client
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients?clientId={{ kc.client_id }}"
+      register: keycloak_client_read
+      check_mode: false
+
+    - name: Read the client secret
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/client-secret"
+      register: keycloak_secret_read
+      check_mode: false
+      when: keycloak_client is not none
+      no_log: true
+
+    - name: Show client drift
+      ansible.builtin.debug:
+        msg: "{{ kc.client_id }}: drift {{ keycloak_client_drift }}, secret matches SOPS: {{ _secret_ok }}"
+      when: keycloak_client is not none and (keycloak_client_drift | length > 0 or not _secret_ok)
+      vars:
+        _secret_ok: "{{ keycloak_secret_read.json.value | default('') == keycloak_client_secret }}"
+
+    - name: Update the client
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}"
+        method: PUT
+        body: >-
+          {{ keycloak_client | combine(keycloak_client_wanted, {'attributes': keycloak_client.attributes | combine(keycloak_client_wanted.attributes)},
+             {'secret': keycloak_client_secret}) }}
+        status_code: 204
+      changed_when: true
+      when:
+        - keycloak_client is not none
+        - keycloak_client_drift | length > 0 or keycloak_secret_read.json.value | default('') != keycloak_client_secret
+      no_log: true
+
+    - name: Refresh the admin token (scopes and role)
+      ansible.builtin.include_tasks: client_token.yaml
+
+    - name: Read the client's default scopes
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/default-client-scopes"
+      register: keycloak_client_scopes
+      check_mode: false
+      when: keycloak_client is not none
+
+    - name: Read the realm's client scopes
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/client-scopes"
+      register: keycloak_realm_scopes
+      check_mode: false
+
+    - name: Add the groups scope as a default scope
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/default-client-scopes/{{
+               keycloak_realm_scopes.json | selectattr('name', 'eq', 'groups') | map(attribute='id') | first | default('pending') }}"
+        method: PUT
+        status_code: 204
+      changed_when: true
+      when:
+        - keycloak_client is not none
+        - "'groups' not in (keycloak_client_scopes.json | default([]) | map(attribute='name'))"
+
+    - name: Read the access role
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/roles/access"
+        status_code: [200, 404]
+      register: keycloak_access_role
+      check_mode: false
+      when: keycloak_client is not none
+
+    - name: Create the access role
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/roles"
+        method: POST
+        body: {name: access, description: "Allowed to log in to {{ kc.name }} (members of {{ kc.access_groups | join(', ') }})"}
+        status_code: 201
+      changed_when: true
+      when: keycloak_access_role.status | default(0) == 404
+
+    - name: Re-read the access role and its groups
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/roles/access{{ item }}"
+        status_code: [200, 404]
+      loop: ["", "/groups?briefRepresentation=true&max=1000"]
+      register: keycloak_access_read
+      check_mode: false
+      when: keycloak_client is not none
+
+    - name: Refresh the admin token (group grants)
+      ansible.builtin.include_tasks: client_token.yaml
+
+    - name: Read the realm groups
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/groups?briefRepresentation=true&max=1000"
+      register: keycloak_groups_read
+      check_mode: false
+
+    - name: Grant access to {{ kc.access_groups | join(', ') }}
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/groups/{{ _group_ids[item] }}/role-mappings/clients/{{ keycloak_client_uuid }}"
+        method: POST
+        body: ["{{ keycloak_access_read.results[0].json }}"]
+        status_code: 204
+      changed_when: true
+      loop: "{{ kc.access_groups | difference(_granted) }}"
+      when: keycloak_client is not none
+      vars: &keycloak_access_vars
+        _group_ids: "{{ keycloak_groups_read.json | items2dict(key_name='name', value_name='id') }}"
+        _granted: >-
+          {{ (keycloak_access_read.results[1].json if (keycloak_access_read.results | default([]) | length > 1
+              and keycloak_access_read.results[1].status | default(0) == 200) else []) | map(attribute='name') | list }}
+
+    - name: Revoke access from groups not in access_groups
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/groups/{{ _group_ids[item] }}/role-mappings/clients/{{ keycloak_client_uuid }}"
+        method: DELETE
+        body: ["{{ keycloak_access_read.results[0].json }}"]
+        status_code: 204
+      changed_when: true
+      loop: "{{ _granted | difference(kc.access_groups) }}"
+      when: keycloak_client is not none
+      vars: *keycloak_access_vars

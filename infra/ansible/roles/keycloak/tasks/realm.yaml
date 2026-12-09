@@ -10,6 +10,7 @@
     body_format: form-urlencoded
     body: {grant_type: password, client_id: admin-cli, username: "{{ keycloak_admin_user }}", password: "{{ keycloak_admin_password }}"}
     status_code: [200, 400, 401]   # only in check mode before the first apply (tmpadm is used)
+    validate_certs: "{{ keycloak_api_validate_certs }}"
   register: keycloak_realm_login
   check_mode: false
   no_log: true
@@ -20,8 +21,9 @@
       headers:
         Authorization: >-
           Bearer {{ keycloak_realm_login.json.access_token if keycloak_realm_login.status == 200
-                    else keycloak_tmpadm_login.json.access_token }}
+                    else (keycloak_tmpadm_login | default({})).json.access_token | default('') }}
       body_format: json
+      validate_certs: "{{ keycloak_api_validate_certs }}"
   vars:
     # Lookups answer 404 (with an error object) until the realm exists: trust only 200
     keycloak_ldap: "{{ (keycloak_ldap_read.json if keycloak_ldap_read.status | default(0) == 200 else []) | first | default(None) }}"

@@ -10,8 +10,11 @@ keycloak_management_port: 9000   # /health/ready
 keycloak_external_url: "https://keycloak.{{ homelab_domain }}"
 # Caddy on OPNsense (VLAN30 address) is the only proxy whose X-Forwarded-* is trusted
 keycloak_trusted_proxies: [192.168.30.1]
-# The admin API is reached locally inside the CT
+# Admin API inside the CT (service + admin bootstrap)
 keycloak_api_url: "http://127.0.0.1:{{ keycloak_http_port }}"
+# Realm/clients (tasks/api.yaml) run from the controller through Caddy, whose local CA the
+# controller doesn't trust (same as roles/defguard_config)
+keycloak_api_validate_certs: false
 
 # Secrets: inventory/host_vars/keycloak/secrets.sops.yaml
 keycloak_admin_user: admin          # master-realm admin (the console's "admin")
@@ -32,6 +35,9 @@ keycloak_ldap_user_filter: >-
   (&(!(uid=admin))(!(memberOf=cn=lldap_strict_readonly,ou=groups,{{ keycloak_ldap_base_dn }})))
 keycloak_ldap_group_filter: (&(!(cn=lldap_admin))(!(cn=lldap_password_manager))(!(cn=lldap_strict_readonly)))
 keycloak_ldap_full_sync_period: 900   # seconds; the role also syncs on every run
+
+# OIDC clients: vars/keycloak.yaml (loaded by playbooks/keycloak.yaml)
+keycloak_clients: []
 
 # Realm settings the role enforces (other settings are left to the console)
 keycloak_realm_settings:

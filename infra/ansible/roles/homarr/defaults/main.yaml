@@ -8,13 +8,13 @@ homarr_env_file: /opt/homarr.env
 homarr_trusted_certificates_dir: /appdata/trusted-certificates
 # Caddy on OPNsense; nginx takes the client IP from its X-Forwarded-For
 homarr_trusted_proxies: [192.168.30.1]
-# Native OIDC via Kanidm, the only login provider
+# Native OIDC via Keycloak (realm homelab, users/groups from LLDAP), the only login provider.
+# Keycloak only lets homarr-users/homarr-admins log in (vars/keycloak.yaml access_groups).
 homarr_external_url: "https://homarr.{{ homelab_domain }}"
-homarr_oidc_issuer: "https://kanidm.{{ homelab_domain }}/oauth2/openid/homarr"
+homarr_oidc_issuer: "https://keycloak.{{ homelab_domain }}/realms/homelab"
 homarr_oidc_client_id: homarr
-# Kanidm's client secret, from the kanidm host's SOPS vars (roles/kanidm identities)
-homarr_oidc_client_secret: "{{ hostvars['kanidm'].kanidm_oauth2_secrets[homarr_oidc_client_id] }}"
-# Kanidm emits group SPNs: <group>@<kanidm-domain>. Homarr syncs the groups claim into
-# Homarr groups with the same name, so give the onboarding admin group this name.
-homarr_oidc_group_suffix: "kanidm.{{ homelab_domain }}"
-homarr_admins_group: "homarr-admins@{{ homarr_oidc_group_suffix }}"
+# Client secret from Keycloak's SOPS vars (pushed to the client by roles/keycloak)
+homarr_oidc_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[homarr_oidc_client_id] }}"
+# Keycloak's groups claim carries plain LLDAP group names. Homarr syncs it into the Homarr
+# groups with the same name; the existing `homarr-admins` group holds the admin permission.
+homarr_admins_group: homarr-admins

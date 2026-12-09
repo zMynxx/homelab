@@ -64,6 +64,3 @@
 
 - name: Permanent admin
   ansible.builtin.import_tasks: admin.yaml
-
-- name: Realm and LLDAP federation
-  ansible.builtin.import_tasks: realm.yaml
