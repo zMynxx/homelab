@@ -1,0 +1,69 @@
+---
+# The community script set a random DB password (only in its unit file). Take it over with
+# the SOPS one; secrets go through stdin/env, never argv.
+- name: Check the database password
+  ansible.builtin.command:
+    cmd: psql "host=127.0.0.1 user=keycloak dbname=keycloak" -tAc "select 1"
+  environment:
+    PGPASSWORD: "{{ keycloak_db_password }}"
+  register: keycloak_db_login
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Set the database password
+  ansible.builtin.command:
+    cmd: runuser -u postgres -- psql -v ON_ERROR_STOP=1 -d postgres
+    stdin: "ALTER ROLE keycloak WITH PASSWORD '{{ keycloak_db_password }}';"
+  when: keycloak_db_login.rc != 0
+  changed_when: true
+  notify: Restart keycloak
+  no_log: true
+
+- name: Create /etc/keycloak
+  ansible.builtin.file:
+    path: /etc/keycloak
+    state: directory
+    mode: "0700"
+
+- name: Write keycloak.env
+  ansible.builtin.template:
+    src: keycloak.env.j2
+    dest: /etc/keycloak/keycloak.env
+    mode: "0600"
+  no_log: true
+  notify: Restart keycloak
+
+# Replaces the script's unit (secrets inline, no proxy/hostname settings)
+- name: Write the systemd unit
+  ansible.builtin.template:
+    src: keycloak.service.j2
+    dest: /etc/systemd/system/keycloak.service
+    mode: "0644"
+  notify: Restart keycloak
+
+- name: Start keycloak
+  ansible.builtin.systemd_service:
+    name: keycloak
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+# `kc.sh start` re-augments after build-time option changes (db, health), so a restart can
+# take a couple of minutes
+- name: Wait for keycloak to be ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ keycloak_management_port }}/health/ready"
+  register: keycloak_ready
+  until: keycloak_ready.status == 200
+  retries: 60
+  delay: 5
+
+- name: Permanent admin
+  ansible.builtin.import_tasks: admin.yaml
+
+- name: Realm and LLDAP federation
+  ansible.builtin.import_tasks: realm.yaml

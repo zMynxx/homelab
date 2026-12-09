@@ -48,6 +48,7 @@ dnsmasq_hosts:
   - {host: semaphore, ip: 192.168.30.66, hwaddr: "bc:24:11:0d:b7:aa", descr: Semaphore UI LXC 107 on pve}
   - {host: homarr, ip: 192.168.30.67, hwaddr: "bc:24:11:18:dd:8b", descr: Homarr LXC 108 on pve}
   - {host: lldap, ip: 192.168.30.68, hwaddr: "bc:24:11:44:67:44", descr: LLDAP LXC 109 on pve}
+  - {host: keycloak, ip: 192.168.30.69, hwaddr: "bc:24:11:a5:17:09", descr: Keycloak LXC 113 on pve}
   - {host: turingpi, ip: 192.168.30.102, hwaddr: "02:00:4f:df:d1:81", descr: TuringPi2 BMC}
   - {host: turingpi-1, ip: 192.168.30.103, hwaddr: "aa:b2:46:d5:be:e7", descr: "Node #1"}
   - {host: turingpi-3, ip: 192.168.30.104, hwaddr: "86:7c:01:bc:03:e2", descr: "Node #3"}

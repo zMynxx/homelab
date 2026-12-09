@@ -1,0 +1,150 @@
+---
+# Config for the community-scripts install: Keycloak (latest release) in /opt/keycloak,
+# Temurin 21, PostgreSQL 16 in the same CT (db/user keycloak), systemd unit keycloak running
+# `kc.sh start`. The script's bootstrap admin `tmpadm` (password in /root/keycloak.creds) is
+# replaced by keycloak_admin_user on first run.
+keycloak_home: /opt/keycloak
+keycloak_java_home: /usr/lib/jvm/temurin-21-jdk-amd64
+keycloak_http_port: 8080
+keycloak_management_port: 9000   # /health/ready
+keycloak_external_url: "https://keycloak.{{ homelab_domain }}"
+# Caddy on OPNsense (VLAN30 address) is the only proxy whose X-Forwarded-* is trusted
+keycloak_trusted_proxies: [192.168.30.1]
+# The admin API is reached locally inside the CT
+keycloak_api_url: "http://127.0.0.1:{{ keycloak_http_port }}"
+
+# Secrets: inventory/host_vars/keycloak/secrets.sops.yaml
+keycloak_admin_user: admin          # master-realm admin (the console's "admin")
+keycloak_admin_password: "{{ keycloak_secret_admin_password }}"
+keycloak_db_password: "{{ keycloak_secret_db_password }}"
+
+# Realm for apps. Users and groups come read-only from LLDAP (vars/identities.yaml).
+keycloak_realm: homelab
+keycloak_realm_display_name: Homelab
+
+# LLDAP federation (CT 109). The bind user is the read-only keycloak-bind service account.
+keycloak_ldap_url: ldap://192.168.30.68:3890
+keycloak_ldap_base_dn: "dc={{ homelab_domain.split('.') | join(',dc=') }}"
+keycloak_ldap_bind_dn: "uid=keycloak-bind,ou=people,{{ keycloak_ldap_base_dn }}"
+keycloak_ldap_bind_password: "{{ hostvars['lldap'].lldap_secret_service_passwords['keycloak-bind'] }}"
+# Machine and LLDAP-internal accounts don't become Keycloak users
+keycloak_ldap_user_filter: >-
+  (&(!(uid=admin))(!(memberOf=cn=lldap_strict_readonly,ou=groups,{{ keycloak_ldap_base_dn }})))
+keycloak_ldap_group_filter: (&(!(cn=lldap_admin))(!(cn=lldap_password_manager))(!(cn=lldap_strict_readonly)))
+keycloak_ldap_full_sync_period: 900   # seconds; the role also syncs on every run
+
+# Realm settings the role enforces (other settings are left to the console)
+keycloak_realm_settings:
+  realm: "{{ keycloak_realm }}"
+  displayName: "{{ keycloak_realm_display_name }}"
+  enabled: true
+  sslRequired: external
+  loginWithEmailAllowed: true
+  bruteForceProtected: true
+
+# LDAP provider config (Keycloak keeps every value as a list of strings). Settings follow
+# LLDAP's Keycloak guide (example_configs/keycloak.md). bindCredential is added by the role.
+keycloak_ldap_config:
+  enabled: ["true"]
+  priority: ["0"]
+  vendor: [other]
+  editMode: [READ_ONLY]
+  importEnabled: ["true"]
+  syncRegistrations: ["false"]
+  connectionUrl: ["{{ keycloak_ldap_url }}"]
+  authType: [simple]
+  bindDn: ["{{ keycloak_ldap_bind_dn }}"]
+  usersDn: ["ou=people,{{ keycloak_ldap_base_dn }}"]
+  usernameLDAPAttribute: [uid]
+  rdnLDAPAttribute: [uid]
+  uuidLDAPAttribute: [uid]
+  userObjectClasses: [person]
+  customUserSearchFilter: ["{{ keycloak_ldap_user_filter }}"]
+  searchScope: ["1"]
+  pagination: ["false"]
+  usePasswordModifyExtendedOp: ["true"]
+  trustEmail: ["true"]
+  # Users deleted in LLDAP are removed from Keycloak on the next sync
+  removeInvalidUsersEnabled: ["true"]
+  fullSyncPeriod: ["{{ keycloak_ldap_full_sync_period | string }}"]   # Keycloak returns strings
+  changedSyncPeriod: ["-1"]
+  cachePolicy: [DEFAULT]
+  allowKerberosAuthentication: ["false"]
+  useKerberosForPasswordAuthentication: ["false"]
+
+# Exactly these LDAP mappers exist; others (Keycloak's creation/modify date defaults, …)
+# are deleted. first name maps to givenName: LLDAP's cn is the display name.
+keycloak_ldap_mappers:
+  - name: username
+    providerId: user-attribute-ldap-mapper
+    config:
+      ldap.attribute: [uid]
+      user.model.attribute: [username]
+      read.only: ["true"]
+      always.read.value.from.ldap: ["false"]
+      is.mandatory.in.ldap: ["true"]
+      is.binary.attribute: ["false"]
+  - name: email
+    providerId: user-attribute-ldap-mapper
+    config:
+      ldap.attribute: [mail]
+      user.model.attribute: [email]
+      read.only: ["true"]
+      always.read.value.from.ldap: ["false"]
+      is.mandatory.in.ldap: ["false"]
+      is.binary.attribute: ["false"]
+  - name: first name
+    providerId: user-attribute-ldap-mapper
+    config:
+      ldap.attribute: [givenName]
+      user.model.attribute: [firstName]
+      read.only: ["true"]
+      always.read.value.from.ldap: ["true"]
+      is.mandatory.in.ldap: ["false"]
+      is.binary.attribute: ["false"]
+  - name: last name
+    providerId: user-attribute-ldap-mapper
+    config:
+      ldap.attribute: [sn]
+      user.model.attribute: [lastName]
+      read.only: ["true"]
+      always.read.value.from.ldap: ["true"]
+      is.mandatory.in.ldap: ["false"]
+      is.binary.attribute: ["false"]
+  - name: groups
+    providerId: group-ldap-mapper
+    config:
+      groups.dn: ["ou=groups,{{ keycloak_ldap_base_dn }}"]
+      groups.ldap.filter: ["{{ keycloak_ldap_group_filter }}"]
+      group.name.ldap.attribute: [cn]
+      group.object.classes: [groupOfUniqueNames]
+      membership.ldap.attribute: [member]
+      membership.attribute.type: [DN]
+      membership.user.ldap.attribute: [uid]
+      memberof.ldap.attribute: [memberOf]
+      user.roles.retrieve.strategy: [LOAD_GROUPS_BY_MEMBER_ATTRIBUTE]
+      preserve.group.inheritance: ["false"]
+      ignore.missing.groups: ["false"]
+      drop.non.existing.groups.during.sync: ["true"]
+      mode: [READ_ONLY]
+      groups.path: [/]
+
+# Client scope apps request to get a `groups` claim with plain group names (argocd-admins, …)
+keycloak_groups_scope:
+  name: groups
+  protocol: openid-connect
+  description: LLDAP group names in the `groups` claim
+  attributes:
+    include.in.token.scope: "true"
+    display.on.consent.screen: "false"
+  protocolMappers:
+    - name: groups
+      protocol: openid-connect
+      protocolMapper: oidc-group-membership-mapper
+      config:
+        claim.name: groups
+        full.path: "false"
+        id.token.claim: "true"
+        access.token.claim: "true"
+        userinfo.token.claim: "true"
+        introspection.token.claim: "true"

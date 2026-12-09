@@ -15,7 +15,7 @@ identity_persons:
   - name: lior
     lldap_name: lior.dux  # LLDAP user ID; Kanidm/Defguard keep `name` (Defguard's local break-glass admin is already lior.dux)
     displayname: Lior Dux
-    mail: [lior.dux@develeap.com]
+    mail: [duxlior@gmail.com]
     given_name: Lior    # LLDAP and Defguard; Kanidm ignores these two keys
     family_name: Dux
 

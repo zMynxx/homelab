@@ -1,0 +1,8 @@
+---
+# Keycloak in LXC 113 (created by the community script via just ansible-lxc). Federates users
+# and groups read-only from LLDAP; the bind password comes from host_vars/lldap (SOPS).
+- name: Keycloak
+  hosts: keycloak
+  gather_facts: false
+  roles:
+    - keycloak

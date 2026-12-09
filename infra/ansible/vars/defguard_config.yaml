@@ -14,7 +14,10 @@
 defguard_config_group_overrides:
   defguard-admins:
     is_admin: true                  # members become Defguard admins (any is_admin group grants it)
-    extra_members: [lior.dux]       # local break-glass admin, not a Kanidm person
+    # Local break-glass admin, not a Kanidm person. Its email is admin@opnsense.internal (set
+    # once through the API): Defguard emails are unique, and persons' mail from
+    # vars/identities.yaml must never collide with it.
+    extra_members: [lior.dux]
 # Defguard-only groups with explicit members
 defguard_config_local_groups:
   admin:                            # built-in admin group, kept as break-glass

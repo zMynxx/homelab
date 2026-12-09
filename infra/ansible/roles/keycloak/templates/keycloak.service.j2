@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Replaces the community script's unit: settings and secrets now come from the env file.
+[Unit]
+Description=Keycloak Service
+Requires=network.target postgresql.service
+After=syslog.target network-online.target postgresql.service
+
+[Service]
+Type=idle
+User=root
+WorkingDirectory={{ keycloak_home }}
+ExecStart={{ keycloak_home }}/bin/kc.sh start
+Restart=always
+RestartSec=3
+Environment="JAVA_HOME={{ keycloak_java_home }}"
+EnvironmentFile=/etc/keycloak/keycloak.env
+
+[Install]
+WantedBy=multi-user.target
