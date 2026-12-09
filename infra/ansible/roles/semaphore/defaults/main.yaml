@@ -6,25 +6,26 @@
 semaphore_port: 3000
 semaphore_dir: /opt/semaphore
 semaphore_config: "{{ semaphore_dir }}/config.json"
-# Native OIDC via Kanidm. Who may sign in is decided by Kanidm's scope maps
-# (semaphore-users / semaphore-admins); group-to-role mapping is a Semaphore Pro feature,
-# so admin rights are granted in the UI by the local admin.
+# Native OIDC via Keycloak (realm homelab, users from LLDAP). Who may sign in is decided by
+# Keycloak's gate (vars/keycloak.yaml access_groups: semaphore-users / semaphore-admins);
+# group-to-role mapping is a Semaphore Pro feature, so admin rights are granted in the UI.
 semaphore_external_url: "https://semaphore.{{ homelab_domain }}"
-semaphore_oidc_issuer: "https://kanidm.{{ homelab_domain }}/oauth2/openid/semaphore"
+semaphore_oidc_issuer: "https://keycloak.{{ homelab_domain }}/realms/homelab"
 semaphore_oidc_client_id: semaphore
-# Kanidm's client secret, from the kanidm host's SOPS vars (roles/kanidm identities)
-semaphore_oidc_client_secret: "{{ hostvars['kanidm'].kanidm_oauth2_secrets[semaphore_oidc_client_id] }}"
+# Client secret from Keycloak's SOPS vars (pushed to the client by roles/keycloak)
+semaphore_oidc_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[semaphore_oidc_client_id] }}"
 semaphore_oidc_client_secret_file: "{{ semaphore_dir }}/oidc-client-secret"
 
 semaphore_config_overrides:
   web_host: "{{ semaphore_external_url }}"
+  # Replaces the whole oidc_providers map (tasks/main.yaml), so removed providers disappear
   oidc_providers:
-    kanidm:   # provider ID, in the callback URL and identity records: keep stable
-      display_name: Sign in with Kanidm
+    keycloak:   # provider ID, in the callback URL and identity records: keep stable
+      display_name: Sign in with Keycloak
       provider_url: "{{ semaphore_oidc_issuer }}"
       client_id: "{{ semaphore_oidc_client_id }}"
       client_secret_file: "{{ semaphore_oidc_client_secret_file }}"
-      redirect_url: "{{ semaphore_external_url }}/api/auth/oidc/kanidm/redirect"
+      redirect_url: "{{ semaphore_external_url }}/api/auth/oidc/keycloak/redirect"
       scopes: [openid, profile, email]
       username_claim: preferred_username
       name_claim: name
