@@ -21,5 +21,5 @@ teleport_agent_labels: {}
 # "Joined" means the node is online in `tctl get nodes`; an offline node gets a fresh
 # token on the next run, which is harmless.
 teleport_agent_reconfigure: false
-# Trust the Caddy local CA (TinyCA is still down) so agents can reach the proxy
+# Trust the Homelab Root CA (Caddy serves TinyCA certs) so agents can reach the proxy
 teleport_agent_ca_trust: true

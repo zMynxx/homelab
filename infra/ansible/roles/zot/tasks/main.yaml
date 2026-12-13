@@ -5,14 +5,20 @@
     state: directory
     mode: "0750"
 
-# Keycloak's cert (via Caddy) is signed by Caddy's local CA (TinyCA is still down); trust the root
-# so zot can reach the OIDC discovery/token/JWKS endpoints. Update this file when
-# Caddy switches to a TinyCA cert.
-- name: Trust the Caddy local CA for the Keycloak issuer
+# Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); trust it so the
+# app can reach HTTPS endpoints behind Caddy (OIDC discovery, token, JWKS).
+- name: Trust the Homelab Root CA for the Keycloak issuer
   ansible.builtin.copy:
-    src: caddy-local-ca.crt
-    dest: /usr/local/share/ca-certificates/caddy-local-ca.crt
+    src: homelab-root-ca.crt
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
     mode: "0644"
+  notify: Update CA certificates
+
+# Caddy's old local CA no longer signs anything; drop it from the trust store
+- name: Remove the retired Caddy local CA
+  ansible.builtin.file:
+    path: /usr/local/share/ca-certificates/caddy-local-ca.crt
+    state: absent
   notify: Update CA certificates
 
 - name: Write OIDC client credentials

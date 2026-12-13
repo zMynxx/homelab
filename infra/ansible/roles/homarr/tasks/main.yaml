@@ -1,18 +1,24 @@
 ---
-# Keycloak's cert (via Caddy) is signed by Caddy's local CA (TinyCA is still down). Homarr's OIDC
-# client trusts the root CAs in this dir, not the system store. Update this file when
-# Caddy switches to a TinyCA cert.
+# Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); trust it so the
+# app can reach HTTPS endpoints behind Caddy (OIDC discovery, token, JWKS).
 - name: Create the trusted certificates directory
   ansible.builtin.file:
     path: "{{ homarr_trusted_certificates_dir }}"
     state: directory
     mode: "0755"
 
-- name: Trust the Caddy local CA for the Keycloak issuer
+- name: Trust the Homelab Root CA for the Keycloak issuer
   ansible.builtin.copy:
-    src: caddy-local-ca.crt
-    dest: "{{ homarr_trusted_certificates_dir }}/caddy-local-ca.crt"
+    src: homelab-root-ca.crt
+    dest: "{{ homarr_trusted_certificates_dir }}/homelab-root-ca.crt"
     mode: "0644"
+  notify: Restart homarr
+
+# Caddy's old local CA no longer signs anything; drop it from the trust store
+- name: Remove the retired Caddy local CA
+  ansible.builtin.file:
+    path: "{{ homarr_trusted_certificates_dir }}/caddy-local-ca.crt"
+    state: absent
   notify: Restart homarr
 
 # Edit single keys: the install script generated SECRET_ENCRYPTION_KEY in this file,

@@ -17,12 +17,19 @@
 
 # Caddy's cert is signed by its local CA (TinyCA is still down); trust the root so the
 # agent can reach the proxy on 443. Update this file when Caddy switches to a TinyCA cert.
-- name: Trust the Caddy local CA for the Teleport proxy
+- name: Trust the Homelab Root CA for the Teleport proxy
   ansible.builtin.copy:
-    src: caddy-local-ca.crt
-    dest: /usr/local/share/ca-certificates/caddy-local-ca.crt
+    src: homelab-root-ca.crt
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
     mode: "0644"
   when: teleport_agent_ca_trust
+  notify: Update CA certificates
+
+# Caddy's old local CA no longer signs anything; drop it from the trust store
+- name: Remove the retired Caddy local CA
+  ansible.builtin.file:
+    path: /usr/local/share/ca-certificates/caddy-local-ca.crt
+    state: absent
   notify: Update CA certificates
 
 - name: Add the Teleport apt repository
