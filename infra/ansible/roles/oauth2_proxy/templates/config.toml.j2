@@ -1,13 +1,14 @@
 # Managed by Ansible (roles/oauth2_proxy) — forward_auth backend for Caddy SSO
 provider = "oidc"
+provider_display_name = "Keycloak"
 oidc_issuer_url = "{{ oauth2_proxy_issuer }}"
 client_id = "{{ oauth2_proxy_client_id }}"
 client_secret = "{{ oauth2_proxy_client_secret }}"
 cookie_secret = "{{ oauth2_proxy_cookie_secret }}"
 redirect_url = "https://{{ oauth2_proxy_public_host }}/oauth2/callback"
 code_challenge_method = "S256"
-scope = "openid email profile"
-email_domains = ["*"]
+scope = "openid email profile groups"
+email_domains = ["*"]   # Keycloak restricts who may log in to this client
 
 http_address = "0.0.0.0:{{ oauth2_proxy_port }}"
 reverse_proxy = true
