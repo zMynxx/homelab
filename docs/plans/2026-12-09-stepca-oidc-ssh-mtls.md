@@ -271,6 +271,7 @@ Identity flows:
 | D5 | mTLS enforcement | Tiered: pods = `STRICT`; services = client auth only where the protocol/app supports it; never on cluster-critical endpoints | "All machines, all ports" is not achievable without an agent on every host (§6) |
 | D6 | Phones | **Recommendation: VPN + OIDC, no client certs.** Pilot one iPhone first (§8) | Manual profile installs, per-renewal hands-on work, and apps that ignore client certs |
 | D7 | Host access / Ansible on the CA | Keep `zmynx` as the **only** login: key-only, `AllowUsers zmynx`, SSH allowed only from VLAN 30 (admin Mac) and VLAN 10. **No dedicated `ansible` user with NOPASSWD**; maintenance runs from the repo with `--ask-become-pass` in a window | The CA is the root of trust; a permanent automation account with `ALL=(ALL) NOPASSWD` is the highest-value credential in the lab, and nothing needs continuous SSH access (issuance is ACME over the network). If automation becomes necessary, use a constrained wrapper + named sudoers entry, not `ALL` |
+| D8 | SSH login names (principals) | Role principals mapped to host accounts: cert = Key ID email + principals `preferred_username` and `ssh-*` groups; hosts use `AuthorizedPrincipalsFile` (`ansible` on pve, `zmynx` on the Pi accept `ssh-admins`) | Access is granted/revoked in Keycloak, hosts never learn about people, logs still name the person, and no principal ever equals an account name. See Phase 4 |
 | Q1 | Pi console access | When is a maintenance window possible? | Phase 2 is blocked without it |
 | Q2 | OPNsense SSH | Keep OPNsense out of the SSH-CA scope (config persistence across firmware upgrades is fragile) or accept a templated `sshd_config` with post-upgrade verification? | Risk of firewall lockout |
 | Q3 | `homelab-ca` / `istio-ca` | Are their keys already in SOPS? If not, Phase 0 captures them | Otherwise GitOps cannot rebuild the cluster |
@@ -633,31 +634,145 @@ tls {
 
 ### Phase 4 — SSH short-lived certificates (2–3 d)
 
-**4a. Host substrate (Ansible role, pilot = `pve` + one LXC):**
+**Decision D8 (2026-12-13): role principals mapped to host accounts** (option B; the common
+pattern — Smallstep's recommendation, Netflix BLESS, Facebook's SSH CA, Teleport "logins").
+Rejected: personal accounts on every host (A — clashes with D7 and needs user provisioning),
+CA-side person→account mapping (C — hard-codes host accounts in the CA), admin free-form
+`--principal` (D — that stays `admin-jwk` break-glass only).
 
-- Template `TrustedUserCAKeys` (user CA public key) and `HostCertificate` (host cert + key)
-  for system `sshd`.
-- Template `AuthorizedPrincipalsFile` mapping accounts → principals; `/root` accepts only
-  `homelab-admins`.
-- Issue host certs with `admin-jwk` tokens (`step ca token --ssh --host <fqdn>`), key material
-  from SOPS.
-- Keep passwords/keys working until the pilot is proven; do not disable password auth yet.
+The certificate says **who** you are and **which roles** you hold; each host decides **which
+local account** a role may use.
 
-**4b. User path (pilot group):**
+| Cert field | Value | Source |
+|---|---|---|
+| Key ID | `duxlior@gmail.com` | ID token `email` — sshd logs it on every login (`ID …`), so a shared account still has per-person attribution |
+| Principals | `lior.dux` + every Keycloak group starting with `ssh-` | ID token `preferred_username` and `groups` (both verified present 2026-12-13 via Keycloak's example ID token, although `step` requests only `openid email`) |
+| Validity | 8 h default, 24 h max | `keycloak-oidc` claims (already live) |
 
-- `step ssh login --provisioner keycloak-oidc <email>` writes the cert next to the key and an
-  `Include`/`IdentityFile` entry.
-- Verify principals, TTL, and that a non-admin cannot get `root`.
-- Keep Teleport enabled for the same hosts for 30 days (different port, different CA — no
-  conflict).
-- Then enable for the remaining hosts that Teleport does not cover.
-- OPNsense: only if Q2 says go; treat its `sshd_config` as firmware-fragile and verify after
-  every upgrade.
+**Who logs in where** (D7 stands: no new accounts):
 
-**Exit:** pilot hosts accept only short-lived certs for the pilot user; root requires the admin
-principal; Teleport still works; host keys verify against the host CA.
-**Rollback:** remove `TrustedUserCAKeys`/`HostCertificate` from the role, restore `sshd_config`
-backup, restart sshd. Keep an open session while testing.
+| Host | sshd account | `/etc/ssh/auth_principals/<account>` | Managed by |
+|---|---|---|---|
+| `pve` (192.168.30.50) | `ansible` | `ssh-admins` | Ansible (new role, see 4a) |
+| tinyca Pi (192.168.10.37) | `zmynx` | `ssh-admins` | by hand / script — the Pi is in the `offline` group, never targeted by playbooks |
+| future `debian_hosts` | `ansible` | `ssh-admins` | same role |
+| LXCs, Talos | — | — | out of scope: no SSH (`pct exec`, Talos API) |
+| OPNsense | — | — | out of scope until Q2 is decided |
+
+`root` never appears in any principals file. On `pve`, root keeps `PermitRootLogin
+prohibit-password` for Proxmox internals only.
+
+**Why this is safe by default:** role principals never equal an account name, so a host that
+trusts the CA but has no principals file for an account rejects the certificate — there is no
+accidental "principal = username" login. And `AuthorizedPrincipalsFile` only governs
+certificates; existing `authorized_keys` keep working.
+
+#### 4a. CA side — SSH user template (one short CA window)
+
+`/etc/step-ca/templates/ssh/keycloak-oidc.tpl`, referenced from `keycloak-oidc`
+`options.ssh.templateFile`:
+
+```
+{{- if ne .Type "user" }}{{ fail "keycloak-oidc issues user certificates only" }}{{ end -}}
+{{- $principals := list .Token.preferred_username -}}
+{{- range .Token.groups }}{{ if hasPrefix "ssh-" . }}{{ $principals = append $principals . }}{{ end }}{{ end -}}
+{
+  "type": {{ toJson .Type }},
+  "keyId": {{ toJson .Token.email }},
+  "principals": {{ toJson $principals }},
+  "extensions": {{ toJson .Extensions }},
+  "criticalOptions": {{ toJson .CriticalOptions }}
+}
+```
+
+- Only `ssh-*` groups become principals, so unrelated group names (`argocd-admins`, …) never
+  leak into certificates.
+- Side effect (documented upstream): with a template, OIDC admins can no longer request
+  arbitrary `--principal`s. Intended — `admin-jwk` remains the break-glass path.
+- Delivered by `provisioners-setup.sh` (installs the template, sets `templateFile`), so the
+  rebuild path stays in sync. Same backup + automatic rollback as Phase 2.
+- **Preflight before the window:** run a throwaway step-ca on the Mac with the same OIDC
+  provisioner and template (the `step-ca` Keycloak client works with any CA, the redirect is
+  loopback), log in once in the browser, and check `ssh-keygen -L`: Key ID = email,
+  principals = `lior.dux`, `ssh-admins`. This tests the template functions (`hasPrefix`,
+  `append`, `fail`) against a real token before touching the Pi.
+
+> **Preflight passed 2026-12-13 23:47.** Throwaway step-ca on the Mac, same OIDC provisioner
+> and template, real Keycloak login: Key ID `duxlior@gmail.com`, principals `lior.dux`,
+> `ssh-admins`, 8 h. A requested `--principal root` was dropped; no non-`ssh-*` groups leaked.
+
+#### 4b. Identity
+
+- `vars/identities.yaml`: group `ssh-admins` (members: `lior`) → LLDAP → Keycloak. **Done
+  2026-12-13**: LLDAP created it, and Keycloak's example ID token for `step-ca` shows it.
+- Getting *any* certificate still requires `step-ca-users`/`step-ca-admins` (the Keycloak
+  gate); `ssh-admins` only decides *where* it works.
+- Later, narrower roles are just more groups (`ssh-pve`, `ssh-debian`, …) listed in the
+  matching hosts' principals files. No CA change needed.
+
+#### 4c. Host side
+
+New Ansible role `ssh_ca` (applied to `linux:!lxc`, i.e. `pve` and future Debian hosts),
+drop-in `/etc/ssh/sshd_config.d/20-homelab-ssh-ca.conf`, validated with `sshd -t`:
+
+```
+TrustedUserCAKeys /etc/ssh/homelab_user_ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+```
+
+- `homelab_user_ca.pub` = `infra/tinyca/pki/ssh_user_ca.pub` (committed, not secret).
+- `auth_principals/<account>` from a per-host var (default `{ansible: [ssh-admins]}`), files
+  `0644 root:root`.
+- `authorized_keys` untouched — Ansible's own key keeps working, and is the break-glass if the
+  CA is down. Removing keys is a separate, later decision.
+- The Pi gets the same two files by hand (or a tiny script run with sudo), principals for
+  `zmynx`. **Its `authorized_keys` key stays permanently**: if the CA is down, the CA host
+  must still be reachable.
+
+> **Applied 2026-12-13 23:53 (4a live, 4c on `pve`).** `provisioners-setup.sh` installed the
+> template on the CA (backup + checks clean). `just ansible-ssh-ca` on `pve`: CA key, principals
+> file `ansible: ssh-admins`, drop-in; `ansible pve -m ping` (key login) unaffected. With only the
+> OIDC certificate (agent off, `IdentitiesOnly`): `ansible@pve` logs in and sshd records
+> `ECDSA-CERT … ID duxlior@gmail.com … CA SHA256:4TaT8VLu…`; `root@pve` is refused with
+> `Certificate does not contain an authorized principal`; the bare key without the cert is
+> refused.
+> **CA host done 23:58** (`infra/tinyca/ssh-ca-host.sh`): `zmynx@tinyca` logs in with the
+> certificate (`ID duxlior@gmail.com`), `root` is refused, and zmynx's key login still works.
+> **Pending:** 4d (host certificates) and the ssh-agent check in 4e.
+
+#### 4d. Host certificates (optional, after 4c works)
+
+- Sign each host's `ssh_host_ed25519_key.pub` with the host CA (slot 83) using an `admin-jwk`
+  token (`step ssh certificate --host --sign`), 90 days, `HostCertificate` in the same drop-in.
+  Renewal: the role re-signs when < 30 days remain.
+- Clients: one line in `~/.ssh/known_hosts` replaces per-host TOFU:
+  `@cert-authority *.opnsense.internal,192.168.30.50,192.168.10.37 <ssh_host_ca.pub>`.
+
+#### 4e. Daily use
+
+```bash
+step ssh login duxlior@gmail.com --provisioner keycloak-oidc   # browser, once per ~8 h; cert goes to the agent
+ssh ansible@192.168.30.50                                       # pve
+ssh zmynx@192.168.10.37                                         # CA host
+```
+
+Note: `step ssh login` adds the certificate to the running ssh-agent (KeePassXC's agent here);
+verify the agent accepts certificates, otherwise write it next to a key file
+(`step ssh certificate … ~/.ssh/id_homelab`) and point `IdentityFile`/`CertificateFile` at it.
+
+**Order:** 4b (group) → 4a preflight on the Mac → 4a CA window → 4c on `pve` → verify →
+4c on the Pi → 4d.
+
+**Verification (exit):**
+- `ssh-keygen -L` on a fresh cert: Key ID = email, principals = `lior.dux`, `ssh-admins`, 8 h.
+- `ssh -o IdentitiesOnly=yes -i <cert-only identity> ansible@pve` succeeds; the same as `root`
+  fails; a user removed from `ssh-admins` fails after their next login.
+- `journalctl -u ssh` on `pve` shows `Accepted publickey for ansible … ID duxlior@gmail.com`.
+- Existing key-based Ansible runs unaffected (`ansible linux:!lxc -m ping`).
+
+**Rollback:** delete the drop-in and reload sshd (keys never stopped working); on the CA,
+restore the `ca.json` backup to drop the template. Always keep a second session open while
+changing sshd.
 
 ### Phase 5 — Pods: Istio `STRICT` (independent, 1–2 d, can start after Phase 0)
 

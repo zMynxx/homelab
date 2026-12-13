@@ -1,0 +1,48 @@
+---
+# Additive: authorized_keys keep working, so Ansible's own key stays the break-glass path
+# when TinyCA is down. AuthorizedPrincipalsFile only governs certificate logins; an account
+# without a principals file simply rejects certificates.
+- name: Refuse to map root
+  ansible.builtin.assert:
+    that: "'root' not in ssh_ca_principals"
+    fail_msg: ssh_ca_principals must not grant certificate logins as root
+
+- name: Install the SSH user CA public key
+  ansible.builtin.copy:
+    content: "{{ ssh_ca_user_ca_pub | trim }}\n"
+    dest: /etc/ssh/homelab_user_ca.pub
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the principals directory
+  ansible.builtin.file:
+    path: /etc/ssh/auth_principals
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the principals file per account
+  ansible.builtin.copy:
+    content: "{{ item.value | join('\n') }}\n"
+    dest: "/etc/ssh/auth_principals/{{ item.key }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ ssh_ca_principals | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}: {{ item.value | join(', ') }}"
+
+- name: Trust the CA in sshd
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/20-homelab-ssh-ca.conf
+    content: |
+      # Managed by Ansible (roles/ssh_ca) — TinyCA SSH user certificates
+      TrustedUserCAKeys /etc/ssh/homelab_user_ca.pub
+      AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+    owner: root
+    group: root
+    mode: "0644"
+    validate: sshd -t -f %s
+  notify: Reload sshd
