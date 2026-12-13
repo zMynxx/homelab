@@ -697,10 +697,14 @@ certificates; existing `authorized_keys` keep working.
   principals = `lior.dux`, `ssh-admins`. This tests the template functions (`hasPrefix`,
   `append`, `fail`) against a real token before touching the Pi.
 
+> **Preflight passed 2026-12-13 23:47.** Throwaway step-ca on the Mac, same OIDC provisioner
+> and template, real Keycloak login: Key ID `duxlior@gmail.com`, principals `lior.dux`,
+> `ssh-admins`, 8 h. A requested `--principal root` was dropped; no non-`ssh-*` groups leaked.
+
 #### 4b. Identity
 
-- `vars/identities.yaml`: group `ssh-admins` (members: `lior`) → LLDAP → Keycloak. Run
-  `just ansible-lldap`; Keycloak picks the group up on its next LDAP sync.
+- `vars/identities.yaml`: group `ssh-admins` (members: `lior`) → LLDAP → Keycloak. **Done
+  2026-12-13**: LLDAP created it, and Keycloak's example ID token for `step-ca` shows it.
 - Getting *any* certificate still requires `step-ca-users`/`step-ca-admins` (the Keycloak
   gate); `ssh-admins` only decides *where* it works.
 - Later, narrower roles are just more groups (`ssh-pve`, `ssh-debian`, …) listed in the

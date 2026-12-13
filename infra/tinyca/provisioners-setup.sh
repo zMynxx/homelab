@@ -16,7 +16,8 @@
 #      `claims.enableSSHCA` on JWK/OIDC provisioners. With a `kms` block, step-ca loads the
 #      SSH keys through the KMS, so file paths are refused (they crash step-ca at startup)
 #   3. Creates `admin-jwk` offline (encrypted with admin_jwk_password) if missing
-#   4. Upserts `keycloak-oidc` (confidential client, group admins) from the bundle
+#   4. Upserts `keycloak-oidc` (confidential client, group admins) from the bundle, with the
+#      SSH user template templates/ssh/keycloak-oidc.tpl (installed under STEPPATH)
 #   5. Stops step-ca, checks slots 82/83 hold P-256 keys, restarts, verifies health, the
 #      provisioner list and ACME — restoring the backup automatically on any failure
 #   6. Removes the bundle
@@ -36,6 +37,9 @@ ADMIN_PW_FILE="${ADMIN_PW_FILE:-/root/.stepca-admin-pw}"
 YKMAN="${YKMAN:-ykman}"
 SSH_USER_KEY="${SSH_USER_KEY:-yubikey:slot-id=82}"
 SSH_HOST_KEY="${SSH_HOST_KEY:-yubikey:slot-id=83}"
+# SSH user template (principals = username + ssh-* groups); shipped next to this script.
+OIDC_SSH_TEMPLATE_SRC="${OIDC_SSH_TEMPLATE_SRC:-$(dirname "$0")/templates/ssh/keycloak-oidc.tpl}"
+OIDC_SSH_TEMPLATE="${OIDC_SSH_TEMPLATE:-${STEPPATH_ETC}/templates/ssh/keycloak-oidc.tpl}"
 
 BUNDLE=""
 RESTART=1
@@ -62,6 +66,7 @@ done
 
 command -v step >/dev/null    || error "step CLI not found"
 command -v step-ca >/dev/null || error "step-ca not found"
+[[ -s "$OIDC_SSH_TEMPLATE_SRC" ]] || error "SSH template not found: ${OIDC_SSH_TEMPLATE_SRC}"
 [[ -f "$CA_CONFIG" ]]         || error "no CA config at ${CA_CONFIG}"
 
 healthy() {
@@ -94,14 +99,21 @@ rollback() {
     error "setup aborted; nothing else was changed"
 }
 
+# ── SSH user template ─────────────────────────────────────────────────────────
+
+hdr "Installing the keycloak-oidc SSH template"
+install -d -m 755 "$(dirname "$OIDC_SSH_TEMPLATE")"
+install -m 644 -o root -g root "$OIDC_SSH_TEMPLATE_SRC" "$OIDC_SSH_TEMPLATE"
+info "template: ${OIDC_SSH_TEMPLATE}"
+
 # ── ca.json: ssh block, enableSSHCA, keycloak-oidc ─────────────────────────────
 
 hdr "Updating ca.json (ssh block, enableSSHCA, keycloak-oidc)"
 CLIENT_SECRET="$(cat "${BUNDLE}/keycloak_client_secret")" python3 - \
-    "$CA_CONFIG" "$OIDC_DISCOVERY" "$SSH_USER_KEY" "$SSH_HOST_KEY" <<'PY' || rollback "ca.json edit failed"
+    "$CA_CONFIG" "$OIDC_DISCOVERY" "$SSH_USER_KEY" "$SSH_HOST_KEY" "$OIDC_SSH_TEMPLATE" <<'PY' || rollback "ca.json edit failed"
 import json, os, sys
 
-path, discovery, user_key, host_key = sys.argv[1:5]
+path, discovery, user_key, host_key, ssh_template = sys.argv[1:6]
 client_secret = os.environ["CLIENT_SECRET"]
 
 with open(path) as f:
@@ -142,7 +154,7 @@ oidc = {
         "maxUserSSHCertDuration": "24h",
         "enableSSHCA": True,
     },
-    "options": {"x509": {}, "ssh": {}},
+    "options": {"x509": {}, "ssh": {"templateFile": ssh_template}},
 }
 
 provisioners = [p for p in provisioners if p.get("name") != "keycloak-oidc"]
