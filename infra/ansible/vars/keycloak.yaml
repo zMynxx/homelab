@@ -2,7 +2,7 @@
 # Keycloak OIDC clients in the homelab realm (playbooks/keycloak.yaml → roles/keycloak/tasks/client.yaml).
 # Users and groups come from LLDAP (vars/identities.yaml); this file only declares apps.
 # Per client:
-#   client_id, name, root_url, redirect_uris   the OIDC client (confidential, code flow only)
+#   client_id, name, root_url, redirect_uris   the OIDC client (code flow only)
 #   access_groups                               only members of these groups can log in. The role
 #                                               gives them the client role `access` and binds a
 #                                               browser flow that denies everyone else, also for
@@ -51,3 +51,15 @@ keycloak_clients:
       - https://vpn.ezgateway.net/openid/callback
       - https://vpn.ezgateway.net/openid/mfa/callback
     access_groups: [defguard-users, defguard-admins]
+
+  # TinyCA step-ca OIDC provisioner. Confidential, not public: step-ca itself performs the
+  # code exchange (the `step` CLI only relays the code), so the secret lives in ca.json on
+  # the CA host and never on a laptop. The step client listens on 127.0.0.1:10000 for the
+  # browser redirect, which is therefore the only registered redirect URI.
+  # Group gate: only members of step-ca-users/step-ca-admins can authenticate at all.
+  - client_id: step-ca
+    name: step-ca
+    pkce: true
+    root_url: http://127.0.0.1:10000
+    redirect_uris: [http://127.0.0.1:10000]
+    access_groups: [step-ca-users, step-ca-admins]
