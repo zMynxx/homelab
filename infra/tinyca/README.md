@@ -47,13 +47,14 @@ Step-CA (smallstep) certificate authority setup on Raspberry Pi, serving as the 
 - **YubiKey**: Hardware security module for root CA key storage
 - **Provisioners**: `acme` (Caddy, cert-manager), `admin-jwk` (automation and break-glass),
   `keycloak-oidc` (humans, through Keycloak SSO)
-- **SSH CA**: file-based Ed25519 user/host CA keys; short-lived SSH certificates for hosts
-  that are not behind Teleport
+- **SSH CA**: ECDSA P-256 user/host CA keys generated in YubiKey PIV slots 82/83 (no backup);
+  short-lived SSH certificates for hosts that are not behind Teleport
 
 ## Configuration Files
 
 - `ca-setup.sh` - Configure step-ca (YubiKey KMS, ACME, SSH CA, provisioners) and start it
-- `provisioners-setup.sh` - Add/repair the SSH CA and the JWK/OIDC provisioners on a running CA
+- `ssh-ca-yubikey.sh` - Generate the SSH CA keys in YubiKey slots 82 (user) / 83 (host)
+- `provisioners-setup.sh` - Enable the SSH CA and add/repair the JWK/OIDC provisioners (auto-rollback)
 - `provisioners-bundle.sh` - Build the secret bundle both scripts need (workstation side)
 - `bootstrap.sh` - Initial setup script for Raspberry Pi
 - `yubikey-setup.md` - YubiKey configuration instructions
@@ -106,7 +107,12 @@ Hardware random number generator for enhanced entropy generation (feeds `/dev/ra
 exchange, so the secret lives in `ca.json` and never on a laptop. The `step` client listens on
 `127.0.0.1:10000` for the browser redirect — the only registered redirect URI.
 
-The SSH CA is two Ed25519 keys under `/etc/step-ca/secrets/`. Hosts need the **user** CA:
+PIV slot map: `9a` root CA, `9c` intermediate CA, `82` SSH user CA, `83` SSH host CA. The SSH CA
+keys are ECDSA P-256 (firmware 5.4.3 has no PIV Ed25519), touch `NEVER`, and were generated on
+the YubiKey — there is no copy. With the YubiKey KMS, step-ca loads `ssh.*Key` through the KMS,
+so they must be `yubikey:slot-id=…` URIs; file paths crash step-ca at startup. Losing the
+YubiKey means rotating the SSH CA. Current public keys: `pki/ssh_user_ca.pub`,
+`pki/ssh_host_ca.pub`. Hosts need the **user** CA:
 
 ```bash
 step ssh config --roots > /etc/ssh/ssh_user_ca.pub     # on the CA host, then copy out
@@ -123,18 +129,20 @@ Applying or repairing the provisioners needs root on the CA host:
 
 ```bash
 ./infra/tinyca/provisioners-bundle.sh                  # workstation: builds /tmp/stepca-bundle-XXXX
-# follow the three printed commands: scp, then sudo bash provisioners-setup.sh --bundle ...
+# scp the bundle + scripts to the Pi, then on the Pi:
+sudo bash ssh-ca-yubikey.sh                            # once; prompts for the PIV management key
+sudo bash provisioners-setup.sh --bundle /tmp/stepca-bundle
 ```
 
-The script backs up `ca.json`, is idempotent (an existing `admin-jwk` key is never
-regenerated), verifies health, provisioners and ACME after restarting step-ca, and shreds the
-bundle. `ca-setup.sh --bundle DIR` reuses it so a rebuild gets the same provisioners.
+`provisioners-setup.sh` backs up `ca.json`, is idempotent (an existing `admin-jwk` key is never
+regenerated), checks slots 82/83, verifies health, provisioners and ACME after restarting
+step-ca, **restores the backup automatically on any failure**, and shreds the bundle. `ca-setup.sh --bundle DIR` reuses it so a rebuild gets the same provisioners.
 
 ## Secrets & SSH Key Recovery
 
 The tinyca admin SSH keypair is stored encrypted in `pki/secrets.sops.yaml` (SOPS + age).
 PKI certificates and private keys are stored encrypted in `pki/pki-export/pki-export.sops.yaml`.
-SSH CA keys and the `admin-jwk` password are in `pki/ssh-ca.sops.yaml`.
+The `admin-jwk` password is in `pki/provisioners.sops.yaml`. The SSH CA keys exist only on the YubiKey.
 
 **Prerequisites**: the age private key at `key.txt.secret` in the repo root.
 

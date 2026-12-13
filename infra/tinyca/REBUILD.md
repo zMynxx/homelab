@@ -358,13 +358,18 @@ provisioners. Do it with the bundle built from SOPS:
 
 ```bash
 ./infra/tinyca/provisioners-bundle.sh          # workstation; prints the next commands
-# scp the bundle to the Pi, then on the Pi:
+# scp the bundle and scripts to the Pi, then on the Pi:
+sudo bash ssh-ca-yubikey.sh                    # SSH CA keys in slots 82/83 (management key prompted)
 sudo bash provisioners-setup.sh --bundle /tmp/stepca-bundle
 ```
 
+A **new** YubiKey has empty 82/83, so this generates a new SSH CA: commit the printed public
+keys to `pki/ssh_{user,host}_ca.pub` and redistribute the user CA to every host's
+`TrustedUserCAKeys`. Existing SSH certificates stop working; X.509 is unaffected.
+
 Or pass the same bundle to `ca-setup.sh --bundle DIR`, which runs that step for you. The
 script backs up `ca.json` first, never regenerates an existing `admin-jwk` key, verifies
-health + provisioners + ACME after the restart, and removes the bundle.
+health + provisioners + ACME after the restart, rolls back on failure, and removes the bundle.
 
 ---
 

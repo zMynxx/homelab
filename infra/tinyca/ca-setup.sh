@@ -5,7 +5,8 @@
 #   sudo bash ca-setup.sh --bundle /path/to/stepca-bundle
 #
 # The bundle is the secret set built on the workstation by provisioners-bundle.sh
-# (SSH CA keys, admin-jwk password, Keycloak client secret). It is required: a rebuilt
+# (admin-jwk password, Keycloak client secret). The SSH CA keys are generated in YubiKey
+# slots 82/83 by ssh-ca-yubikey.sh, which this script runs (management key prompted). It is required: a rebuilt
 # CA without the SSH CA and the human provisioners is not equivalent to the live one.
 #
 # What this does:
@@ -13,7 +14,8 @@
 #   2. Prompts for YubiKey PIN and writes it to the secrets directory
 #   3. Installs root and intermediate CA certs into STEPPATH
 #   4. Writes ca.json (YubiKey KMS, ACME provisioner)
-#   5. Adds the SSH CA and the admin-jwk / keycloak-oidc provisioners (provisioners-setup.sh)
+#   5. Generates the SSH CA keys in YubiKey slots 82/83 if empty (ssh-ca-yubikey.sh), then adds
+#      the SSH CA and the admin-jwk / keycloak-oidc provisioners (provisioners-setup.sh)
 #   6. Installs and starts step-ca.service
 #   7. Runs a health check
 
@@ -41,7 +43,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$BUNDLE" ]] || error "--bundle DIR is required (see provisioners-bundle.sh)"
 [[ -d "$BUNDLE" ]] || error "bundle directory not found: $BUNDLE"
-for f in ssh_user_ca_key ssh_host_ca_key admin_jwk_password keycloak_client_secret; do
+for f in admin_jwk_password keycloak_client_secret; do
     [[ -s "${BUNDLE}/${f}" ]] || error "bundle is missing ${f}"
 done
 
@@ -208,6 +210,7 @@ info "ca.json written"
 
 hdr "Adding the SSH CA and provisioners"
 
+bash "$(dirname "$0")/ssh-ca-yubikey.sh"
 bash "$(dirname "$0")/provisioners-setup.sh" --bundle "$BUNDLE" --no-restart
 
 # ── Install systemd service ────────────────────────────────────────────────────
@@ -313,7 +316,7 @@ echo "  Root cert:          ${STEPPATH}/certs/root_ca.crt"
 echo "  Intermediate cert:  ${STEPPATH}/certs/intermediate_ca.crt"
 echo "  Signing key:        YubiKey slot 9c (EC P-384)"
 echo "  Provisioners:       acme (ACME), admin-jwk (JWK), keycloak-oidc (OIDC)
-  SSH CA:             ${STEPPATH}/secrets/ssh_{user,host}_ca_key"
+  SSH CA:             YubiKey slots 82 (user) / 83 (host), P-256"
 echo "  DB:                 ${STEPPATH}/db (badgerv2)"
 echo ""
 echo "  Logs:     journalctl -u step-ca -f"
