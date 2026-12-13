@@ -45,11 +45,17 @@ Step-CA (smallstep) certificate authority setup on Raspberry Pi, serving as the 
 
 - **step-ca**: Smallstep certificate authority server
 - **YubiKey**: Hardware security module for root CA key storage
-- **Provisioners**: ACME, JWK, and OIDC provisioners for certificate issuance
+- **Provisioners**: `acme` (Caddy, cert-manager), `admin-jwk` (automation and break-glass),
+  `keycloak-oidc` (humans, through Keycloak SSO)
+- **SSH CA**: ECDSA P-256 user/host CA keys generated in YubiKey PIV slots 82/83 (no backup);
+  short-lived SSH certificates for hosts that are not behind Teleport
 
 ## Configuration Files
 
-- `step-ca-config.json` - Step-CA server configuration
+- `ca-setup.sh` - Configure step-ca (YubiKey KMS, ACME, SSH CA, provisioners) and start it
+- `ssh-ca-yubikey.sh` - Generate the SSH CA keys in YubiKey slots 82 (user) / 83 (host)
+- `provisioners-setup.sh` - Enable the SSH CA and add/repair the JWK/OIDC provisioners (auto-rollback)
+- `provisioners-bundle.sh` - Build the secret bundle both scripts need (workstation side)
 - `bootstrap.sh` - Initial setup script for Raspberry Pi
 - `yubikey-setup.md` - YubiKey configuration instructions
 - `deployment/` - Systemd service files and deployment automation
@@ -89,10 +95,54 @@ This setup follows the official Smallstep guide:
 
 Hardware random number generator for enhanced entropy generation (feeds `/dev/random`).
 
+## Provisioners and SSH CA
+
+| Provisioner | Who | Used for |
+|---|---|---|
+| `acme` | Caddy on OPNsense, cert-manager in Talos | TLS leaves for `*.opnsense.internal` and workloads |
+| `keycloak-oidc` | People in the `step-ca-users` Keycloak group | `step ca certificate` (12 h) and `step ssh certificate` (8 h); `step-ca-admins` may also request arbitrary principals |
+| `admin-jwk` | automation, break-glass | 24 h X.509, 8 h SSH user certs, encrypted key on the host plus the password in SOPS |
+
+`keycloak-oidc` is a **confidential** Keycloak client (`step-ca`): step-ca performs the code
+exchange, so the secret lives in `ca.json` and never on a laptop. The `step` client listens on
+`127.0.0.1:10000` for the browser redirect — the only registered redirect URI.
+
+PIV slot map: `9a` root CA, `9c` intermediate CA, `82` SSH user CA, `83` SSH host CA. The SSH CA
+keys are ECDSA P-256 (firmware 5.4.3 has no PIV Ed25519), touch `NEVER`, and were generated on
+the YubiKey — there is no copy. With the YubiKey KMS, step-ca loads `ssh.*Key` through the KMS,
+so they must be `yubikey:slot-id=…` URIs; file paths crash step-ca at startup. Losing the
+YubiKey means rotating the SSH CA. Current public keys: `pki/ssh_user_ca.pub`,
+`pki/ssh_host_ca.pub`. Hosts need the **user** CA:
+
+```bash
+step ssh config --roots > /etc/ssh/ssh_user_ca.pub     # on the CA host, then copy out
+echo 'TrustedUserCAKeys /etc/ssh/ssh_user_ca.pub' >> /etc/ssh/sshd_config
+systemctl restart ssh
+```
+
+The default SSH template is in use: principals come from the token (email for OIDC users).
+Mapping people to local accounts is a Phase 4 decision in
+`docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md`; `admin-jwk` can request explicit principals
+(`--principal zmynx`) for automation and testing.
+
+Applying or repairing the provisioners needs root on the CA host:
+
+```bash
+./infra/tinyca/provisioners-bundle.sh                  # workstation: builds /tmp/stepca-bundle-XXXX
+# scp the bundle + scripts to the Pi, then on the Pi:
+sudo bash ssh-ca-yubikey.sh                            # once; prompts for the PIV management key
+sudo bash provisioners-setup.sh --bundle /tmp/stepca-bundle
+```
+
+`provisioners-setup.sh` backs up `ca.json`, is idempotent (an existing `admin-jwk` key is never
+regenerated), checks slots 82/83, verifies health, provisioners and ACME after restarting
+step-ca, **restores the backup automatically on any failure**, and shreds the bundle. `ca-setup.sh --bundle DIR` reuses it so a rebuild gets the same provisioners.
+
 ## Secrets & SSH Key Recovery
 
 The tinyca admin SSH keypair is stored encrypted in `pki/secrets.sops.yaml` (SOPS + age).
 PKI certificates and private keys are stored encrypted in `pki/pki-export/pki-export.sops.yaml`.
+The `admin-jwk` password is in `pki/provisioners.sops.yaml`. The SSH CA keys exist only on the YubiKey.
 
 **Prerequisites**: the age private key at `key.txt.secret` in the repo root.
 

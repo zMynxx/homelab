@@ -159,6 +159,70 @@ Two important implications:
   - Clients now trust `CN=Homelab Root CA` (SHA-256 `DE:D8:94:1C…BD:77:36`, valid to
     2036) — installed in the macOS System keychain; Firefox needs a separate import.
 
+- **2026-12-13 19:25 — Phase 1 done: Keycloak client `step-ca` exists and is gated.**
+  Confidential client (secret in `host_vars/keycloak/secrets.sops.yaml`), PKCE S256,
+  redirect `http://127.0.0.1:10000`, browser flow `gate-step-ca` bound, groups
+  `step-ca-users` / `step-ca-admins` granted the `access` role. The realm's `groups` scope
+  mapper (`full.path: false`) is what step-ca will match against `admins`.
+
+  Two plan corrections found while implementing:
+
+  - **Confidential, not public.** step-ca performs the OAuth code exchange itself, so the
+    secret belongs in `ca.json` on the CA host; upstream docs state secretless/native-app
+    clients are not supported. A public client would have failed at token exchange.
+  - **No audience mapper needed.** step-ca validates the *ID token* with
+    `aud == clientID`, which Keycloak already sets. An audience mapper would only add
+    `step-ca` to the access token. Verify against a real cert request in Phase 2 step 6
+    before adding one.
+
+- **2026-12-13 19:50 — Phase 2 prepared and preflighted; only the root window is left.**
+  Nothing has been changed on the CA host yet. The repo now contains:
+
+  - `infra/tinyca/provisioners-setup.sh` — idempotent: backs up `ca.json`, installs the
+    Ed25519 SSH CA keys, sets the `ssh` block and `claims.enableSSHCA`, creates `admin-jwk`
+    offline (only if absent), upserts `keycloak-oidc`, restarts and verifies, removes the
+    bundle.
+  - `infra/tinyca/provisioners-bundle.sh` — workstation-side SOPS extraction into a 0700
+    directory (SSH CA keys, `admin-jwk` password, Keycloak client secret).
+  - `infra/tinyca/pki/ssh-ca.sops.yaml` — the two SSH CA keys plus the `admin-jwk` password
+    (later replaced by `provisioners.sops.yaml`; see the 20:00 entry and Phase 2b).
+  - `infra/tinyca/ca-setup.sh --bundle DIR` — rebuild parity: it now creates the same
+    provisioners instead of only ACME, and the unit keeps `EnvironmentFile=-…/secrets/env`.
+
+  Preflight done on the workstation with step-ca **0.30.2** (the Pi reports a dev build from
+  2026-12-13), on a throwaway PKI: the exact config the script renders starts, logs both SSH
+  CA public keys, lists `acme`/`admin-jwk`/`keycloak-oidc`, and `admin-jwk` issues a 2 h
+  X.509 cert. The OIDC provisioner initialises against the live Keycloak discovery document
+  (`https://keycloak.opnsense.internal/realms/homelab/.well-known/openid-configuration`),
+  which also proves the Pi's DNS + root trust path. Running the script twice is a no-op
+  except for a fresh `ca.json` backup.
+
+  Deliberate deviations from §7 Phase 2:
+
+  - **No SSH template yet.** Principals are left to the default template (email for OIDC
+    users). Mapping people to local accounts (`zmynx`, future `lior`) is Phase 4 work; a
+    template now would freeze a guess. `admin-jwk` can request explicit principals today.
+  - **Unit stays `User=root`.** Switching to `User=step` in the same window would need
+    `ca.json`, `secrets/` and the YubiKey PIN path re-validated; it is hardening, not a
+    prerequisite. Tracked in Phase 8.
+  - **SSH signing is not tested locally** (`step ssh certificate` needs a TTY and an
+    interactive key password in a non-root shell); it is verified on the host in Phase 2
+    step 7 via `ssh -t`.
+
+- **2026-12-13 20:00 — Phase 2 first apply failed; rolled back. File-based SSH CA keys
+  cannot coexist with the YubiKey KMS.** `provisioners-setup.sh` edited `ca.json` correctly,
+  but step-ca exited at start with `unsupported slot-id '/etc/step-ca/secrets/ssh_host_ca_key'`
+  and went into a restart loop. When `ca.json` has a `kms` block, step-ca resolves **every**
+  signing key through that KMS, including `ssh.userKey` / `ssh.hostKey`; the YubiKey KMS read
+  the file path as a slot name. The workstation preflight had no `kms` block, so it could not
+  catch this. Restored from the script's `ca.json.bak.*` at 20:02: `active`, health ok, ACME
+  200, provisioners `[acme]` only. Two unused key files remain in `/etc/step-ca/secrets/`.
+  Outage ≈ 2 min of new issuance; served certs were unaffected.
+
+  Decision: **SSH CA keys move onto the YubiKey** (§7 Phase 2b). This supersedes D3
+  ("file-based Ed25519 on the Pi") — the "unproven KMS↔SSH path" D3 avoided turns out to be
+  the only path step-ca offers once a KMS is configured.
+
 
 
 ```
@@ -176,7 +240,7 @@ Two important implications:
    │    acme          → services TLS (unchanged)                 │
    │    keycloak-oidc → humans: X.509 + SSH user certs           │
    │    admin-jwk     → host enrollment, automation, break-glass │
-   │  SSH CA (Ed25519, file-based, separate from YubiKey)        │
+   │  SSH CA (P-256, YubiKey slots 82 user / 83 host)            │
    └───┬───────────────┬───────────────────┬────────────────────┘
        │ ACME          │ X.509 (OIDC)      │ SSH (OIDC/JWK)
        ▼               ▼                   ▼
@@ -202,7 +266,7 @@ Identity flows:
 |---|---|---|---|
 | D1 | OIDC issuer | Keycloak realm `homelab`, client `step-ca` (public, PKCE) | Single identity source; LLDAP groups already federated |
 | D2 | SSH vs Teleport | **Coexist, split by host type**: Teleport stays the interactive path for enrolled hosts; step-ca SSH certs cover hosts Teleport doesn't (Proxmox, LXCs, RPi), with a short TTL | No big-bang cutover; Teleport's SSH server is separate from system sshd, so both CAs can be trusted at once |
-| D3 | SSH CA key material | File-based Ed25519 SSH CA keys on the Pi, encrypted backup in SOPS + password manager. **Not** in the YubiKey | Avoids an unproven KMS↔SSH signing path; SSH CA rotation is a documented re-distribution of one public key |
+| D3 | SSH CA key material | ~~File-based Ed25519 on the Pi~~ **Superseded 2026-12-13:** ECDSA P-256 keys generated in YubiKey PIV slots 82 (user) / 83 (host), no backup — loss means rotation (see Phase 2b) | With `kms.type: yubikey`, step-ca loads SSH keys through the KMS; file paths fail at startup. Firmware 5.4.3 has no PIV Ed25519 |
 | D4 | X.509 device lifetime | Laptop/device certs 90 d max, SSH certs 8–12 h | Devices without an agent can't renew daily; SSH is cheap to renew |
 | D5 | mTLS enforcement | Tiered: pods = `STRICT`; services = client auth only where the protocol/app supports it; never on cluster-critical endpoints | "All machines, all ports" is not achievable without an agent on every host (§6) |
 | D6 | Phones | **Recommendation: VPN + OIDC, no client certs.** Pilot one iPhone first (§8) | Manual profile installs, per-renewal hands-on work, and apps that ignore client certs |
@@ -259,9 +323,9 @@ the installed step-ca version at cutover** — the current CA predates SSH suppo
 
 Things that must be true for this to work:
 
-1. **SSH CA keys exist.** `enableSSHCA` without `$STEPPATH/secrets/ssh_user_ca_key` /
-   `ssh_host_ca_key` will not serve SSH. Generate Ed25519 keypairs on the Pi, back them up
-   (SOPS + password manager), keep the private halves `0600 root`.
+1. **SSH CA keys exist — in the KMS.** `enableSSHCA` needs `ssh.userKey` / `ssh.hostKey`, and
+   with the YubiKey KMS these must be slot URIs (`yubikey:slot-id=82` / `83`), not files.
+   P-256 keys generated on the device, no backup (Phase 2b).
 2. **The Pi trusts its own TLS.** `https://keycloak.opnsense.internal` is served by Caddy with
    a step-ca certificate. The Pi must have the homelab root in its system trust store, or
    OIDC discovery fails.
@@ -409,7 +473,8 @@ reboot). Re-enable with narrow rules and verify from another VLAN:
 Do all Pi work at once — every additional trip is a physical-access cost.
 
 1. Stop `step-ca`; copy `ca.json` to a timestamped backup.
-2. Generate the SSH user/host CA keys (Ed25519) if absent; export the public halves; encrypt
+2. **Superseded by Phase 2b** (keys go into YubiKey slots 82/83, P-256).
+   ~~Generate the SSH user/host CA keys (Ed25519) if absent; export the public halves; encrypt~~
    the private halves into `infra/tinyca/pki/` (SOPS) and the password manager.
 3. Add `admin-jwk` (encrypted, password from SOPS) and `keycloak-oidc` (secret from SOPS).
    While the service is stopped, switch the unit to the guide's `User=step` / `Group=step`
@@ -433,6 +498,110 @@ Do all Pi work at once — every additional trip is a physical-access cost.
 unaffected; `ca-setup.sh` updated.
 **Rollback:** restore the backed-up `ca.json`, restart. Existing certs keep working; only new
 issuance fails. Keep `admin-jwk` even on rollback — it is the recovery path.
+
+### Phase 2b — SSH CA keys on the YubiKey (replaces Phase 2 step 2)
+
+> **Applied 2026-12-13 23:16.** Slots 82/83 generated on the device; `provisioners-setup.sh`
+> ran clean: health ok, provisioners `acme keycloak-oidc admin-jwk`, ACME 200, Caddy leaves
+> still verify. A 10-minute SSH user certificate via `admin-jwk` (`--principal zmynx`) was
+> signed by the YubiKey: signing CA `SHA256:4TaT8VLuUlvs78AZlmQsHUFsJj6SMZ3Nl9F1cOsFJw8` =
+> `pki/ssh_user_ca.pub`. Host CA: `pki/ssh_host_ca.pub`.
+> Correction to the plan: ykman asked for the **PIN**, not the management key — this YubiKey
+> stores its management key on-device, protected by the PIN. So slot generation needs the PIN;
+> step-ca itself still uses the one in `ca.json`.
+>
+> **Phase 2 exit met 2026-12-13 23:18.** OIDC end to end from the Mac (VLAN 30):
+> `step ca certificate --issuer keycloak-oidc` → browser login as `lior.dux` through the
+> `gate-step-ca` flow → 12 h cert from `Homelab Intermediate CA`, SANs = Keycloak `sub`,
+> `duxlior@gmail.com`, and the issuer#sub URI. No audience mapper was needed (ID token
+> `aud = step-ca`). The `step` CLI requests only `openid email`; `groups` still arrives because
+> it is a default client scope — keep it default, or `step-ca-admins` stops being recognised.
+> Dead Ed25519 files removed from `/etc/step-ca/secrets/`.
+
+Why: with `kms.type: yubikey`, step-ca loads `ssh.userKey` / `ssh.hostKey` through the
+YubiKey KMS (proven by the 20:00 failure), so the SSH CA must live in PIV slots too.
+
+**Facts this design rests on** (from `smallstep/crypto` `kms/yubikey/yubikey.go`, and the
+device):
+
+| Fact | Consequence |
+|---|---|
+| Accepted slot ids: `9a 9c 9d 9e` and retired `82`–`95` | Use **`82` = SSH user CA**, **`83` = SSH host CA**. 9a/9c stay root/intermediate |
+| YubiKey 5C, firmware **5.4.3**: PIV has P-256/P-384/RSA, **no Ed25519** (needs 5.7+) | SSH CA keys are **ECDSA P-256** (`ecdsa-sha2-nistp256`). Every OpenSSH in the homelab accepts these |
+| `CreateSigner` passes the PIN from `kms.pin` on every signature | PIN policy `ONCE` is fine; no new secret in `ca.json` |
+| Public key read via `KeyInfo` (fw ≥ 5.3) → attestation → slot cert | No slot certificate written: it would need the PIN, and the scripts never prompt for it |
+| Touch policy must be `NEVER` | Otherwise every SSH certificate blocks on a physical touch |
+| step-ca holds the PIV interface while running | Slot writes happen **with step-ca stopped** (verify on the day: if `ykman piv info` works while step-ca runs, that is a bonus, not a plan input) |
+| ykman 5.2.1 on the Pi; management key is AES-256 | Slot writes need the management key, which is **not** on the Pi — the operator types it in (password manager) |
+
+**Decision 2026-12-13: generate on the device** (chosen over import).
+
+| | Import (recommended) | Generate on device |
+|---|---|---|
+| Key origin | P-256 keys made on the workstation, kept in `pki/ssh-ca.sops.yaml`, imported with `ykman piv keys import` | `ykman piv keys generate` in slot; never leaves the device |
+| YubiKey lost/dead | Re-import from SOPS onto a new key; hosts and clients keep trusting the same CA | New CA keys → redistribute `TrustedUserCAKeys` to every host and `@cert-authority` to every client |
+| Consistency | Same as root/intermediate (generated off-device, imported, backed up in SOPS) | Stronger key isolation than the X.509 CA itself |
+
+The keys never exist outside the YubiKey and have no backup. Accepted consequence: if the
+YubiKey is lost or dies, the SSH CA is rotated — new keys in slots 82/83, then the new user CA
+public key goes to every host's `TrustedUserCAKeys` and the host CA to clients'
+`@cert-authority` lines. The public keys are committed (`infra/tinyca/pki/ssh_*_ca.pub`) so the
+current trust anchor is always known. Note the asymmetry: the X.509 root/intermediate *are*
+backed up in SOPS; the SSH CA deliberately is not.
+
+**Repo changes (done 2026-12-13, preflighted):**
+
+1. `infra/tinyca/pki/ssh-ca.sops.yaml` (Ed25519 keys) is replaced by
+   `pki/provisioners.sops.yaml`, which holds only `admin_jwk_password` (unchanged value). The two
+   Ed25519 files left on the Pi in `/etc/step-ca/secrets/` are unused — delete them in the window.
+2. New `infra/tinyca/ssh-ca-yubikey.sh` (root, interactive): stops step-ca (it holds PIV), and for
+   slots 82/83 skips a slot that already holds P-256 + touch NEVER, aborts on anything else, or
+   generates (`ECCP256`, PIN `ONCE`, touch `NEVER`; ykman prompts for the PIN, which unlocks the PIN-protected management key). Exports
+   both public keys as OpenSSH lines to `/root/ssh-ca-pub/`, and restarts step-ca on exit if it
+   was running (config unchanged). Hard-coded to 82/83.
+3. `provisioners-setup.sh`:
+   - `ssh` block = `yubikey:slot-id=82` / `83`; no key files installed; bundle is only
+     `admin_jwk_password` + `keycloak_client_secret`.
+   - **Guard:** with a `kms` block, any `ssh.*Key` that is not a `<kms>:` URI is refused before
+     anything is written.
+   - **Slot check** with step-ca stopped; **automatic rollback** (restore backup, restart) if the
+     slots are not ready, step-ca is not healthy within 20 s, a provisioner is missing, or ACME
+     is not 200.
+4. `ca-setup.sh --bundle` runs `ssh-ca-yubikey.sh` then `provisioners-setup.sh`; README/REBUILD
+   updated.
+5. Preflight on the workstation (step-ca 0.30.2, ca.json **with** a YubiKey `kms` block, stubbed
+   ykman): file keys → refused and restored; slot URIs → rendered, `admin-jwk` created offline;
+   re-run → no-op; empty slot → rolled back. The real YubiKey signing path can only be proven on
+   the Pi; the automatic rollback covers it.
+
+**CA window (one session, operator at the Mac; step-ca down twice, < 1 min each):**
+
+1. Build the bundle; `scp` the bundle and both scripts to `/tmp` on the Pi.
+2. `ssh -t zmynx@192.168.10.37 'sudo bash /tmp/ssh-ca-yubikey.sh'` — sudo password, then the
+   PIV management key once per slot. Copy the two printed `.pub` lines back into the repo.
+3. `ssh -t … 'sudo bash /tmp/provisioners-setup.sh --bundle /tmp/stepca-bundle'` — rolls back
+   on its own if anything is off.
+4. From the Mac: startup log `SSH User CA Key: ecdsa-sha2-nistp256 …` matches the committed
+   `.pub`; a Caddy cert still verifies; ACME directory 200.
+5. `sudo rm /etc/step-ca/secrets/ssh_{user,host}_ca_key` (the dead Ed25519 files).
+6. Continue with Phase 2 steps 6–7 (OIDC X.509 from the laptop; SSH user cert via `admin-jwk`
+   with `--principal zmynx`, inspect with `ssh-keygen -L`).
+
+**Exit:** step-ca active with SSH CA on slots 82/83; OIDC X.509 and SSH user certs issued;
+ACME unaffected; repo scripts reproduce it.
+**Rollback:** automatic (backup `ca.json`, X.509/ACME-only). Slots 82/83 can stay populated and
+unused; `ykman piv keys delete` needs fw ≥ 5.7, so on 5.4.3 they are only ever overwritten. They
+never affect 9a/9c.
+
+**Risks:**
+- Wrong management key: ykman fails before writing anything. Too many wrong **PIN** entries
+  would block the PIV applet (and with it the intermediate) — the scripts never ask for or
+  send the PIN; step-ca uses the one already working in `ca.json`.
+- No SSH CA backup by design: YubiKey loss = SSH CA rotation (see the decision above).
+- Any slot write by mistake to 9a/9c destroys the CA keys. The script hard-codes 82/83 and
+  refuses other slots.
+- P-256 instead of Ed25519 is a format change only; if the device is ever replaced with
+  fw ≥ 5.7, moving to Ed25519 means rotating the SSH CA (new trust distribution).
 
 ### Phase 3 — Laptop device certificates (1 d, can overlap Phase 4/5)
 
