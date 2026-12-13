@@ -509,6 +509,14 @@ issuance fails. Keep `admin-jwk` even on rollback — it is the recovery path.
 > Correction to the plan: ykman asked for the **PIN**, not the management key — this YubiKey
 > stores its management key on-device, protected by the PIN. So slot generation needs the PIN;
 > step-ca itself still uses the one in `ca.json`.
+>
+> **Phase 2 exit met 2026-12-13 23:18.** OIDC end to end from the Mac (VLAN 30):
+> `step ca certificate --issuer keycloak-oidc` → browser login as `lior.dux` through the
+> `gate-step-ca` flow → 12 h cert from `Homelab Intermediate CA`, SANs = Keycloak `sub`,
+> `duxlior@gmail.com`, and the issuer#sub URI. No audience mapper was needed (ID token
+> `aud = step-ca`). The `step` CLI requests only `openid email`; `groups` still arrives because
+> it is a default client scope — keep it default, or `step-ca-admins` stops being recognised.
+> Dead Ed25519 files removed from `/etc/step-ca/secrets/`.
 
 Why: with `kms.type: yubikey`, step-ca loads `ssh.userKey` / `ssh.hostKey` through the
 YubiKey KMS (proven by the 20:00 failure), so the SSH CA must live in PIV slots too.
