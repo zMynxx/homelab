@@ -5,7 +5,8 @@ resources:
   - namespace.yaml
   - rbac.yaml
   - admission-policy.yaml
-# Root of the CA that signs Caddy's cert on OPNsense (Caddy local CA while TinyCA is down).
+# Root of the CA that signs Caddy's certs on OPNsense: the Homelab Root CA (TinyCA). The file
+# name is historical.
 # Public cert, not a secret; the chart only accepts it as a Secret (tls.existingCASecretName).
 secretGenerator:
   - name: teleport-proxy-ca
