@@ -21,14 +21,19 @@
     _live: "{{ (defguard_config_openid_read.json.provider | default(defguard_config_openid_read.json)) if defguard_config_openid_read.status == 200 else {} }}"
     _live_view: "{{ _live | dict2items | selectattr('key', 'in', ['name', 'kind', 'base_url', 'client_id', 'display_name']) | items2dict }}"
     _want_view: "{{ defguard_config_openid_provider | dict2items | rejectattr('key', 'eq', 'client_secret') | items2dict }}"
+    # GET adds read-only fields (id, *_set, *_expiry) and returns directory_sync_group_match as a
+    # list, while PUT wants a comma-separated string
+    _live_writable: >-
+      {{ _live | dict2items | rejectattr('key', 'match', '^(id|.*_set|.*_expiry)$') | items2dict
+         | combine({'directory_sync_group_match': _live.directory_sync_group_match | default([]) | join(',')}
+                   if _live.directory_sync_group_match is defined else {}) }}
 
 - name: Set the OpenID provider
   ansible.builtin.uri:
     url: "{{ defguard_config_url }}/openid/provider{{ ('/' ~ (_live.name | urlencode)) if _live else '' }}"
     method: "{{ 'PUT' if _live else 'POST' }}"
     body: >-
-      {{ _live | dict2items | rejectattr('key', 'in', ['id', 'client_secret_set']) | items2dict
-         | combine(defguard_config_openid_provider,
+      {{ _live_writable | combine(defguard_config_openid_provider,
                    {'create_account': defguard_config_core_settings.openid_create_account,
                     'username_handling': defguard_config_core_settings.openid_username_handling}) }}
     status_code: [200, 201]
