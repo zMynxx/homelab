@@ -9,10 +9,8 @@
 #   2. Adopt the DMZ Edge at 192.168.20.10:50051 (see roles/defguard_edge: it accepts
 #      adoption only for 10 min after `systemctl restart defguard-proxy`).
 #   3. Register the free Business license (≤10 users, 1 location).
-#   4. Add the external OpenID provider: kind Custom, base URL
-#      https://kanidm.opnsense.internal/oauth2/openid/defguard, client_id defguard,
-#      client secret from host_vars/kanidm/secrets.sops.yaml
-#      (kanidm_oauth2_secrets.defguard), create_account: true.
+#   4. Run `just ansible-defguard-config`: it sets the external OpenID provider (Keycloak,
+#      vars/defguard_config.yaml defguard_config_openid_provider) and users/groups.
 defguard_version: "2.2.1"
 defguard_apt_key_url: https://apt.defguard.net/defguard.asc
 defguard_apt_keyring: /etc/apt/keyrings/defguard.asc
