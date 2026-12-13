@@ -92,14 +92,6 @@ caddy_routes:
     sso: true
 
   # Kanidm (LXC 101) was replaced by Keycloak. `state: absent` removes the vhost and DNS answers;
-  # drop this entry once the Caddy file is gone from OPNsense.
-  - host: kanidm
-    state: absent
-    upstream: https://192.168.30.61:8443
-    tls_skip_verify: true
-    tls_server_name: kanidm.opnsense.internal
-    vpn: true
-
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard
     upstream: localhost:3000
