@@ -1,0 +1,9 @@
+---
+# Trust TinyCA's SSH user CA (YubiKey slot 82) and map role principals to local accounts.
+# Certificates carry the Keycloak username plus every `ssh-*` group (decision D8 in
+# docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md); each host decides which account a role may use.
+ssh_ca_user_ca_pub: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../tinyca/pki/ssh_user_ca.pub') }}"
+
+# account -> principals allowed to log in as it. Never map `root`.
+ssh_ca_principals:
+  ansible: [ssh-admins]

@@ -59,6 +59,10 @@ ansible-lldap *ARGS:
 ansible-keycloak *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/keycloak.yaml --diff {{ARGS}}
 
+# Trust TinyCA SSH user certificates on sshd hosts (pve, Debian): user CA + principals per account
+ansible-ssh-ca *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ssh-ca.yaml --diff {{ARGS}}
+
 # Install + join the Teleport SSH agent on hosts in the teleport_agents group (e.g. just ansible-teleport-agent --limit zot)
 ansible-teleport-agent *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport-agent.yaml --diff {{ARGS}}

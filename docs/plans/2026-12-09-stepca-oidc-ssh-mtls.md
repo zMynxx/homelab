@@ -729,6 +729,14 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
   `zmynx`. **Its `authorized_keys` key stays permanently**: if the CA is down, the CA host
   must still be reachable.
 
+> **Applied 2026-12-13 23:53 (4a live, 4c on `pve`).** `provisioners-setup.sh` installed the
+> template on the CA (backup + checks clean). `just ansible-ssh-ca` on `pve`: CA key, principals
+> file `ansible: ssh-admins`, drop-in; `ansible pve -m ping` (key login) unaffected. With only the
+> OIDC certificate (agent off, `IdentitiesOnly`): `ansible@pve` logs in and sshd records
+> `ECDSA-CERT … ID duxlior@gmail.com … CA SHA256:4TaT8VLu…`; `root@pve` is refused with
+> `Certificate does not contain an authorized principal`; the bare key without the cert is
+> refused. **Pending:** the CA host (by hand, `zmynx`), 4d, and the ssh-agent check in 4e.
+
 #### 4d. Host certificates (optional, after 4c works)
 
 - Sign each host's `ssh_host_ed25519_key.pub` with the host CA (slot 83) using an `admin-jwk`

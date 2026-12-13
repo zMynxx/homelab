@@ -1,0 +1,8 @@
+---
+# TinyCA SSH certificates on hosts that run sshd (Proxmox and Debian servers). LXCs are reached
+# via `pct exec` and run no sshd; the CA host itself (offline group) is configured by hand.
+- name: Trust TinyCA SSH user certificates
+  hosts: linux:!lxc
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - ssh_ca
