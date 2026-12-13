@@ -21,3 +21,9 @@ keycloak_clients:
     # <provider id> in the path is the oidc_providers key in roles/semaphore (keycloak)
     redirect_uris: [https://semaphore.opnsense.internal/api/auth/oidc/keycloak/redirect]
     access_groups: [semaphore-users, semaphore-admins]
+  - client_id: zot
+    name: Zot
+    root_url: https://zot.opnsense.internal
+    # `oidc` is the provider key in roles/zot/templates/config.json.j2
+    redirect_uris: [https://zot.opnsense.internal/zot/auth/callback/oidc]
+    access_groups: [zot-users, zot-admins]

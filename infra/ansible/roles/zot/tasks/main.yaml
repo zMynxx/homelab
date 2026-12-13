@@ -5,10 +5,10 @@
     state: directory
     mode: "0750"
 
-# Kanidm's cert is signed by Caddy's local CA (TinyCA is still down); trust the root
+# Keycloak's cert (via Caddy) is signed by Caddy's local CA (TinyCA is still down); trust the root
 # so zot can reach the OIDC discovery/token/JWKS endpoints. Update this file when
 # Caddy switches to a TinyCA cert.
-- name: Trust the Caddy local CA for the Kanidm issuer
+- name: Trust the Caddy local CA for the Keycloak issuer
   ansible.builtin.copy:
     src: caddy-local-ca.crt
     dest: /usr/local/share/ca-certificates/caddy-local-ca.crt
