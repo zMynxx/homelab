@@ -19,9 +19,10 @@
     }
 
 {% endif %}
-    # No auth cookie -> redirect to sign-in (handle_errors 401 does not work with forward_auth)
+    # No auth cookie -> redirect to sign-in (handle_errors 401 does not work with forward_auth).
+    # Sessions over 4 KB (Keycloak tokens with groups) are split into <name>_0, _1, ...
     @unauth {
-        not header_regexp Cookie {{ oauth2_cookie }}=
+        not header_regexp Cookie {{ oauth2_cookie }}(_0)?=
     }
     handle @unauth {
         redir https://{{ signin_host }}/oauth2/sign_in?rd={scheme}://{host}{uri} 302
