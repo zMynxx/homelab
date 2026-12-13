@@ -359,7 +359,7 @@ provisioners. Do it with the bundle built from SOPS:
 ```bash
 ./infra/tinyca/provisioners-bundle.sh          # workstation; prints the next commands
 # scp the bundle and scripts to the Pi, then on the Pi:
-sudo bash ssh-ca-yubikey.sh                    # SSH CA keys in slots 82/83 (management key prompted)
+sudo bash ssh-ca-yubikey.sh                    # SSH CA keys in slots 82/83 (PIV PIN prompted)
 sudo bash provisioners-setup.sh --bundle /tmp/stepca-bundle
 ```
 

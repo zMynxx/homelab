@@ -12,11 +12,11 @@
 # What this does:
 #   1. Stops step-ca (it holds the PIV interface); a trap restarts it on any exit if it was running
 #   2. For each slot: skip if it already holds a P-256 key with touch NEVER; abort if it holds
-#      anything else; otherwise generate (ykman prompts for the PIV management key)
+#      anything else; otherwise generate (ykman prompts for the PIN or management key)
 #   3. Prints both public keys in OpenSSH format — commit them as pki/ssh_{user,host}_ca.pub
 #
-# The PIN is never asked for: generation needs only the management key, and step-ca signs
-# with the PIN already in ca.json. No slot certificate is written; step-ca reads the public
+# ykman asks for the PIN when the management key is PIN-protected (as on this YubiKey), or
+# for the management key itself otherwise. step-ca signs with the PIN already in ca.json. No slot certificate is written; step-ca reads the public
 # key from slot metadata (firmware >= 5.3).
 
 set -euo pipefail
@@ -73,7 +73,7 @@ for slot in 82 83; do
             || error "slot ${slot} key requires touch — step-ca cannot sign unattended; fix by hand"
         info "slot ${slot} already provisioned — left untouched"
     else
-        info "slot ${slot} is empty — generating (enter the PIV management key when asked)"
+        info "slot ${slot} is empty — generating (enter the PIV PIN / management key when asked)"
         "$YKMAN" piv keys generate --algorithm ECCP256 \
             --pin-policy ONCE --touch-policy NEVER \
             "$slot" "${OUT_DIR}/ssh_${name}_ca.pem"

@@ -6,7 +6,7 @@
 #
 # The bundle is the secret set built on the workstation by provisioners-bundle.sh
 # (admin-jwk password, Keycloak client secret). The SSH CA keys are generated in YubiKey
-# slots 82/83 by ssh-ca-yubikey.sh, which this script runs (management key prompted). It is required: a rebuilt
+# slots 82/83 by ssh-ca-yubikey.sh, which this script runs (PIV PIN prompted). It is required: a rebuilt
 # CA without the SSH CA and the human provisioners is not equivalent to the live one.
 #
 # What this does:

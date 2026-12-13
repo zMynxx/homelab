@@ -501,6 +501,15 @@ issuance fails. Keep `admin-jwk` even on rollback — it is the recovery path.
 
 ### Phase 2b — SSH CA keys on the YubiKey (replaces Phase 2 step 2)
 
+> **Applied 2026-12-13 23:16.** Slots 82/83 generated on the device; `provisioners-setup.sh`
+> ran clean: health ok, provisioners `acme keycloak-oidc admin-jwk`, ACME 200, Caddy leaves
+> still verify. A 10-minute SSH user certificate via `admin-jwk` (`--principal zmynx`) was
+> signed by the YubiKey: signing CA `SHA256:4TaT8VLuUlvs78AZlmQsHUFsJj6SMZ3Nl9F1cOsFJw8` =
+> `pki/ssh_user_ca.pub`. Host CA: `pki/ssh_host_ca.pub`.
+> Correction to the plan: ykman asked for the **PIN**, not the management key — this YubiKey
+> stores its management key on-device, protected by the PIN. So slot generation needs the PIN;
+> step-ca itself still uses the one in `ca.json`.
+
 Why: with `kms.type: yubikey`, step-ca loads `ssh.userKey` / `ssh.hostKey` through the
 YubiKey KMS (proven by the 20:00 failure), so the SSH CA must live in PIV slots too.
 
@@ -539,7 +548,7 @@ backed up in SOPS; the SSH CA deliberately is not.
    Ed25519 files left on the Pi in `/etc/step-ca/secrets/` are unused — delete them in the window.
 2. New `infra/tinyca/ssh-ca-yubikey.sh` (root, interactive): stops step-ca (it holds PIV), and for
    slots 82/83 skips a slot that already holds P-256 + touch NEVER, aborts on anything else, or
-   generates (`ECCP256`, PIN `ONCE`, touch `NEVER`; ykman prompts for the management key). Exports
+   generates (`ECCP256`, PIN `ONCE`, touch `NEVER`; ykman prompts for the PIN, which unlocks the PIN-protected management key). Exports
    both public keys as OpenSSH lines to `/root/ssh-ca-pub/`, and restarts step-ca on exit if it
    was running (config unchanged). Hard-coded to 82/83.
 3. `provisioners-setup.sh`:
