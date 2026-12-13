@@ -1,0 +1,38 @@
+---
+# External OpenID provider (Defguard allows one). PUT /openid/provider/{name} replaces it in place;
+# never DELETE it (MFA flows that use OpenID would become unsatisfiable). The same request also
+# writes the core settings openid_create_account / openid_username_handling, so they are sent
+# from defguard_config_core_settings and stay consistent with settings.yaml.
+# Users are matched by OpenID sub, then by email (the sub is re-linked on an IdP change), so
+# identity_persons mail must match the IdP's email claim.
+- name: Read the OpenID provider
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/openid/provider/current"
+    status_code: [200, 404]
+  register: defguard_config_openid_read
+  check_mode: false
+  no_log: "{{ defguard_config_no_log }}"
+
+- name: Show OpenID provider drift
+  ansible.builtin.debug:
+    msg: "OpenID provider: {{ _live_view }} -> {{ _want_view }}"
+  when: _live_view != _want_view
+  vars: &defguard_config_openid_vars
+    _live: "{{ (defguard_config_openid_read.json.provider | default(defguard_config_openid_read.json)) if defguard_config_openid_read.status == 200 else {} }}"
+    _live_view: "{{ _live | dict2items | selectattr('key', 'in', ['name', 'kind', 'base_url', 'client_id', 'display_name']) | items2dict }}"
+    _want_view: "{{ defguard_config_openid_provider | dict2items | rejectattr('key', 'eq', 'client_secret') | items2dict }}"
+
+- name: Set the OpenID provider
+  ansible.builtin.uri:
+    url: "{{ defguard_config_url }}/openid/provider{{ ('/' ~ (_live.name | urlencode)) if _live else '' }}"
+    method: "{{ 'PUT' if _live else 'POST' }}"
+    body: >-
+      {{ _live | dict2items | rejectattr('key', 'in', ['id', 'client_secret_set']) | items2dict
+         | combine(defguard_config_openid_provider,
+                   {'create_account': defguard_config_core_settings.openid_create_account,
+                    'username_handling': defguard_config_core_settings.openid_username_handling}) }}
+    status_code: [200, 201]
+  changed_when: true
+  when: _live_view != _want_view or defguard_config_openid_force
+  vars: *defguard_config_openid_vars
+  no_log: "{{ defguard_config_no_log }}"

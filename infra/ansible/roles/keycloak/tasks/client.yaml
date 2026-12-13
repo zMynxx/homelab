@@ -57,13 +57,15 @@
       webOrigins: ["+"]
       attributes: {post.logout.redirect.uris: "+"}
       authenticationFlowBindingOverrides: {browser: "{{ (keycloak_gate_flow or {}).id | default('') }}"}
+    # Lists (redirectUris, webOrigins) compare as sets: Keycloak doesn't keep their order
     keycloak_client_drift: >-
       {%- set d = [] -%}
       {%- for k, v in keycloak_client_wanted.items() -%}
       {%-   set live = (keycloak_client or {})[k] | default(None) -%}
       {%-   if v is mapping -%}
       {%-     if (live or {}) | combine(v) != (live or {}) -%}{%- set _ = d.append(k) -%}{%- endif -%}
-      {%-   elif live != v -%}{%- set _ = d.append(k) -%}{%- endif -%}
+      {%-   elif (live | sort if live is iterable and live is not string and v is iterable and v is not string else live)
+             != (v | sort if v is iterable and v is not string else v) -%}{%- set _ = d.append(k) -%}{%- endif -%}
       {%- endfor -%}{{ d }}
   block:
     # Gate flow first: the client binds it by id. Create-only (rename the alias to rebuild).

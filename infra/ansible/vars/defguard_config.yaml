@@ -63,6 +63,17 @@ defguard_config_locations:
 # Instance-wide core settings (PATCH /settings). Git is the source of truth for accounts:
 # Kanidm logins only link to users pre-created from kanidm_persons (matched by email); an
 # undeclared Kanidm user can't get a Defguard account.
+# External OpenID provider: Keycloak (realm homelab, client `defguard`, vars/keycloak.yaml).
+# Defguard keeps one provider; tasks/openid.yaml updates it in place (name/kind stay "Custom").
+# Keycloak must stay reachable for VPN clients (route vpn: true) for Edge enrollment and MFA.
+defguard_config_openid_provider:
+  name: Custom
+  kind: Custom
+  display_name: Keycloak
+  base_url: "https://keycloak.{{ homelab_domain }}/realms/homelab"
+  client_id: defguard
+  client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets['defguard'] }}"
+
 defguard_config_core_settings:
   openid_create_account: false
   openid_username_handling: PruneEmailDomain

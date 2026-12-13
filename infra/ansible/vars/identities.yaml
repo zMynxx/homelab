@@ -44,6 +44,9 @@ identity_groups:
   - {name: semaphore-admins, members: [lior]}
   - {name: homarr-users, members: []}
   - {name: homarr-admins, members: [lior]}
+  # step-ca (TinyCA) OIDC provisioner via Keycloak (docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md)
+  - {name: step-ca-users, members: []}
+  - {name: step-ca-admins, members: [lior]}
 
 # LLDAP-only accounts for machines (LDAP bind users). Not mirrored to Kanidm or Defguard.
 # `groups` may name LLDAP built-ins (lldap_strict_readonly, lldap_password_manager, lldap_admin)

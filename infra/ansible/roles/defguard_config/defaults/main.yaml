@@ -6,6 +6,10 @@ defguard_config_url: "https://defguard.{{ homelab_domain }}/api/v1"
 defguard_config_token: "{{ hostvars['defguard'].defguard_api_token }}"
 # Set false to see raw API errors/results while debugging (the request headers carry the token)
 defguard_config_no_log: true
+# External OpenID provider (tasks/openid.yaml), set from vars/defguard_config.yaml
+# defguard_config_openid_provider. The secret can't be read back: set this true once to push a
+# rotated client_secret.
+defguard_config_openid_force: false
 # Push pending (draft) ACL destinations/aliases/rules after staging them; skipped in check mode
 defguard_config_apply_acl: true
 
