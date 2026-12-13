@@ -27,3 +27,17 @@ keycloak_clients:
     # `oidc` is the provider key in roles/zot/templates/config.json.j2
     redirect_uris: [https://zot.opnsense.internal/zot/auth/callback/oidc]
     access_groups: [zot-users, zot-admins]
+  # Shared oauth2-proxy (LXC 102): forward_auth for argocd (Caddy sso: true) and Istio
+  # ext-authz for grafana, longhorn, hubble, kiali. Any of those apps' groups may sign in.
+  - client_id: oauth2-proxy
+    name: OAuth2 Proxy
+    root_url: https://oauth2proxy.opnsense.internal
+    redirect_uris: [https://oauth2proxy.opnsense.internal/oauth2/callback]
+    access_groups: [argocd-users, argocd-admins, grafana-users, grafana-admins, longhorn-users, longhorn-admins,
+                    hubble-users, hubble-admins, kiali-users, kiali-admins]
+  # Argo CD's Dex OIDC connector (gitops/bootstrap/argocd)
+  - client_id: argocd
+    name: Argo CD
+    root_url: https://argocd.opnsense.internal
+    redirect_uris: [https://argocd.opnsense.internal/api/dex/callback]
+    access_groups: [argocd-users, argocd-admins]
