@@ -1,6 +1,6 @@
 ---
 # oauth2-proxy in LXC 102 (created by the community script via just ansible-lxc)
-- name: OAuth2 Proxy (Caddy forward_auth → Kanidm)
+- name: OAuth2 Proxy (Caddy forward_auth and Istio ext-authz → Keycloak)
   hosts: oauth2-proxy
   gather_facts: false
   roles:
