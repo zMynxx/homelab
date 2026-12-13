@@ -50,4 +50,13 @@
         reverse_proxy {{ route.upstream }}
 {% endif %}
     }
+
+    # step-ca ACME must be set per site: auto-HTTPS otherwise sends *.internal
+    # names to Caddy's internal CA regardless of any global issuer setting.
+    tls {
+        issuer acme {
+            dir {{ caddy_route_acme_dir }}
+            trusted_roots {{ caddy_route_tinyca_root }}
+        }
+    }
 }
