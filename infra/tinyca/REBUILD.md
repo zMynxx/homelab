@@ -351,6 +351,21 @@ sudo systemctl start step-ca
 sudo systemctl status step-ca
 ```
 
+### 3.6 Add the SSH CA and the human/automation provisioners
+
+A rebuilt CA is not equivalent to the live one until it has the SSH CA and the same
+provisioners. Do it with the bundle built from SOPS:
+
+```bash
+./infra/tinyca/provisioners-bundle.sh          # workstation; prints the next commands
+# scp the bundle to the Pi, then on the Pi:
+sudo bash provisioners-setup.sh --bundle /tmp/stepca-bundle
+```
+
+Or pass the same bundle to `ca-setup.sh --bundle DIR`, which runs that step for you. The
+script backs up `ca.json` first, never regenerates an existing `admin-jwk` key, verifies
+health + provisioners + ACME after the restart, and removes the bundle.
+
 ---
 
 ## Phase 5 — Firewall (OPNsense)

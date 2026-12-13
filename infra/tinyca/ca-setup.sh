@@ -2,15 +2,20 @@
 # ca-setup.sh — Configure step-ca with YubiKey KMS and start the service
 #
 # Run as root on the RPi after bootstrap.sh and pki-init.sh have completed:
-#   sudo bash ca-setup.sh
+#   sudo bash ca-setup.sh --bundle /path/to/stepca-bundle
+#
+# The bundle is the secret set built on the workstation by provisioners-bundle.sh
+# (SSH CA keys, admin-jwk password, Keycloak client secret). It is required: a rebuilt
+# CA without the SSH CA and the human provisioners is not equivalent to the live one.
 #
 # What this does:
-#   1. Validates prerequisites (step-ca binary, YubiKey, slot 9c, export certs)
+#   1. Validates prerequisites (step-ca binary, YubiKey, slot 9c, export certs, bundle)
 #   2. Prompts for YubiKey PIN and writes it to the secrets directory
 #   3. Installs root and intermediate CA certs into STEPPATH
 #   4. Writes ca.json (YubiKey KMS, ACME provisioner)
-#   5. Installs and starts step-ca.service
-#   6. Runs a health check
+#   5. Adds the SSH CA and the admin-jwk / keycloak-oidc provisioners (provisioners-setup.sh)
+#   6. Installs and starts step-ca.service
+#   7. Runs a health check
 
 set -euo pipefail
 
@@ -26,6 +31,19 @@ STEPPATH="/etc/step-ca"
 EXPORT_DIR="/root/pki-export"
 STEP_USER="step"
 CA_URL="https://192.168.10.37:8443"
+
+BUNDLE=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --bundle) BUNDLE="${2:-}"; shift 2 ;;
+        *) error "unknown argument: $1" ;;
+    esac
+done
+[[ -n "$BUNDLE" ]] || error "--bundle DIR is required (see provisioners-bundle.sh)"
+[[ -d "$BUNDLE" ]] || error "bundle directory not found: $BUNDLE"
+for f in ssh_user_ca_key ssh_host_ca_key admin_jwk_password keycloak_client_secret; do
+    [[ -s "${BUNDLE}/${f}" ]] || error "bundle is missing ${f}"
+done
 
 # ── Prerequisites ──────────────────────────────────────────────────────────────
 
@@ -186,6 +204,12 @@ chmod 640 "${STEPPATH}/config/ca.json"
 chown root:root "${STEPPATH}/config/ca.json"
 info "ca.json written"
 
+# ── SSH CA and provisioners ───────────────────────────────────────────────────
+
+hdr "Adding the SSH CA and provisioners"
+
+bash "$(dirname "$0")/provisioners-setup.sh" --bundle "$BUNDLE" --no-restart
+
 # ── Install systemd service ────────────────────────────────────────────────────
 
 hdr "Installing step-ca.service"
@@ -203,6 +227,8 @@ Type=simple
 User=root
 Group=root
 Environment=STEPPATH=/etc/step-ca
+# Optional extra environment, kept from the hand-tuned unit on the live host.
+EnvironmentFile=-/etc/step-ca/secrets/env
 WorkingDirectory=/etc/step-ca
 
 ExecStartPre=+/bin/sh -c 'ykman info > /dev/null 2>&1 || (echo "YubiKey not detected" && exit 1)'
@@ -286,7 +312,8 @@ echo "  ACME endpoint:      ${CA_URL}/acme/acme/directory"
 echo "  Root cert:          ${STEPPATH}/certs/root_ca.crt"
 echo "  Intermediate cert:  ${STEPPATH}/certs/intermediate_ca.crt"
 echo "  Signing key:        YubiKey slot 9c (EC P-384)"
-echo "  Provisioner:        ACME (name: acme)"
+echo "  Provisioners:       acme (ACME), admin-jwk (JWK), keycloak-oidc (OIDC)
+  SSH CA:             ${STEPPATH}/secrets/ssh_{user,host}_ca_key"
 echo "  DB:                 ${STEPPATH}/db (badgerv2)"
 echo ""
 echo "  Logs:     journalctl -u step-ca -f"

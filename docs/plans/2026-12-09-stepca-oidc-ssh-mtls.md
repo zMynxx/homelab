@@ -159,6 +159,55 @@ Two important implications:
   - Clients now trust `CN=Homelab Root CA` (SHA-256 `DE:D8:94:1C…BD:77:36`, valid to
     2036) — installed in the macOS System keychain; Firefox needs a separate import.
 
+- **2026-12-13 19:25 — Phase 1 done: Keycloak client `step-ca` exists and is gated.**
+  Confidential client (secret in `host_vars/keycloak/secrets.sops.yaml`), PKCE S256,
+  redirect `http://127.0.0.1:10000`, browser flow `gate-step-ca` bound, groups
+  `step-ca-users` / `step-ca-admins` granted the `access` role. The realm's `groups` scope
+  mapper (`full.path: false`) is what step-ca will match against `admins`.
+
+  Two plan corrections found while implementing:
+
+  - **Confidential, not public.** step-ca performs the OAuth code exchange itself, so the
+    secret belongs in `ca.json` on the CA host; upstream docs state secretless/native-app
+    clients are not supported. A public client would have failed at token exchange.
+  - **No audience mapper needed.** step-ca validates the *ID token* with
+    `aud == clientID`, which Keycloak already sets. An audience mapper would only add
+    `step-ca` to the access token. Verify against a real cert request in Phase 2 step 6
+    before adding one.
+
+- **2026-12-13 19:50 — Phase 2 prepared and preflighted; only the root window is left.**
+  Nothing has been changed on the CA host yet. The repo now contains:
+
+  - `infra/tinyca/provisioners-setup.sh` — idempotent: backs up `ca.json`, installs the
+    Ed25519 SSH CA keys, sets the `ssh` block and `claims.enableSSHCA`, creates `admin-jwk`
+    offline (only if absent), upserts `keycloak-oidc`, restarts and verifies, removes the
+    bundle.
+  - `infra/tinyca/provisioners-bundle.sh` — workstation-side SOPS extraction into a 0700
+    directory (SSH CA keys, `admin-jwk` password, Keycloak client secret).
+  - `infra/tinyca/pki/ssh-ca.sops.yaml` — the two SSH CA keys plus the `admin-jwk` password.
+  - `infra/tinyca/ca-setup.sh --bundle DIR` — rebuild parity: it now creates the same
+    provisioners instead of only ACME, and the unit keeps `EnvironmentFile=-…/secrets/env`.
+
+  Preflight done on the workstation with step-ca **0.30.2** (the Pi reports a dev build from
+  2026-12-13), on a throwaway PKI: the exact config the script renders starts, logs both SSH
+  CA public keys, lists `acme`/`admin-jwk`/`keycloak-oidc`, and `admin-jwk` issues a 2 h
+  X.509 cert. The OIDC provisioner initialises against the live Keycloak discovery document
+  (`https://keycloak.opnsense.internal/realms/homelab/.well-known/openid-configuration`),
+  which also proves the Pi's DNS + root trust path. Running the script twice is a no-op
+  except for a fresh `ca.json` backup.
+
+  Deliberate deviations from §7 Phase 2:
+
+  - **No SSH template yet.** Principals are left to the default template (email for OIDC
+    users). Mapping people to local accounts (`zmynx`, future `lior`) is Phase 4 work; a
+    template now would freeze a guess. `admin-jwk` can request explicit principals today.
+  - **Unit stays `User=root`.** Switching to `User=step` in the same window would need
+    `ca.json`, `secrets/` and the YubiKey PIN path re-validated; it is hardening, not a
+    prerequisite. Tracked in Phase 8.
+  - **SSH signing is not tested locally** (`step ssh certificate` needs a TTY and an
+    interactive key password in a non-root shell); it is verified on the host in Phase 2
+    step 7 via `ssh -t`.
+
 
 
 ```

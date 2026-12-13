@@ -10,6 +10,8 @@ Type=simple
 User=root
 Group=root
 Environment=STEPPATH=/etc/step-ca
+# Optional extra environment, kept from the hand-tuned unit on the live host.
+EnvironmentFile=-/etc/step-ca/secrets/env
 WorkingDirectory=/etc/step-ca
 
 ExecStartPre=+/bin/sh -c 'ykman info > /dev/null 2>&1 || (echo "YubiKey not detected, cannot start step-ca" && exit 1)'
