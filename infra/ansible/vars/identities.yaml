@@ -3,20 +3,21 @@
 #   LLDAP    roles/lldap (tasks/identities.yaml): full reconcile. Users and groups NOT listed here
 #            are deleted, except LLDAP's built-ins (admin, lldap_* groups). Preview with
 #            `just ansible-lldap --check`.
-#   Kanidm   vars/kanidm.yaml maps these to kanidm_persons/kanidm_groups: create/update only
-#            (a group with `state: absent` is deleted). Goes away when Kanidm is retired.
-#   Defguard roles/defguard_config mirrors persons and groups (via kanidm_persons/kanidm_groups).
+#   Defguard roles/defguard_config mirrors persons and groups (users and groups via identity_persons/
+#            identity_groups); Defguard usernames are the person's `name`, not `lldap_name`.
+#   Keycloak reads users and groups from LLDAP (read-only federation), so it needs nothing here.
 # Group `members` always reference a person's `name`; a person's optional `lldap_name` overrides
-# their LLDAP user ID only (collapse it into `name` once Kanidm is retired).
+# their LLDAP user ID only. It can't collapse into `name` yet: Defguard's local break-glass admin is
+# already named lior.dux, so Defguard's `lior` would have to be migrated first.
 # No passwords here. The LLDAP admin sets people's passwords in the LLDAP UI; service-account
 # passwords live in inventory/host_vars/lldap/secrets.sops.yaml (lldap_secret_service_passwords).
 
 identity_persons:
   - name: lior
-    lldap_name: lior.dux  # LLDAP user ID; Kanidm/Defguard keep `name` (Defguard's local break-glass admin is already lior.dux)
+    lldap_name: lior.dux  # LLDAP user ID; Defguard keeps `name` (its local break-glass admin is already lior.dux)
     displayname: Lior Dux
     mail: [duxlior@gmail.com]
-    given_name: Lior    # LLDAP and Defguard; Kanidm ignores these two keys
+    given_name: Lior    # LLDAP and Defguard
     family_name: Dux
 
 # Every app has <app>-users (read/normal access) and <app>-admins (full access).
@@ -48,7 +49,7 @@ identity_groups:
   - {name: step-ca-users, members: []}
   - {name: step-ca-admins, members: [lior]}
 
-# LLDAP-only accounts for machines (LDAP bind users). Not mirrored to Kanidm or Defguard.
+# LLDAP-only accounts for machines (LDAP bind users). Not mirrored to Defguard.
 # `groups` may name LLDAP built-ins (lldap_strict_readonly, lldap_password_manager, lldap_admin)
 # or identity_groups entries. Each needs a password in lldap_secret_service_passwords.<name>.
 # LLDAP requires an email: `mail` defaults to <name>@<homelab_domain>.

@@ -8,8 +8,9 @@
 ## Overview
 
 Remote access to the homelab with [Defguard](https://docs.defguard.net) 2.2.x (WireGuard).
-Identities come from Kanidm (OIDC). Each VPN client gets least-privilege access to named
-services. Phase 1 exposes only the Zot UI; later phases add more services and full VLAN
+People and groups are declared in `infra/ansible/vars/identities.yaml`; login is OIDC
+through Keycloak (realm `homelab`). Each VPN client gets
+least-privilege access to named services. Phase 1 exposes only the Zot UI; later phases add more services and full VLAN
 access for admins.
 
 ### Decisions
@@ -19,10 +20,10 @@ access for admins.
 | Inbound path | ISP router port-forwards TCP 443 + UDP 51820 to OPNsense WAN (192.168.7.63); ISP router DMZ stays **off** | PPPoE public IPv4 176.229.89.77, no CGNAT |
 | Public name | New Dynu DDNS hostname `vpn.ezgateway.net`, updated by OPNsense `os-ddclient` (web-based IP check) | PPP IP is dynamic; OPNsense WAN is private, so ddclient must use a web check |
 | Gateway | Official Defguard OPNsense plugin on `opt3` / `wg0` | Native routing/NAT/PF; reuses existing interface stub + SNAT rule |
-| Core | New LXC 104 (VLAN 30), `.deb` package + local PostgreSQL, Ansible role | Matches the Kanidm/Zot LXC pattern; Docker-in-LXC is unsupported |
+| Core | New LXC 104 (VLAN 30), `.deb` package + local PostgreSQL, Ansible role | Matches the Zot LXC pattern; Docker-in-LXC is unsupported |
 | Edge | LXC 105 in DMZ (VLAN 20, 192.168.20.10), only public HTTPS service | Keeps the internet-facing service off VLAN 30 |
 | Edge TLS | Caddy inside CT 105 (build with `caddy-dns/dynu`) terminates TLS for `vpn.ezgateway.net` and proxies to the Edge's local HTTP (127.0.0.1:8080). In Core the External URL cert is set to "none" | The Edge's built-in ACME supports HTTP-01 only (port 80) and can't load certs from disk. Caddy uses DNS-01, so port 80 stays closed, and the issuer can switch to TinyCA ACME later. OPNsense's Caddy is not used because exposing it on WAN would expose every internal route |
-| Kanidm | **Internal only** — never exposed | Smaller attack surface; OIDC is used for enrollment/dashboard from home |
+| OIDC provider (Keycloak) | **Internal only** — never exposed | Smaller attack surface; OIDC is used for enrollment/dashboard from home |
 | Per-connection MFA | Defguard TOTP (or mobile biometrics) via Defguard client | Works without a public IdP; free tier |
 | IPv6 | Out of scope for phase 1 | Revisit later (ISP has native IPv6) |
 | License | Defguard Business (free registration: ≤10 users, 1 location) | External OIDC + Firewall/ACL require Business |
@@ -43,13 +44,13 @@ OPNsense WAN 192.168.7.63 (igc0)
    │                    │
    │                    ▼
    │               Caddy 192.168.30.1:443 ─► zot.opnsense.internal    → 192.168.30.63:5000
-   │                                     └─► kanidm.opnsense.internal → 192.168.30.61:8443
+   │                                     └─► keycloak.opnsense.internal → 192.168.30.69:8080
    │
    └─ TCP 443 (port forward) ─► Caddy (LE via Dynu DNS-01) → Defguard Edge, DMZ LXC 105 192.168.20.10
                                     ▲ gRPC 50051 (mTLS)
 Defguard Core + Postgres, LXC 104 192.168.30.64 ──┘
    ├─ gRPC 50066 ─► Gateway on OPNsense (source restricted to Core only)
-   └─ OIDC ───────► Kanidm 192.168.30.61 (client `defguard`)
+   └─ OIDC ───────► Keycloak 192.168.30.69 (realm homelab, client `defguard`)
 ```
 
 ### Addressing
@@ -65,41 +66,37 @@ Defguard Core + Postgres, LXC 104 192.168.30.64 ──┘
 
 ---
 
-## Authentication — Kanidm
+## Authentication — OIDC (moving to Keycloak)
 
-People and groups are declared in `infra/ansible/vars/identities.yaml` (OAuth2 clients in
-`vars/kanidm.yaml`), reconciled by `roles/kanidm`.
+People and groups are declared in `infra/ansible/vars/identities.yaml` (LLDAP is reconciled from
+it with `just ansible-lldap`; Keycloak federates LLDAP read-only). The Keycloak client
+`defguard` is declared in `vars/keycloak.yaml` (gate: `defguard-users`/`defguard-admins`), and
+Defguard's provider setting comes from `defguard_config_openid_provider` in
+`vars/defguard_config.yaml` (`just ansible-defguard-config`; set `defguard_config_openid_force:
+true` once after rotating the client secret). Logins match users by OpenID sub, then by email.
 
-- Groups: `defguard-users` (scope-mapped; only members can get tokens), `defguard-admins`.
-- OAuth2 client `defguard`:
+- Groups: `defguard-users` (only members may log in), `defguard-admins`.
+- OIDC client `defguard`:
   - Redirect URIs: `https://defguard.opnsense.internal/auth/callback`,
     `https://vpn.ezgateway.net/openid/callback`, `https://vpn.ezgateway.net/openid/mfa/callback`
   - Scopes: `openid profile email`
-  - `pkce: false` — Defguard does not send a PKCE challenge
-  - Legacy crypto (RS256) — Defguard accepts only RS256; Kanidm defaults to ES256.
-    **Per-client security downgrade**
-  - Prefer short username — otherwise Defguard usernames become the full SPN
-  - No custom claims: `roles/defguard_config` pre-creates each Kanidm person as a Defguard user
-    (name from `given_name`/`family_name` in `kanidm_persons`). On first login Defguard links the
-    user by email and reads those claims only when it creates a new account. (`purge_claim_maps`
-    removes the old per-person-group claim maps.)
-- `files/kanidm_reconcile.py` manages the legacy-crypto, short-username and claim-map settings
-  (`state: absent` groups are deleted, `purge_claim_maps` drops undeclared claim maps).
+  - Defguard does not send a PKCE challenge and accepts only RS256 ID tokens
+  - Usernames: Defguard usernames are the person's `name` (`lior`), not `lldap_name`
+  - No custom claims: `roles/defguard_config` pre-creates each person as a Defguard user
+    (name from `given_name`/`family_name` in `identity_persons`). On first login Defguard links the
+    user by email and reads those claims only when it creates a new account.
 - Edge adoption: an Edge accepts adoption only for 10 minutes after it starts. Restart
   `defguard-proxy` right before adopting it.
-- Client secret: `inventory/host_vars/kanidm/secrets.sops.yaml` → Core LXC host vars (SOPS).
-- Defguard settings: external provider kind `Custom`, base URL
-  `https://kanidm.opnsense.internal/oauth2/openid/defguard`, `create_account: true`.
+- Client secret: stored in the Defguard UI (external provider settings), kind `Custom`,
+  `create_account: true`.
 
-> ⚠️ Kanidm groups are **not** synced into Defguard. Kanidm decides *who can log in*;
-> Defguard-local groups decide *what they can reach*.
-
-> ⚠️ Kanidm ↔ Defguard compatibility (PKCE, RS256) is inferred from source code, not
-> documented. Phase 1 validates it before anything is exposed.
+> ⚠️ Identity groups are **not** synced into Defguard by the OIDC provider. The provider decides
+> *who can log in*; `roles/defguard_config` mirrors the groups from `vars/identities.yaml`, and
+> Defguard groups decide *what they can reach*.
 
 ### Remote flow
 
-1. **At home**: user logs in to Core via Kanidm, enrolls a device in the Defguard client, sets up TOTP.
+1. **At home**: user logs in to Core via OIDC, enrolls a device in the Defguard client, sets up TOTP.
 2. **Away**: Defguard client → Edge (443) for the MFA handshake → WireGuard tunnel to gateway (51820).
 
 Plain WireGuard `.conf` exports bypass per-connection MFA. Use the Defguard client only.
@@ -116,7 +113,7 @@ Defguard ACLs operate at L3/L4 only (IP, port, protocol). Caddy fronts every UI 
 | Defguard location `homelab` | Allowed IPs `192.168.30.1/32, 192.168.40.1/32`; DNS `192.168.40.1, opnsense.internal`; default policy **Deny**; allowed groups: everyone (`allow_all_groups`); MFA flow `totp-or-biometric` |
 | Defguard Firewall rule per app, e.g. `zot` (groups `zot-users`, `zot-admins`; generated from `vpn: true` routes) | destinations `DNS` (192.168.40.1 TCP/UDP 53) and `Caddy` (192.168.30.1 TCP 443) |
 | OPNsense `opt3` rule (`vars/firewall.yaml`) | non-quick pass; the `defguard/wg0` anchor (tail) decides |
-| Caddy allowlist (`vars/routes.yaml`, `caddy_route` defaults) | default = LAN, VLAN10, VLAN30; `vpn: true` adds 192.168.40.0/24 (`zot`, `kanidm` only) |
+| Caddy allowlist (`vars/routes.yaml`, `caddy_route` defaults) | default = LAN, VLAN10, VLAN30; `vpn: true` adds 192.168.40.0/24 (apps and `keycloak`) |
 | AdGuard (`vars/adguard.yaml` `Defguard_VPN`, `vpn_only`) | VPN net resolves only `vpn: true` routes, to 192.168.30.1 |
 | CrowdSec (`vars/security.yaml` `crowdsec_allowlists`) | 192.168.40.0/24 allowlisted |
 
@@ -126,13 +123,13 @@ the tunnel address 192.168.40.1 as DNS, and it must be in Allowed IPs, or DNS le
 carrier and fails. Clients only pick up location changes after refreshing the instance in
 the app (or re-enrolling).
 
-**Enrollment:** Kanidm is internal and the Edge isn't reachable from inside (no NAT
+**Enrollment:** the OIDC provider is internal and the Edge isn't reachable from inside (no NAT
 reflection), so devices enroll with a one-time token: Core → Users → <user> → Add device →
 Defguard client, then add the instance in the app over mobile data. Keep the client on
 "Predefined" traffic; "All traffic" routes everything into the tunnel, where default-deny
 drops it.
 
-Kanidm must be reachable inside the tunnel because Zot's UI login redirects the browser to it.
+Keycloak must be reachable inside the tunnel because the apps' UI logins redirect the browser to it (`keycloak` route has `vpn: true`).
 
 ### Managed by Ansible
 
@@ -142,8 +139,8 @@ compares, and writes only on a diff; `--check` shows the plan. Objects not liste
 
 | Managed | Notes |
 |---|---|
-| Users | Created from `kanidm_persons` (no password), profile fields updated; others reported, never deleted |
-| Groups + membership | Every `kanidm_groups` entry mirrored 1:1; `defguard-admins` is `is_admin` plus the break-glass `lior.dux`; built-in `admin` = `[lior.dux]`; `user` left unmanaged |
+| Users | Created from `identity_persons` (no password), profile fields updated; others reported, never deleted |
+| Groups + membership | Every `identity_groups` entry mirrored 1:1; `defguard-admins` is `is_admin` plus the break-glass `lior.dux`; built-in `admin` = `[lior.dux]`; `user` left unmanaged |
 | Location `homelab` | Update only, including the MFA flow assignment (written through the location PUT) |
 | MFA flow `totp-or-biometric` | |
 | Firewall destinations, aliases, rules | Staged as drafts, then applied (`defguard_config_apply_acl`, default true) |
@@ -159,7 +156,7 @@ locations, `group_client_traffic_policies`. The API token is `defguard_api_token
   `vars/routes.yaml`, then `just ansible-routes` (Caddy allowlist + AdGuard answer) and
   `just ansible-defguard-config` (generates a Defguard rule named after the app for
   `<app>-users` / `<app>-admins` → DNS + Caddy). Who may *use* the app stays with the app's own
-  Kanidm login. All VPN apps share Caddy's address, so the network rule can't separate them.
+  own login. All VPN apps share Caddy's address, so the network rule can't separate them.
   A non-Caddy destination needs a hand-written rule in `defguard_config_acl_static_rules`.
 - **Admins**: Defguard group `vpn-admins` → Allowed IPs `192.168.30.0/24` (later VLAN 10), matching firewall rules.
 
@@ -200,7 +197,7 @@ Each phase is its own PR. Live changes are confirmed before they run.
 
 | # | Phase | Owner | Gate |
 |---|---|---|---|
-| 1 | Kanidm `defguard` client + groups; Core LXC 104 + Ansible role; Caddy route `defguard`; **validate Kanidm OIDC login** | agent | Stop and re-evaluate if OIDC fails |
+| 1 | OIDC `defguard` client + groups; Core LXC 104 + Ansible role; Caddy route `defguard`; **validate OIDC login** | agent | Stop and re-evaluate if OIDC fails |
 | 2 | Dynu hostname + API key (SOPS); `os-ddclient`; Edge LXC 105 + Caddy (LE via Dynu DNS-01); OPNsense NAT/rules | agent + user (Dynu account) | Edge reachable from the internet |
 | 3 | Install OPNsense gateway plugin; adopt in Core; `opt3` rules | agent (confirm first) | Filter reload; tunnel up from LAN |
 | 4 | ISP router forwards + WAN reservation | user | Port check from outside |
@@ -222,8 +219,7 @@ Each phase is its own PR. Live changes are confirmed before they run.
   coexist with the exclusive `vars/firewall.yaml` model. Gateway upgrades need a filter reload
   (behaviour changed in 2.0.5).
 - **Gateway gRPC 50066** is unauthenticated until adoption — restrict to Core before installing.
-- **RS256 downgrade** on the `defguard` Kanidm client only.
-- **TLS**: VPN clients must trust Caddy's local CA (TinyCA server cert is expired).
+- **TLS**: Caddy serves TinyCA certs; VPN clients must trust the Homelab Root CA.
 - **Pricing**: verify the Business free tier limits at registration.
 
 ## References
@@ -233,4 +229,4 @@ Each phase is its own PR. Live changes are confirmed before they run.
 - Firewall (ACL): https://docs.defguard.net/features/firewall
 - MFA flows: https://docs.defguard.net/features/wireguard/multi-factor-authentication-mfa-2fa/mfa-flows-and-methods
 - External OIDC: https://docs.defguard.net/features/external-openid-providers
-- Kanidm OAuth2: https://kanidm.github.io/kanidm/stable/integrations/oauth2.html
+- Keycloak OIDC: https://www.keycloak.org/docs/latest/server_admin/#_oidc

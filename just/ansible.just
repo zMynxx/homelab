@@ -35,7 +35,7 @@ ansible-vm *ARGS:
 ansible-lxc *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lxc.yaml --diff {{ARGS}}
 
-# Configure oauth2-proxy (LXC 102, community-scripts install) for Caddy SSO via Kanidm
+# Configure oauth2-proxy (LXC 102, community-scripts install) for Caddy SSO via Keycloak
 ansible-oauth2-proxy *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/oauth2-proxy.yaml --diff {{ARGS}}
 
@@ -47,7 +47,7 @@ ansible-zot *ARGS:
 ansible-teleport *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport.yaml --diff {{ARGS}}
 
-# Configure Homarr (LXC 108, community-scripts install): app dashboard with Kanidm OIDC
+# Configure Homarr (LXC 108, community-scripts install): app dashboard with Keycloak OIDC
 ansible-homarr *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/homarr.yaml --diff {{ARGS}}
 
@@ -63,13 +63,9 @@ ansible-keycloak *ARGS:
 ansible-teleport-agent *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/teleport-agent.yaml --diff {{ARGS}}
 
-# Configure Semaphore UI (LXC 107, community-scripts install): Ansible automation UI with Kanidm OIDC
+# Configure Semaphore UI (LXC 107, community-scripts install): Ansible automation UI with Keycloak OIDC
 ansible-semaphore *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/semaphore.yaml --diff {{ARGS}}
-
-# Deploy/update Kanidm (Podman Quadlet) in its LXC; first run stores admin passwords in SOPS
-ansible-kanidm *ARGS:
-	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/kanidm.yaml --diff {{ARGS}}
 
 # Deploy/update Defguard Core (2.2.1) in LXC 104 (see roles/defguard for the manual UI steps)
 ansible-defguard *ARGS:
@@ -123,7 +119,7 @@ ansible-wireguard *ARGS:
 ansible-routes *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/routes.yaml playbooks/adguard.yaml --diff {{ARGS}}
 
-# Apply Defguard Core config (groups from Kanidm, location, MFA, ACLs) from infra/ansible/vars/defguard_config.yaml (use --check to preview)
+# Apply Defguard Core config (groups from vars/identities.yaml, location, MFA, ACLs) from infra/ansible/vars/defguard_config.yaml (use --check to preview)
 ansible-defguard-config *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard-config.yaml --diff {{ARGS}}
 

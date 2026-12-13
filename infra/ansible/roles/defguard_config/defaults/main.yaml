@@ -75,5 +75,5 @@ defguard_config_acl_defaults:
 # Every Defguard group name the desired state mentions (mirror + break-glass + absent), so the
 # "not in the desired state" report only lists groups nobody declared (e.g. Defguard's `user`)
 defguard_config_all_group_names: >-
-  {{ kanidm_groups | selectattr('state', 'undefined') | map(attribute='name') | list
+  {{ identity_groups | selectattr('state', 'undefined') | map(attribute='name') | list
      + defguard_config_local_groups.keys() | list + defguard_config_absent_groups }}

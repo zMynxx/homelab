@@ -5,7 +5,6 @@ AGE_KEY     := HOMELAB_DIR + "/key.txt.secret"
 
 import 'just/talos.just'
 import 'just/observability.just'
-import 'just/sso.just'
 import 'just/network.just'
 import 'just/ansible.just'
 

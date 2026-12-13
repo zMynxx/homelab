@@ -1,5 +1,5 @@
 ---
-# Kanidm (vars/kanidm.yaml) is the source of truth for membership; Defguard has no group sync,
+# vars/identities.yaml is the source of truth for membership; Defguard has no group sync,
 # so groups are mirrored 1:1 here (see templates/plan_groups.j2). PUT replaces the member list.
 # Included twice: phase `present` creates/updates, phase `absent` deletes state-absent groups
 # (after the ACL apply, so no rule still references them).

@@ -53,24 +53,24 @@ caddy_routes:
     upstream: http://192.168.30.63:5000
     vpn: true
 
-  # Defguard core UI in LXC 104 with native Kanidm OIDC (no oauth2-proxy here).
+  # Defguard core UI in LXC 104 with Defguard's own login (no oauth2-proxy here).
   - host: defguard
     upstream: http://192.168.30.64:8000
 
   # Teleport proxy in LXC 106 (web UI + tsh over TLS routing/WebSocket upgrades,
   # proxy_listener_mode multiplex). Teleport serves a self-signed cert on 3080.
-  # Local Teleport users with passkeys/TOTP — CE has no OIDC, so no Kanidm here.
+  # Local Teleport users with passkeys/TOTP — CE has no OIDC, so no SSO here.
   - host: teleport
     upstream: https://192.168.30.65:3080
     tls_skip_verify: true
     vpn: true
 
-  # Semaphore UI in LXC 107 with native Kanidm OIDC (no oauth2-proxy here).
+  # Semaphore UI in LXC 107 with native Keycloak OIDC (no oauth2-proxy here).
   - host: semaphore
     upstream: http://192.168.30.66:3000
     vpn: true
 
-  # Homarr app dashboard in LXC 108 with native Kanidm OIDC (nginx on 7575 fronts
+  # Homarr app dashboard in LXC 108 with native Keycloak OIDC (nginx on 7575 fronts
   # Next.js and its /websockets).
   - host: homarr
     upstream: http://192.168.30.67:7575
@@ -90,13 +90,6 @@ caddy_routes:
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
-
-  # Kanidm in LXC 101 on pve (self-signed until TinyCA is back)
-  - host: kanidm
-    upstream: https://192.168.30.61:8443
-    tls_skip_verify: true
-    tls_server_name: kanidm.opnsense.internal
-    vpn: true   # Zot's UI login redirects VPN clients here
 
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard

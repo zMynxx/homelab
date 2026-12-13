@@ -1,5 +1,5 @@
 ---
-description: Scaffold a new community-script LXC app (Ansible + Kanidm OIDC + Caddy route) in a worktree and open a PR to main
+description: Scaffold a new community-script LXC app (Ansible + Keycloak OIDC + Caddy route) in a worktree and open a PR to main
 ---
 
 Load the `lxc-app` skill and follow it to add this app: $ARGUMENTS

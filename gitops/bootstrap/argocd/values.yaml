@@ -122,7 +122,7 @@ notifications:
 redis:
   enabled: false
 
-# Dex — OIDC intermediary for Kanidm SSO (handles PKCE that ArgoCD native OIDC lacks)
+# Dex — OIDC intermediary for Keycloak SSO (handles PKCE that ArgoCD native OIDC lacks)
 dex:
   enabled: true
   logLevel: debug

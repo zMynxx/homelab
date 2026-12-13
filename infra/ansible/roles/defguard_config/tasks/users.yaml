@@ -1,17 +1,17 @@
 ---
-# Every Kanidm person (vars/kanidm.yaml) becomes a Defguard user without a password.
-# Why: on the first Kanidm login Defguard links the existing user by email, and the
+# Every person in vars/identities.yaml becomes a Defguard user without a password.
+# Why: on the first OIDC login Defguard links the existing user by email, and the
 # given_name/family_name claims are read only when it creates a new account (openid_login.rs,
-# v2.2.1), so Kanidm needs no per-person claim maps. Users not declared are reported, never deleted.
+# v2.2.1), so the OIDC provider needs no per-person claim maps. Users not declared are reported, never deleted.
 - name: Refuse persons without the fields Defguard needs
   ansible.builtin.assert:
     that:
       - item.mail | default([]) | length > 0
       - item.given_name | default('') | length > 0
       - item.family_name | default('') | length > 0
-    fail_msg: "Kanidm person {{ item.name }} needs mail, given_name and family_name in vars/kanidm.yaml"
+    fail_msg: "Person {{ item.name }} needs mail, given_name and family_name in vars/identities.yaml"
     quiet: true
-  loop: "{{ kanidm_persons }}"
+  loop: "{{ identity_persons }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -41,4 +41,4 @@
     defguard_config_what: users
     defguard_config_path: user
     defguard_config_known: "{{ defguard_config_live.users.data | map(attribute='username') | list }}"
-    defguard_config_wanted: "{{ kanidm_persons | map(attribute='name') | list }}"
+    defguard_config_wanted: "{{ identity_persons | map(attribute='name') | list }}"
