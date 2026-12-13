@@ -1,6 +1,6 @@
 ---
-# Inputs (loaded by the playbook): vars/kanidm.yaml (kanidm_persons, kanidm_groups: users and
-# groups) and vars/defguard_config.yaml:
+# Inputs (loaded by the playbook): vars/identities.yaml (identity_persons, identity_groups: users
+# and groups) and vars/defguard_config.yaml:
 #   defguard_config_group_overrides / _local_groups / _absent_groups / _mfa_flows / _locations / _acl_destinations / _acl_aliases /
 #   _acl_rules / _settings   — desired state keyed by name
 # Every step is GET → compare → write only on diff. Objects that exist but are not listed
@@ -26,8 +26,8 @@
     - name: Show the order of the plan
       ansible.builtin.debug:
         msg:
-          - "1. users: create/update Defguard users from kanidm_persons (no password)"
-          - "2. groups: create/update the Kanidm group mirror and break-glass groups"
+          - "1. users: create/update Defguard users from identity_persons (no password)"
+          - "2. groups: create/update the identity group mirror and break-glass groups"
           - "3. MFA flows, 4. locations, 5. OpenID provider (Keycloak), 6. core + enterprise settings"
           - "6. ACL destinations, aliases, rules: stage, then apply the pending ids"
           - "7. groups: delete state-absent groups (after the rule update is applied)"

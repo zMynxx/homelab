@@ -23,7 +23,7 @@ homelab/
 ├── infra/     # Talos cluster: docs/, k8s/, opnsense/, talos/, tinyca/
 │   └── k8s/   # Per-component dirs (argocd, cilium, istio, longhorn, kyverno, …)
 ├── gitops/    # ArgoCD GitOps workflow docs
-├── just/      # just recipes (talos.just, sso.just, observability.just)
+├── just/      # just recipes (ansible.just, talos.just, observability.just, network.just)
 ├── memory/    # Agent memory (feedback, notes)
 └── old/       # Legacy Terraform/Ansible/Proxmox — reference only
 ```

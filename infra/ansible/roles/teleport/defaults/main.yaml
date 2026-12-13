@@ -1,7 +1,7 @@
 ---
 # Config for the community-scripts install (apt package teleport, /etc/teleport.yaml,
 # data in /var/lib/teleport, systemd unit teleport). Community Edition: OIDC/SAML are
-# Enterprise-only, so users are local with passkeys/TOTP and Kanidm is not involved.
+# Enterprise-only, so users are local with passkeys/TOTP and no OIDC provider is involved.
 # Apt channel. The script pins stable/v18; the role moves the source to this channel.
 teleport_channel: v19
 # Behind Caddy on OPNsense (TLS terminated there, WebSocket/ALPN upgrades for tsh)

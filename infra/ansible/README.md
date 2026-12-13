@@ -4,14 +4,15 @@ Manages homelab servers outside the Talos cluster:
 
 - **Maintenance** — baseline config + package updates on Debian/Ubuntu/Proxmox hosts
 - **LXC** — create Proxmox containers (`pct`) and manage them via `pct exec` (no SSH inside)
-- **Kanidm** — identity provider in LXC 101 as a Podman Quadlet
+- **LLDAP** — user/group directory in LXC 109 (community-scripts install); people and groups reconciled from `vars/identities.yaml`
+- **Keycloak** — OIDC provider in LXC 113 (community-scripts install): `homelab` realm, LLDAP federation, clients from `vars/keycloak.yaml`
 - **oauth2-proxy** — Caddy forward_auth in LXC 102 (community-scripts install, config by Ansible)
 - **Zot** — OCI registry + pull-through cache in LXC 103 (community-scripts install, config by Ansible)
 - **Defguard** — VPN core 2.2.1 in LXC 104 (apt package + PostgreSQL; UI steps in `roles/defguard/defaults/main.yaml`)
 - **Defguard Edge** — public Edge 2.2.1 + Caddy (Dynu DNS-01) in DMZ LXC 105 (apt package; Core steps in `roles/defguard_edge/defaults/main.yaml`)
 - **Teleport** — access plane (auth + proxy + SSH, v19 CE) in LXC 106 behind Caddy (community-scripts install, config by Ansible; local users + passkeys)
 - **Teleport agents** — install + join the SSH agent on hosts in the `teleport_agents` group (token minted per run, nothing stored)
-- **Defguard config** — Core settings over its REST API: groups (membership from Kanidm), location, MFA flow, firewall ACLs, enterprise settings (`vars/defguard_config.yaml`)
+- **Defguard config** — Core settings over its REST API: users and groups (from `vars/identities.yaml`), location, MFA flow, firewall ACLs, enterprise settings (`vars/defguard_config.yaml`)
 - **Caddy routes** — add/remove reverse-proxy sites on OPNsense (`caddy.d/*.conf`)
 - **AdGuard Home** — DNS settings, blocklists, rewrites and UI auth on OPNsense
 - **OPNsense DHCP** — dnsmasq ranges + static hosts (replaced ISC); Unbound forwards local names to it
@@ -34,8 +35,8 @@ inventory/
 vars/
   lxc.yaml               # Proxmox containers (create-only, ctid = key)
   teleport.yaml          # Teleport cluster resources (roles, join tokens) applied with tctl create
-  identities.yaml        # people, groups, service accounts: LLDAP (full reconcile), Kanidm, Defguard
-  kanidm.yaml            # Kanidm OAuth2 clients (secrets → host_vars/kanidm SOPS)
+  identities.yaml        # people, groups, service accounts: LLDAP (full reconcile), Defguard
+  keycloak.yaml          # Keycloak OIDC clients (secrets → host_vars/keycloak SOPS)
   routes.yaml            # desired Caddy routes
   adguard.yaml           # AdGuard settings, upstreams, blocklists, per-VLAN Caddy answers
   dhcp.yaml              # dnsmasq settings, DHCP ranges, static hosts
@@ -43,7 +44,7 @@ vars/
   vlans.yaml             # OPNsense VLAN devices (parent, tag, device name)
   interfaces.yaml        # OPNsense interface assignments (exact per interface)
   security.yaml          # plugin list, CrowdSec settings + collections, Q-Feeds settings
-  defguard_config.yaml   # Defguard groups (synced from Kanidm), location, MFA flow, ACLs, enterprise settings
+  defguard_config.yaml   # Defguard groups (mirrored from identities.yaml), location, MFA flow, ACLs, enterprise settings
   unbound.yaml           # Unbound general settings, DoT forwarders, host overrides
 roles/
   admin_user/            # ansible user, authorized keys, NOPASSWD sudo
@@ -52,7 +53,8 @@ roles/
   base/                  # timezone, base packages, unattended security upgrades
   updates/               # apt dist-upgrade, autoremove, optional reboot
   proxmox_lxc/           # create missing containers from a template, start, wait for DHCP
-  kanidm/                # Kanidm via Podman Quadlet; recover admin passwords into SOPS
+  lldap/                 # LLDAP config, admin from SOPS, users/groups reconcile
+  keycloak/              # Keycloak service, admin, homelab realm, LLDAP federation, OIDC clients
   oauth2_proxy/          # config.toml for the community-scripts oauth2-proxy install
   zot/                   # config.json for the community-scripts zot install (Trivy CVE scan, disk storage)
   defguard/              # Defguard Core 2.2.1 (apt repo, PostgreSQL, systemd)
@@ -66,7 +68,7 @@ roles/
   teleport_agent/        # Teleport apt repo + SSH agent joined with a per-run token from the auth host
   caddy_route/           # template site.conf.j2 into caddy.d, validate (rollback on error), reload
 playbooks/
-  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  kanidm.yaml  routes.yaml  defguard.yaml  defguard-edge.yaml  teleport.yaml  teleport-agent.yaml  defguard-config.yaml
+  bootstrap.yaml  site.yaml  maintenance.yaml  adguard.yaml  unbound.yaml  dhcp.yaml  firewall.yaml  vlans.yaml  interfaces.yaml  security.yaml  lxc.yaml  lldap.yaml  keycloak.yaml  routes.yaml  defguard.yaml  defguard-edge.yaml  teleport.yaml  teleport-agent.yaml  defguard-config.yaml
 ```
 
 ## Setup
@@ -100,7 +102,8 @@ just ansible-update-check                         # dry run
 just ansible-update --limit debian_hosts
 just ansible-update -e updates_allow_reboot=true  # reboot if /var/run/reboot-required
 just ansible-lxc
-just ansible-kanidm
+just ansible-lldap --check                       # preview LLDAP users/groups
+just ansible-keycloak
 just ansible-oauth2-proxy
 just ansible-zot
 just ansible-routes
@@ -126,8 +129,8 @@ Firewall applies: `playbooks/firewall.yaml` saves a copy of `config.xml` and arm
 auto-restore on the box before writing, reloads pf, then verifies over a **new** SSH connection
 plus DNS and only then disarms. A failed check restores immediately; a lost connection is
 restored by the timer. `-e firewall_expect_identical_ruleset=true` also requires the compiled
-pf NAT + filter ruleset to be unchanged per interface (for refactors). (routes: firewall, ntop, argocd, kanidm, adguard)
-- LXC + Kanidm + oauth2-proxy: working (CT 100 cockpit, CT 101 kanidm, CT 102 oauth2-proxy, CT 103 zot)
+pf NAT + filter ruleset to be unchanged per interface (for refactors). (routes: firewall, ntop, argocd, adguard)
+- LXC + LLDAP + Keycloak + oauth2-proxy: working (CT 100 cockpit, CT 102 oauth2-proxy, CT 103 zot, CT 109 lldap, CT 113 keycloak)
   Containers with `community_script:` in `vars/lxc.yaml` are created by that community-scripts
   script (unattended); the role pins its storage in `/usr/local/community-scripts/default.vars`.
 

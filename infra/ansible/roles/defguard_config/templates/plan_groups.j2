@@ -1,9 +1,9 @@
-{#- Plan for Defguard groups: every kanidm_groups entry mirrored 1:1 (plus extra_members from the overrides),
+{#- Plan for Defguard groups: every identity_groups entry mirrored 1:1 (plus extra_members from the overrides),
     the local break-glass groups, and the state-absent groups. Only specs of the current phase
     (defguard_config_group_phase: present|absent) are planned. Members are limited to users that exist in
     Defguard or are created by this run; the rest are listed in `skipped`. -#}
 {% set specs = [] %}
-{% for g in kanidm_groups if g.state | default('present') != 'absent' %}
+{% for g in identity_groups if g.state | default('present') != 'absent' %}
 {%   set ov = defguard_config_group_overrides.get(g.name, {}) %}
 {%   set _ = specs.append({'name': g.name, 'is_admin': ov.is_admin | default(false), 'members': g.members | default([]) + ov.extra_members | default([])}) %}
 {% endfor %}

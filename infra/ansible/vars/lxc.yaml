@@ -20,19 +20,9 @@ lxc_containers:
     mounts:
       mp0: dpool:subvol-100-disk-1,mp=/mnt/dpool,backup=0,size=1000G
 
-  - ctid: 101
-    hostname: kanidm
-    description: Kanidm identity provider (Podman Quadlet, roles/kanidm)
-    cores: 1
-    memory: 1024
-    swap: 512
-    disk: 8
-    hwaddr: BC:24:11:56:75:80
-    features: nesting=1,keyctl=1   # rootful Podman inside an unprivileged container
-
   - ctid: 102
     hostname: oauth2-proxy
-    description: oauth2-proxy forward_auth for Caddy SSO (Kanidm) — community-scripts
+    description: oauth2-proxy forward_auth for Caddy SSO (Keycloak) — community-scripts
     community_script: oauth2-proxy   # created by ct/oauth2-proxy.sh instead of pct create
     cores: 1
     memory: 512

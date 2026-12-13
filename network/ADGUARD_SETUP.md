@@ -106,5 +106,5 @@ the dashboard's overall block % low. Judge filtering per real client in the quer
 ## Known Gaps
 
 - **No TOTP/MFA** on the AdGuard login. Mitigated by localhost bind + Caddy CIDR guard;
-  re-enabling SSO in `vars/routes.yaml` would add Kanidm in front.
+  re-enabling SSO in `vars/routes.yaml` would add oauth2-proxy (Keycloak) in front.
 - UI TLS cert comes from Caddy's local CA until TinyCA ACME is healthy again.
