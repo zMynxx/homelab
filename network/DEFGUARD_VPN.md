@@ -9,7 +9,7 @@
 
 Remote access to the homelab with [Defguard](https://docs.defguard.net) 2.2.x (WireGuard).
 People and groups are declared in `infra/ansible/vars/identities.yaml`; login is OIDC
-(Kanidm was retired from git; the provider is being moved to Keycloak). Each VPN client gets
+through Keycloak (realm `homelab`). Each VPN client gets
 least-privilege access to named services. Phase 1 exposes only the Zot UI; later phases add more services and full VLAN
 access for admins.
 
@@ -50,7 +50,7 @@ OPNsense WAN 192.168.7.63 (igc0)
                                     ▲ gRPC 50051 (mTLS)
 Defguard Core + Postgres, LXC 104 192.168.30.64 ──┘
    ├─ gRPC 50066 ─► Gateway on OPNsense (source restricted to Core only)
-   └─ OIDC ───────► OIDC provider (client `defguard`; moving from Kanidm to Keycloak 192.168.30.69)
+   └─ OIDC ───────► Keycloak 192.168.30.69 (realm homelab, client `defguard`)
 ```
 
 ### Addressing
@@ -69,9 +69,11 @@ Defguard Core + Postgres, LXC 104 192.168.30.64 ──┘
 ## Authentication — OIDC (moving to Keycloak)
 
 People and groups are declared in `infra/ansible/vars/identities.yaml` (LLDAP is reconciled from
-it with `just ansible-lldap`; Keycloak federates LLDAP read-only). The OIDC provider is configured
-in the Defguard UI, not in git. It is currently being moved from Kanidm (retired from the repo) to
-Keycloak; add a `defguard` entry to `vars/keycloak.yaml` when switching.
+it with `just ansible-lldap`; Keycloak federates LLDAP read-only). The Keycloak client
+`defguard` is declared in `vars/keycloak.yaml` (gate: `defguard-users`/`defguard-admins`), and
+Defguard's provider setting comes from `defguard_config_openid_provider` in
+`vars/defguard_config.yaml` (`just ansible-defguard-config`; set `defguard_config_openid_force:
+true` once after rotating the client secret). Logins match users by OpenID sub, then by email.
 
 - Groups: `defguard-users` (only members may log in), `defguard-admins`.
 - OIDC client `defguard`:
@@ -217,8 +219,7 @@ Each phase is its own PR. Live changes are confirmed before they run.
   coexist with the exclusive `vars/firewall.yaml` model. Gateway upgrades need a filter reload
   (behaviour changed in 2.0.5).
 - **Gateway gRPC 50066** is unauthenticated until adoption — restrict to Core before installing.
-- **RS256 downgrade** on the `defguard` OIDC client only (Kanidm-era; revisit with Keycloak).
-- **TLS**: VPN clients must trust Caddy's local CA (TinyCA server cert is expired).
+- **TLS**: Caddy serves TinyCA certs; VPN clients must trust the Homelab Root CA.
 - **Pricing**: verify the Business free tier limits at registration.
 
 ## References

@@ -91,7 +91,6 @@ caddy_routes:
     upstream: 192.168.30.202:80
     sso: true
 
-  # Kanidm (LXC 101) was replaced by Keycloak. `state: absent` removes the vhost and DNS answers;
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard
     upstream: localhost:3000
