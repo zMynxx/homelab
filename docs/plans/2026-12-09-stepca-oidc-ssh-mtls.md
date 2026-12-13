@@ -735,7 +735,10 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 > OIDC certificate (agent off, `IdentitiesOnly`): `ansible@pve` logs in and sshd records
 > `ECDSA-CERT … ID duxlior@gmail.com … CA SHA256:4TaT8VLu…`; `root@pve` is refused with
 > `Certificate does not contain an authorized principal`; the bare key without the cert is
-> refused. **Pending:** the CA host (by hand, `zmynx`), 4d, and the ssh-agent check in 4e.
+> refused.
+> **CA host done 23:58** (`infra/tinyca/ssh-ca-host.sh`): `zmynx@tinyca` logs in with the
+> certificate (`ID duxlior@gmail.com`), `root` is refused, and zmynx's key login still works.
+> **Pending:** 4d (host certificates) and the ssh-agent check in 4e.
 
 #### 4d. Host certificates (optional, after 4c works)
 
