@@ -1,8 +1,10 @@
 ---
 # Caddy routes on OPNsense, rendered to caddy.d/<host>.conf as <host>.<homelab_domain>.
-# TLS comes from TinyCA via caddy.d/homelab.global. DNS: each present route gets
-# per-VLAN AdGuard answers (playbooks/adguard.yaml, run by `just ansible-routes`). Remove a route with `state: absent` — deleting the entry
-# here leaves the file in place.
+# TLS: every route gets an explicit per-site `tls { issuer acme … }` block pointing at
+# TinyCA ACME (roles/caddy_route/templates/site.conf.j2). A global issuer is not enough —
+# auto-HTTPS sends *.internal names to Caddy's own internal CA. DNS: each present route gets
+# per-VLAN AdGuard answers (playbooks/adguard.yaml, run by `just ansible-routes`). Delete an
+# entry with `state: absent` — dropping the entry here leaves the file in place.
 #
 # Fields: host, upstream, state (present|absent)
 #   sso: true            oauth2-proxy forward_auth with cookie pre-check
