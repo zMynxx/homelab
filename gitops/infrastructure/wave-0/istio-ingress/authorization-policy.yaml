@@ -1,4 +1,6 @@
 ---
+# hubble and kiali log in through Caddy (vars/routes.yaml sso: true) instead: this ext-authz
+# path needs oauth2-proxy to answer 200 (it answers 202) and the ingress must reach LXC 102.
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
 metadata:
@@ -17,5 +19,3 @@ spec:
             hosts:
               - grafana.opnsense.internal
               - longhorn.opnsense.internal
-              - hubble.opnsense.internal
-              - kiali.opnsense.internal
