@@ -1,198 +1,240 @@
-# TinyCA - Step-CA Certificate Authority
+# TinyCA — step-ca on a Raspberry Pi
 
-Step-CA (smallstep) certificate authority setup on Raspberry Pi, serving as the external root of trust for the homelab.
+The homelab's certificate authority: TLS for every internal service, X.509 and SSH certificates
+for people (via Keycloak), and SSH host certificates. It runs outside the cluster so that a
+cluster rebuild never takes the root of trust with it.
 
-## Overview
+Design history and decisions (D1–D8): `docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md`.
+Full rebuild procedure: [`REBUILD.md`](REBUILD.md). YubiKey procedures: [`yubikey-setup.md`](yubikey-setup.md).
 
-- **Platform**: Raspberry Pi (external to Kubernetes cluster)
-- **Root CA**: YubiKey-backed root certificate
-- **Purpose**: External PKI root of trust to avoid circular dependencies
+## At a glance
 
-## Architecture
+| | |
+|---|---|
+| Host | `tinyca` — Raspberry Pi 5, Ubuntu 24.04, `192.168.10.37` (VLAN 10, Management), `tinyca.opnsense.internal` |
+| Service | `step-ca` on `:8443`, runs as user **`step`** (not root) |
+| Keys | YubiKey 5C (firmware 5.4.3), PIV slots — nothing signs from disk |
+| Root | `CN=Homelab Root CA`, EC P-384, valid to 2036, SHA-256 `ded8941c…bd7736` |
+| Intermediate | `CN=Homelab Intermediate CA`, EC P-384 |
+| Clients | Caddy on OPNsense (14+ sites), cert-manager / istio-csr in Talos, people via `step`, SSH hosts |
 
 ```
-┌─────────────────────────────────────────────┐
-│  Raspberry Pi - Step-CA                     │
-│  ┌─────────────┐         ┌───────────────┐ │
-│  │   YubiKey   │────────▶│   Root CA     │ │
-│  │  (PIV slot) │         │  Certificate  │ │
-│  └─────────────┘         └───────────────┘ │
-│                                 │           │
-│                          ┌──────▼─────────┐ │
-│                          │  step-ca       │ │
-│                          │  service       │ │
-│                          └────────────────┘ │
-└──────────────────┬──────────────────────────┘
-                   │
-                   │ ACME / cert-manager
-                   ▼
-         ┌─────────────────────┐
-         │  Talos K8s Cluster  │
-         │  - cert-manager     │
-         │  - istio-csr        │
-         │  - workload certs   │
-         └─────────────────────┘
+                    Keycloak (realm homelab, groups from LLDAP)
+                                 │ OIDC
+                                 ▼
+ ┌──────────────────────────── tinyca (VLAN 10) ────────────────────────────┐
+ │  step-ca :8443 (user step) ── pcscd ── YubiKey PIV                       │
+ │     9a root CA · 9c intermediate · 82 SSH user CA · 83 SSH host CA       │
+ │  provisioners: acme · keycloak-oidc · admin-jwk · sshpop                 │
+ └──────┬──────────────────┬────────────────────┬────────────────────┬─────┘
+        │ ACME             │ ACME               │ OIDC (browser)     │ SSH certs
+        ▼                  ▼                    ▼                    ▼
+  Caddy on OPNsense   cert-manager /       people: step ca     pve, tinyca:
+  *.opnsense.internal istio-csr (Talos)    certificate,        TrustedUserCAKeys,
+                                           step ssh login      host certs
 ```
 
-## Design Principles
+## YubiKey slot map
 
-1. **External Root of Trust**: Step-CA runs outside the cluster to prevent circular dependencies
-2. **Hardware-backed Security**: YubiKey stores the root CA private key
-3. **Minimal Blast Radius**: Cluster death ≠ CA death ≠ secrets loss
-4. **ACME Integration**: cert-manager in cluster uses ACME protocol to obtain certificates
+| Slot | Key | Origin | Backup |
+|---|---|---|---|
+| `9a` | Root CA (P-384) | generated off-device by `pki-init.sh`, imported | `pki/pki-export/pki-export.sops.yaml` + password manager |
+| `9c` | Intermediate CA (P-384) — signs all X.509 | same | same |
+| `82` | SSH **user** CA (P-256) | generated **on the YubiKey** by `ssh-ca-yubikey.sh` | **none** — loss = rotate the SSH CA |
+| `83` | SSH **host** CA (P-256) | same | **none** |
 
-## Components
+- SSH CA keys are P-256 because firmware 5.4.3 has no PIV Ed25519 (needs 5.7+).
+- Slots 82/83: PIN policy `ONCE`, touch `NEVER`, so step-ca signs unattended.
+- The PIN is in `ca.json` (`kms.pin`); step-ca uses it for every slot. On this YubiKey the
+  management key is PIN-protected, so `ykman` asks for the **PIN** when writing slots.
+- With `kms.type: yubikey`, step-ca resolves **every** key through the KMS, including
+  `ssh.userKey` / `ssh.hostKey`. They must be `yubikey:slot-id=82|83`; a file path crashes
+  step-ca at startup (`unsupported slot-id`).
+- Public SSH CA keys are committed: `pki/ssh_user_ca.pub`, `pki/ssh_host_ca.pub`.
 
-- **step-ca**: Smallstep certificate authority server
-- **YubiKey**: Hardware security module for root CA key storage
-- **Provisioners**: `acme` (Caddy, cert-manager), `admin-jwk` (automation and break-glass),
-  `keycloak-oidc` (humans, through Keycloak SSO)
-- **SSH CA**: ECDSA P-256 user/host CA keys generated in YubiKey PIV slots 82/83 (no backup);
-  short-lived SSH certificates for hosts that are not behind Teleport
+## Provisioners
 
-## Configuration Files
+| Name | Type | Who | Issues | Durations (default / max) |
+|---|---|---|---|---|
+| `acme` | ACME | Caddy, cert-manager | TLS leaves; no EAB | 90 d / 365 d |
+| `keycloak-oidc` | OIDC | people in Keycloak `step-ca-users` / `step-ca-admins` | X.509, SSH user certs | X.509 12 h / 72 h · SSH 8 h / 24 h |
+| `admin-jwk` | JWK | automation, break-glass | X.509, SSH user + host certs, any principal | X.509 24 h / 30 d · SSH user 8 h / 24 h · host 30 d / 90 d |
+| `sshpop` | SSHPOP | hosts renewing their own SSH host cert | SSH host certs | 30 d / 90 d |
 
-- `ca-setup.sh` - Configure step-ca (YubiKey KMS, ACME, SSH CA, provisioners) and start it
-- `ssh-ca-yubikey.sh` - Generate the SSH CA keys in YubiKey slots 82 (user) / 83 (host)
-- `provisioners-setup.sh` - Enable the SSH CA and add/repair the JWK/OIDC provisioners (auto-rollback)
-- `provisioners-bundle.sh` - Build the secret bundle both scripts need (workstation side)
-- `bootstrap.sh` - Initial setup script for Raspberry Pi
-- `yubikey-setup.md` - YubiKey configuration instructions
-- `deployment/` - Systemd service files and deployment automation
+**`keycloak-oidc`**
+- Keycloak client `step-ca` is **confidential** (step-ca does the code exchange; the secret is in
+  `ca.json` and in `infra/ansible/inventory/host_vars/keycloak/secrets.sops.yaml`), PKCE S256,
+  redirect `http://127.0.0.1:10000`. Managed by `just ansible-keycloak` (`vars/keycloak.yaml`).
+- Access gate is in Keycloak (browser flow `gate-step-ca`): only `step-ca-users` /
+  `step-ca-admins` can log in at all. step-ca's `admins: [step-ca-admins]` matches the `groups`
+  claim — keep `groups` a default client scope, the `step` CLI only asks for `openid email`.
+- No audience mapper: step-ca checks the ID token's `aud == step-ca`.
+- SSH template `templates/ssh/keycloak-oidc.tpl` (installed to `/etc/step-ca/templates/ssh/`):
+  Key ID = email, principals = Keycloak username + every `ssh-*` group. Free-form
+  `--principal` is ignored for OIDC users; that is what `admin-jwk` is for.
 
-## Network Configuration
+**`admin-jwk`** — encrypted key in `ca.json`; password in `pki/provisioners.sops.yaml` and on the
+CA host at `/root/.stepca-admin-pw`. Used by `roles/ssh_ca` (host certs for `pve`) and
+`ssh-ca-host.sh`. Never regenerated by the scripts once it exists.
 
-- **IP Address**: `192.168.10.37` (static, Management VLAN 10)
-- **Port**: `8443` (HTTPS)
-- **Access**: Reachable from Management, Internal (VLAN 30), and DMZ (VLAN 20) via OPNsense firewall rules
+## SSH certificates (decision D8: role principals)
 
-## Integration with Cluster
+The certificate says *who* (Key ID = email) and *which roles* (`ssh-*` Keycloak groups); each host
+maps roles to local accounts with `AuthorizedPrincipalsFile`. No principal ever equals an account
+name, so a host without a principals file for an account rejects certificates for it.
 
-The cluster uses **cert-manager** to automatically obtain certificates from Step-CA via ACME:
+| Host | Account | `/etc/ssh/auth_principals/<account>` | Host cert | Managed by |
+|---|---|---|---|---|
+| `pve` (192.168.30.50) | `ansible` | `ssh-admins` | yes, weekly renewal | `just ansible-ssh-ca` (`roles/ssh_ca`) |
+| `tinyca` (192.168.10.37) | `zmynx` | `ssh-admins` | yes, weekly renewal | `ssh-ca-host.sh` (Pi is never targeted by Ansible, D7) |
 
-1. cert-manager configured with Step-CA ACME endpoint
-2. istio-csr bridges cert-manager → Istio workload identity
-3. All service mesh mTLS uses Step-CA issued certificates
-4. No self-signed or in-cluster root CA required
+On each host: `/etc/ssh/homelab_user_ca.pub` (`TrustedUserCAKeys`), drop-in
+`/etc/ssh/sshd_config.d/20-homelab-ssh-ca.conf`, host cert
+`/etc/ssh/ssh_host_ed25519_key-cert.pub` (30 d, principals: short name, FQDN, IP), and
+`ssh-host-cert-renew.timer` → `step ssh renew` via `sshpop`. `root` is never mapped. Existing
+`authorized_keys` are untouched and remain the break-glass path when the CA is down.
 
-## Setup Guide
+**Grant / revoke SSH:** add or remove the person in group `ssh-admins` (`infra/ansible/vars/identities.yaml`,
+`just ansible-lldap`). Revocation takes effect when their current certificate expires (≤ 8 h).
 
-This setup follows the official Smallstep guide:
+### Client setup (once per workstation)
 
-**[Build a Tiny Certificate Authority For Your Homelab](https://smallstep.com/blog/build-a-tiny-ca-with-raspberry-pi-yubikey/)**
+```bash
+# step defaults: CA URL, root (fingerprint-pinned), provisioner
+step ca bootstrap --ca-url https://192.168.10.37:8443 \
+  --fingerprint ded8941c2c3260a6d65a40147a7fe8af9034f24c927cc782ad8ac7d234bd7736
+# then add  "provisioner": "keycloak-oidc"  to ~/.step/config/defaults.json
 
-### Key Setup Steps
+# trust every homelab host key via the host CA (append to ~/.ssh/known_hosts)
+echo "@cert-authority *.opnsense.internal,192.168.30.50,192.168.10.37,pve,tinyca $(cat infra/tinyca/pki/ssh_host_ca.pub)" >> ~/.ssh/known_hosts
+```
 
-1. **Hardware Setup**: Raspberry Pi 4 + YubiKey 5 NFC
-2. **OS Configuration**: Ubuntu Server 64-bit ARM, static IP, NTP sync
-3. **PKI Generation**: Root and Intermediate CA keys created offline on USB drive
-4. **YubiKey Import**: CA keys stored in PIV slots (9a=root, 9c=intermediate)
-5. **step-ca Configuration**: Built with YubiKey support, systemd service integration
-6. **ACME Provisioner**: Internal ACME server for automated certificate issuance
-7. **Security Hardening**: Firewall enabled, SSH disabled, YubiKey-based service start/stop
+Also import `CN=Homelab Root CA` into the OS trust store (macOS System keychain covers
+Safari/Chrome/curl; Firefox needs its own import or `security.enterprise_roots.enabled`).
 
-### Optional: Infinite Noise TRNG
+### Daily use
 
-Hardware random number generator for enhanced entropy generation (feeds `/dev/random`).
+```bash
+step ssh login duxlior@gmail.com          # browser login; 8 h cert goes into the ssh-agent
+ssh ansible@192.168.30.50                 # pve
+ssh zmynx@192.168.10.37                   # CA host
+step ca certificate me@example me.crt me.key   # X.509 client cert, 12 h
+```
 
-## Provisioners and SSH CA
+## On the CA host
 
-| Provisioner | Who | Used for |
+| Path | What | Owner / mode |
 |---|---|---|
-| `acme` | Caddy on OPNsense, cert-manager in Talos | TLS leaves for `*.opnsense.internal` and workloads |
-| `keycloak-oidc` | People in the `step-ca-users` Keycloak group | `step ca certificate` (12 h) and `step ssh certificate` (8 h); `step-ca-admins` may also request arbitrary principals |
-| `admin-jwk` | automation, break-glass | 24 h X.509, 8 h SSH user certs, encrypted key on the host plus the password in SOPS |
+| `/etc/step-ca/config/ca.json` | config (KMS PIN, OIDC client secret, admin-jwk encrypted key) | `root:step 0640` |
+| `/etc/step-ca/config/ca.json.bak.*` | backups written by `provisioners-setup.sh` | `root:root 0600` |
+| `/etc/step-ca/certs/` | root + intermediate certs | `root:step 0750/0640` |
+| `/etc/step-ca/templates/ssh/keycloak-oidc.tpl` | SSH user template | `root:step 0640` |
+| `/etc/step-ca/db/` | badger DB (issued certs, ACME state) | `step:step 0700` |
+| `/etc/step-ca/secrets/` | `env` (read by systemd as root), `yubikey-pin` reference copy | `root:root 0700` |
+| `/etc/systemd/system/step-ca.service` | unit (`deployment/step-ca.service`), `Requires=pcscd` | |
+| `step-ca.service.d/10-clock.conf` | start after `time-sync.target`, wait ≤ 30 s for sync | |
+| `step-ca.service.d/20-user.conf` | `User=step`, `Group=step`, `+plugdev` (`step-ca-user.sh`) | |
+| `/etc/polkit-1/rules.d/50-step-ca-pcsc.rules` | lets `step` use pcscd (pcsc-lite 2.x refuses non-session processes) | |
+| `/etc/systemd/timesyncd.conf.d/*.conf` | `NTP=192.168.10.1` (no internet NTP from VLAN 10) | |
+| `/root/.stepca-admin-pw` | admin-jwk password for on-host signing | `root 0600` |
+| `/root/step-ca-user-rollback/` | ownership snapshot for `step-ca-user.sh --rollback` | |
+| `/usr/local/share/ca-certificates/homelab-root-ca.crt` | host trusts its own root (OIDC discovery to Keycloak verifies) | |
 
-`keycloak-oidc` is a **confidential** Keycloak client (`step-ca`): step-ca performs the code
-exchange, so the secret lives in `ca.json` and never on a laptop. The `step` client listens on
-`127.0.0.1:10000` for the browser redirect — the only registered redirect URI.
+Network and host hardening:
+- `ufw`: 22 from VLAN 30/10, 8443 from VLAN 10/20/30. OPNsense rules in `infra/ansible/vars/firewall.yaml`.
+- VLAN 10 has **no internet egress** by design: no `apt`, no internet NTP. Patching needs a
+  deliberate window (deferred).
+- Login: `zmynx` only, key or SSH certificate; sudo needs a password. No Ansible account (D7).
+- The RTC has no battery-backed time source; correct time depends on NTP from OPNsense, hence
+  the `10-clock.conf` drop-in. A wrong clock makes every new certificate invalid.
 
-PIV slot map: `9a` root CA, `9c` intermediate CA, `82` SSH user CA, `83` SSH host CA. The SSH CA
-keys are ECDSA P-256 (firmware 5.4.3 has no PIV Ed25519), touch `NEVER`, and were generated on
-the YubiKey — there is no copy. With the YubiKey KMS, step-ca loads `ssh.*Key` through the KMS,
-so they must be `yubikey:slot-id=…` URIs; file paths crash step-ca at startup. Losing the
-YubiKey means rotating the SSH CA. Current public keys: `pki/ssh_user_ca.pub`,
-`pki/ssh_host_ca.pub`. Hosts need the **user** CA:
+## Scripts
+
+All CA-host scripts run as root on the Pi; copy them to `/tmp` and run with
+`ssh -t zmynx@192.168.10.37 'sudo bash /tmp/<script> …'`.
+
+| Script | Where | Purpose | Safety |
+|---|---|---|---|
+| `bootstrap.sh` | Pi, fresh OS | packages, `step` user, YubiKey udev, ufw | one-time |
+| `pki-init.sh` | Pi | generate root/intermediate, import into 9a/9c | **destructive** for slots 9a/9c; one-time |
+| `ca-setup.sh --bundle DIR` | Pi | full rebuild: `ca.json` (YubiKey KMS, ACME), then `ssh-ca-yubikey.sh`, `provisioners-setup.sh`, unit, `step-ca-user.sh` | rebuild path; keep in sync with the live host |
+| `provisioners-bundle.sh` | workstation | decrypt `admin_jwk_password` + Keycloak client secret from SOPS into a 0700 temp dir | prints only the path |
+| `ssh-ca-yubikey.sh` | Pi | generate SSH CA keys in slots 82/83 | hard-coded to 82/83; skips a correct slot, aborts on a foreign key |
+| `provisioners-setup.sh --bundle DIR` | Pi | `ssh` block (slot URIs), SSH template, `keycloak-oidc` upsert, `admin-jwk` (create once), `sshpop` | backs up `ca.json`, refuses file SSH keys with a KMS, checks slots, **auto-rollback** if unhealthy; keeps `ca.json` `root:step 0640`; shreds the bundle |
+| `ssh-ca-host.sh [ssh_user_ca.pub]` | Pi | CA host accepts SSH user certs for `zmynx`, gets a host cert + renewal timer | `sshd -t` before reload, restores the old drop-in on failure |
+| `step-ca-user.sh [--check\|--rollback]` | Pi | run step-ca as `step` (polkit rule, ownership, unit drop-in) | records ownership, verifies signing on 9c/83, **auto-rollback** to root |
+
+### Common operations
 
 ```bash
-step ssh config --roots > /etc/ssh/ssh_user_ca.pub     # on the CA host, then copy out
-echo 'TrustedUserCAKeys /etc/ssh/ssh_user_ca.pub' >> /etc/ssh/sshd_config
-systemctl restart ssh
+# Change provisioners / template (edit provisioners-setup.sh or templates/, then):
+./infra/tinyca/provisioners-bundle.sh                       # prints /…/stepca-bundle-XXXX
+ssh zmynx@192.168.10.37 'rm -rf /tmp/stepca-bundle; install -d -m 700 /tmp/stepca-bundle; mkdir -p /tmp/templates/ssh'
+scp /…/stepca-bundle-XXXX/* zmynx@192.168.10.37:/tmp/stepca-bundle/
+scp infra/tinyca/provisioners-setup.sh zmynx@192.168.10.37:/tmp/
+scp infra/tinyca/templates/ssh/keycloak-oidc.tpl zmynx@192.168.10.37:/tmp/templates/ssh/
+ssh -t zmynx@192.168.10.37 'sudo bash /tmp/provisioners-setup.sh --bundle /tmp/stepca-bundle'
+
+# Health from anywhere on VLAN 10/20/30
+curl https://192.168.10.37:8443/health
+curl https://192.168.10.37:8443/provisioners | jq '.provisioners[].name'
+
+# Logs (unprivileged works for zmynx)
+ssh zmynx@192.168.10.37 'journalctl -u step-ca -n 50 --no-pager'
+
+# Add an sshd host to the SSH CA: add it to the Ansible `linux` group (not lxc), then
+just ansible-ssh-ca --limit <host>
 ```
 
-The default SSH template is in use: principals come from the token (email for OIDC users).
-Mapping people to local accounts is a Phase 4 decision in
-`docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md`; `admin-jwk` can request explicit principals
-(`--principal zmynx`) for automation and testing.
+### Pitfalls learned the hard way
 
-Applying or repairing the provisioners needs root on the CA host:
+- **Caddy:** only a per-site `tls { issuer acme { dir …; trusted_roots … } }` makes Caddy use
+  step-ca for `*.internal`; global `acme_ca` / `cert_issuer` silently fall back to Caddy's
+  internal CA (`roles/caddy_route/templates/`). Forcing re-issue needs the cert dir deleted
+  **and** a Caddy restart.
+- **File SSH keys + YubiKey KMS** crash step-ca at startup (see slot map).
+- **`db/` ownership:** hand `db/` to `step` only while step-ca is stopped — a root step-ca writes
+  root-owned badger files on shutdown and the `step` process then fails with `permission denied`.
+- **`step` CLI 0.31:** flags must come before positional arguments.
+- **Preflights** on a throwaway CA must include the `kms` block, or they miss KMS-only failures.
+
+## Secrets
+
+Prerequisite: the age key `key.txt.secret` at the repo root (gitignored; pass it explicitly via
+`SOPS_AGE_KEY_FILE`, never copy it to `~/.config/sops/age/keys.txt`).
+
+| File | Contents |
+|---|---|
+| `pki/pki-export/pki-export.sops.yaml` | root + intermediate certs and private keys (YubiKey recovery) |
+| `pki/provisioners.sops.yaml` | `admin_jwk_password` |
+| `pki/secrets.sops.yaml` | the `tinyca-admin` SSH keypair (`zmynx` login key) |
+| `infra/ansible/inventory/host_vars/keycloak/secrets.sops.yaml` | `keycloak_secret_client_secrets.step-ca` |
+| — | SSH CA private keys: **none**, they exist only in slots 82/83 |
 
 ```bash
-./infra/tinyca/provisioners-bundle.sh                  # workstation: builds /tmp/stepca-bundle-XXXX
-# scp the bundle + scripts to the Pi, then on the Pi:
-sudo bash ssh-ca-yubikey.sh                            # once; prompts for the PIV management key
-sudo bash provisioners-setup.sh --bundle /tmp/stepca-bundle
-```
-
-`provisioners-setup.sh` backs up `ca.json`, is idempotent (an existing `admin-jwk` key is never
-regenerated), checks slots 82/83, verifies health, provisioners and ACME after restarting
-step-ca, **restores the backup automatically on any failure**, and shreds the bundle. `ca-setup.sh --bundle DIR` reuses it so a rebuild gets the same provisioners.
-
-## Secrets & SSH Key Recovery
-
-The tinyca admin SSH keypair is stored encrypted in `pki/secrets.sops.yaml` (SOPS + age).
-PKI certificates and private keys are stored encrypted in `pki/pki-export/pki-export.sops.yaml`.
-The `admin-jwk` password is in `pki/provisioners.sops.yaml`. The SSH CA keys exist only on the YubiKey.
-
-**Prerequisites**: the age private key at `key.txt.secret` in the repo root.
-
-```bash
-# View decrypted PKI certs/keys
-SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt infra/tinyca/pki/pki-export/pki-export.sops.yaml
-
-# Extract root CA cert (e.g. for distribution)
-SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt --extract '["root_ca_crt"]' \
+# Root CA cert for distribution
+SOPS_AGE_KEY_FILE=key.txt.secret sops -d --extract '["root_ca_crt"]' \
   infra/tinyca/pki/pki-export/pki-export.sops.yaml > root_ca.crt
+
+# zmynx login key
+SOPS_AGE_KEY_FILE=key.txt.secret sops -d --extract '["ssh_private_key"]' \
+  infra/tinyca/pki/secrets.sops.yaml > ~/.ssh/tinyca_ed25519 && chmod 600 ~/.ssh/tinyca_ed25519
 ```
 
-### Restore SSH key files
+## Recovery
 
-```bash
-# Private key
-SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt --extract '["ssh_private_key"]' \
-  infra/tinyca/pki/secrets.sops.yaml > ~/.ssh/tinyca_ed25519
-chmod 600 ~/.ssh/tinyca_ed25519
+| Situation | Effect | Action |
+|---|---|---|
+| step-ca down | served certs keep working; no new issuance; ACME renewals retry | `journalctl -u step-ca`; YubiKey plugged in? `pcscd` running? clock synced? |
+| Bad `ca.json` change | step-ca restart loop | `provisioners-setup.sh` rolls back itself; by hand: `cp "$(ls -t /etc/step-ca/config/ca.json.bak.* \| head -1)" /etc/step-ca/config/ca.json`, `chown root:step` + `chmod 640`, restart |
+| Unprivileged switch problem | step-ca can't open YubiKey or db | `sudo bash step-ca-user.sh --rollback` (back to root) |
+| CA down, need SSH | SSH certs can't be renewed | key logins still work: `ansible` key on pve, `tinyca-admin` key for `zmynx` |
+| YubiKey lost / dead | no signing | X.509: import root/intermediate from SOPS into a new YubiKey (`REBUILD.md`). SSH: new keys in 82/83 → commit new `pki/ssh_*_ca.pub`, re-run `just ansible-ssh-ca`, `ssh-ca-host.sh`, update the `@cert-authority` line |
+| Clock wrong | new certs invalid | `timedatectl`; NTP must reach `192.168.10.1` |
 
-# Public key (optional — derivable from private key via `ssh-keygen -y -f`)
-SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt --extract '["ssh_public_key"]' \
-  infra/tinyca/pki/secrets.sops.yaml > ~/.ssh/tinyca_ed25519.pub
-```
+## Cluster integration
 
-Load the key into your password manager / SSH agent however you normally would.
-
-> **Note**: `key.txt.secret` is gitignored and lives only at the repo root. Never copy it to
-> `~/.config/sops/age/keys.txt` — always pass it explicitly via `SOPS_AGE_KEY_FILE`.
-
-## Setup Status
-
-**Status**: Step-CA active on Management VLAN — awaiting cluster-side integration.
-
-Completed:
-- ✅ RPi 5 bootstrapped (Ubuntu 24.04, user `zmynx`, step v0.30.2, YubiKey libs, ufw)
-- ✅ YubiKey PIV reset and reconfigured (PIN/PUK/AES256 management key)
-- ✅ Root CA (EC P-384, 10y) and Intermediate CA (EC P-384, 5y) generated via `pki-init.sh`
-- ✅ Both CA keys imported into YubiKey PIV slots 9a / 9c
-- ✅ Certs and keys backed up to password manager and encrypted in `pki/pki-export/pki-export.sops.yaml`
-- ✅ Private keys shredded from RPi disk
-- ✅ step-ca configured (`ca.json`) to use YubiKey PKCS#11 and **active** on `192.168.10.37:8443`
-- ✅ step-ca.service installed and running (requires YubiKey presence)
-- ✅ OPNsense firewall rules added (ACME access from Internal/DMZ/LAN)
-- ✅ Migrated RPi to VLAN 10 (Management), netplan updated
-- ✅ AdGuard DNS entry set: `tinyca.opnsense.internal → 192.168.10.37`
-- ✅ Root CA injected into Talos (`infra/talos/patches/custom-ca.yaml`)
-
-Remaining (cluster-side, blocked on Talos cluster bootstrap):
-- ⏳ Configure cert-manager `ClusterIssuer` to ACME → step-ca
-- ⏳ Wire Istio workload CA (istio-csr) to step-ca
-- ⏳ Verify ACME directory endpoint from each VLAN
-- ⏳ Distribute root CA to any remaining consumers
+Declared in GitOps: `gitops/infrastructure/wave-0/cert-manager/step-issuer.yaml` (ACME
+`ClusterIssuer step-ca-issuer`, pinned caBundle) and
+`gitops/infrastructure/wave-1/cert-manager-istio-csr/`. The root is injected into Talos via
+`infra/talos/patches/custom-ca.yaml`. Istio `STRICT` mTLS is Phase 5 of the plan (not started).
