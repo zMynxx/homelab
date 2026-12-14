@@ -836,6 +836,27 @@ path exercised.
 
 ### Phase 8 — Hardening and operations (ongoing)
 
+**step-ca as `step` instead of root (prepared 2026-12-14):** `infra/tinyca/step-ca-user.sh`.
+- pcsc-lite 2.0.3 refuses non-session processes (`org.debian.pcsc-lite.access_pcsc` /
+  `access_card`: `allow_any=no`, `allow_inactive=no`), so a polkit rule
+  `/etc/polkit-1/rules.d/50-step-ca-pcsc.rules` allows user `step`; checked with `pkcheck`
+  against a real `step` process before anything else changes.
+- `config/`, `certs/`, `templates/` → `root:step` 0750/0640; `db/` → `step` 0700; `secrets/` and
+  `ca.json.bak.*` stay root-only (systemd reads `secrets/env` as root).
+- Drop-in `step-ca.service.d/20-user.conf`: `User=step`, `Group=step`, `+plugdev`.
+- Verify: process user, health, fresh serving cert (slot 9c), provisioners, ACME 200, SSH host
+  cert renewal (slot 83). Any failure restores the recorded ownership, removes rule and drop-in,
+  restarts as root. `--check` previews, `--rollback` undoes later. `ca-setup.sh` runs it last.
+
+> **Applied 2026-12-14 15:51.** First attempt rolled itself back (~30 s of no issuance): `db/`
+> was chowned while root step-ca was still running, and its shutdown wrote a root-owned
+> `000016.sst` that `step` could not open. Fixed by stopping step-ca before handing `db/` over
+> and checking no file in it is foreign-owned. Second run clean: pid runs as `step`, fresh
+> serving cert (slot 9c), provisioners `acme admin-jwk keycloak-oidc sshpop`, ACME 200, SSH host
+> cert renewed (slot 83). From the Mac: admin-jwk X.509 and SSH user cert (slot 82) issued, Caddy
+> sites answer. `provisioners-setup.sh` now keeps `ca.json` `root:step 0640` after rewriting it
+> (otherwise a later run would leave it root-only 0600 on rollback and break the unprivileged CA).
+
 - Expiry monitoring: step-ca health, cert expiry alerts, a `just` recipe that lists certs
   expiring within 14 days.
 - Revocation runbook (X.509 via `step ca revoke`; SSH is TTL-only).

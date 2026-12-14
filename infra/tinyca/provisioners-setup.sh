@@ -71,6 +71,14 @@ command -v step-ca >/dev/null || error "step-ca not found"
 [[ -s "$OIDC_SSH_TEMPLATE_SRC" ]] || error "SSH template not found: ${OIDC_SSH_TEMPLATE_SRC}"
 [[ -f "$CA_CONFIG" ]]         || error "no CA config at ${CA_CONFIG}"
 
+# step-ca runs as `step` (step-ca-user.sh) once db/ is step-owned: ca.json must then stay
+# root:step 0640, whoever rewrote it (this script, `step ca provisioner add`, or a rollback).
+fix_ca_json_perms() {
+    if id step >/dev/null 2>&1 && [[ "$(stat -c %U "${STEPPATH_ETC}/db" 2>/dev/null)" == "step" ]]; then
+        chown root:step "$CA_CONFIG"; chmod 640 "$CA_CONFIG"
+    fi
+}
+
 healthy() {
     local i
     for i in $(seq 1 10); do
@@ -93,6 +101,7 @@ info "backup: ${BACKUP}"
 rollback() {
     warn "$1 — restoring ${BACKUP}"
     install -m 640 -o root -g root "$BACKUP" "$CA_CONFIG"
+    fix_ca_json_perms
     if [[ $RESTART -eq 1 ]]; then
         systemctl restart step-ca || true
         healthy && warn "step-ca is back on the previous configuration" \
@@ -208,6 +217,7 @@ fi
 
 python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$CA_CONFIG" \
     || rollback "ca.json is not valid JSON after the edit"
+fix_ca_json_perms
 
 # ── Slot check (needs step-ca stopped: it holds the PIV interface) ─────────────
 

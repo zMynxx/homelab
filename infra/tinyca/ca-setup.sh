@@ -304,6 +304,13 @@ ACME_DIR=$(curl -sk https://127.0.0.1:8443/acme/acme/directory 2>/dev/null | \
     2>/dev/null || echo "not available yet")
 info "ACME directory: ${ACME_DIR}"
 
+# ── Run unprivileged ──────────────────────────────────────────────────────────
+
+hdr "Switching step-ca to the step user"
+# polkit rule for pcscd, group-readable config, step-owned db, User=step drop-in;
+# verifies signing and rolls back to root on any failure.
+bash "$(dirname "$0")/step-ca-user.sh"
+
 # ── Summary ────────────────────────────────────────────────────────────────────
 
 echo ""
