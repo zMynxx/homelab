@@ -156,14 +156,12 @@ for d in config certs templates; do
 done
 # backups of ca.json hold the same secrets; step-ca never reads them
 find "${STEPPATH}/config" -name 'ca.json.bak.*' -exec chown root:root {} + -exec chmod 600 {} +
-chown -R "$STEP_USER":"$STEP_USER" "${STEPPATH}/db"; chmod 700 "${STEPPATH}/db"
 chown -R root:root "${STEPPATH}/secrets"; chmod 700 "${STEPPATH}/secrets"
 
 for f in config/ca.json certs/root_ca.crt certs/intermediate_ca.crt; do
     sudo -u "$STEP_USER" test -r "${STEPPATH}/$f" || error "${STEP_USER} cannot read $f"
 done
-sudo -u "$STEP_USER" test -w "${STEPPATH}/db" || error "${STEP_USER} cannot write db/"
-info "${STEP_USER} can read config/certs and write db/"
+info "${STEP_USER} can read config/certs"
 
 # ── 3. unit drop-in and restart ───────────────────────────────────────────────
 
@@ -178,7 +176,15 @@ Group=${STEP_USER}
 SupplementaryGroups=plugdev
 EOF
 systemctl daemon-reload
-systemctl restart step-ca
+
+# db/ is handed over only while step-ca is stopped: a running (root) step-ca writes new badger
+# files on shutdown, which would be root-owned and unreadable for step (first attempt failed so).
+systemctl stop step-ca
+chown -R "$STEP_USER":"$STEP_USER" "${STEPPATH}/db"; chmod 700 "${STEPPATH}/db"
+sudo -u "$STEP_USER" test -w "${STEPPATH}/db" || error "${STEP_USER} cannot write db/"
+[[ -z "$(find "${STEPPATH}/db" ! -user "$STEP_USER" -print -quit)" ]] || error "db/ still has files not owned by ${STEP_USER}"
+info "db/ owned by ${STEP_USER}"
+systemctl start step-ca
 
 # ── Verify ────────────────────────────────────────────────────────────────────
 
