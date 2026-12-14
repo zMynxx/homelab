@@ -1,0 +1,151 @@
+---
+# Host certificate for the Ed25519 host key. The controller signs (admin-jwk password from SOPS
+# never reaches the host); the host renews by itself afterwards via the weekly timer.
+- name: Read the host public key
+  ansible.builtin.slurp:
+    src: /etc/ssh/ssh_host_ed25519_key.pub
+  register: ssh_ca_host_pub
+
+# Prints three lines: signing CA fingerprint, seconds of validity left, sorted principals
+# (space-separated). Empty output when there is no certificate yet.
+- name: Inspect the current host certificate
+  ansible.builtin.shell: |
+    set -o pipefail
+    cert=/etc/ssh/ssh_host_ed25519_key-cert.pub
+    [ -f "$cert" ] || exit 0
+    info=$(ssh-keygen -L -f "$cert")
+    echo "$info" | awk '/Signing CA:/ {print $4}'
+    until=$(echo "$info" | sed -n 's/.*Valid: from [^ ]* to \([^ ]*\).*/\1/p')
+    echo $(( $(date -d "$until" +%s) - $(date +%s) ))
+    echo "$info" | awk '/Principals:/ {p=1; next} /Critical Options:/ {p=0} p {print $1}' | sort | xargs
+  args:
+    executable: /bin/bash
+  register: ssh_ca_host_cert_info
+  changed_when: false
+  check_mode: false
+
+- name: Fingerprint of the host CA
+  ansible.builtin.shell: |
+    set -o pipefail
+    printf '%s\n' "$CA_PUB" | ssh-keygen -lf - | awk '{print $2}'
+  args:
+    executable: /bin/bash
+  environment:
+    CA_PUB: "{{ ssh_ca_host_ca_pub | trim }}"
+  register: ssh_ca_host_ca_fp
+  changed_when: false
+  check_mode: false
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Decide whether to issue a host certificate
+  ansible.builtin.set_fact:
+    ssh_ca_host_cert_needed: >-
+      {%- set cur = ssh_ca_host_cert_info.stdout_lines -%}
+      {{ cur | length < 3
+         or cur[0] != ssh_ca_host_ca_fp.stdout
+         or (cur[1] | int) < ssh_ca_host_cert_min_days_left * 86400
+         or cur[2] != (ssh_ca_host_principals | sort | join(' ')) }}
+
+- name: Show the decision
+  ansible.builtin.debug:
+    msg: "host certificate: {{ 'issue/re-issue' if ssh_ca_host_cert_needed | bool else 'current' }}"
+
+- name: Issue the host certificate from the controller
+  when: ssh_ca_host_cert_needed | bool and not ansible_check_mode
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Create a private work directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ssh-host-cert-
+      register: ssh_ca_work
+
+    - name: Stage the host key, root CA and admin-jwk password
+      ansible.builtin.copy:
+        content: "{{ item.content }}"
+        dest: "{{ ssh_ca_work.path }}/{{ item.name }}"
+        mode: "0600"
+      loop:
+        - {name: host.pub, content: "{{ ssh_ca_host_pub.content | b64decode }}"}
+        - {name: root.crt, content: "{{ ssh_ca_root_ca_pem }}\n"}
+        - {name: pw, content: "{{ ssh_ca_admin_jwk_password }}"}
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true
+
+    - name: Sign with admin-jwk
+      ansible.builtin.command:
+        argv: >-
+          {{ ['step', 'ssh', 'certificate', '--host', '--sign',
+              '--issuer', 'admin-jwk', '--provisioner-password-file', ssh_ca_work.path ~ '/pw',
+              '--ca-url', ssh_ca_url, '--root', ssh_ca_work.path ~ '/root.crt',
+              '--not-after', ssh_ca_host_cert_validity]
+             + (ssh_ca_host_principals | map('regex_replace', '^', '--principal=') | list)
+             + [inventory_hostname ~ '.' ~ homelab_domain, ssh_ca_work.path ~ '/host.pub'] }}
+      changed_when: true
+
+    - name: Install the host certificate
+      ansible.builtin.copy:
+        src: "{{ ssh_ca_work.path }}/host-cert.pub"
+        dest: /etc/ssh/ssh_host_ed25519_key-cert.pub
+        owner: root
+        group: root
+        mode: "0644"
+      delegate_to: "{{ inventory_hostname }}"
+      become: "{{ ansible_user != 'root' }}"
+      notify: Reload sshd
+
+  always:
+    - name: Remove the work directory
+      ansible.builtin.file:
+        path: "{{ ssh_ca_work.path }}"
+        state: absent
+      when: ssh_ca_work.path is defined
+
+- name: Install the renewal service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: ssh-host-cert-renew.service
+      content: |
+        # Managed by Ansible (roles/ssh_ca)
+        [Unit]
+        Description=Renew the SSH host certificate from TinyCA (SSHPOP)
+        After=network-online.target
+        Wants=network-online.target
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/bin/step ssh renew --force --ca-url {{ ssh_ca_url }} --root {{ ssh_ca_root }} /etc/ssh/ssh_host_ed25519_key-cert.pub /etc/ssh/ssh_host_ed25519_key
+        ExecStartPost=/bin/systemctl reload ssh
+    - name: ssh-host-cert-renew.timer
+      content: |
+        # Managed by Ansible (roles/ssh_ca)
+        [Unit]
+        Description=Weekly SSH host certificate renewal
+
+        [Timer]
+        OnCalendar=weekly
+        RandomizedDelaySec=6h
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: ssh_ca_units
+
+- name: Enable the renewal timer
+  ansible.builtin.systemd_service:
+    name: ssh-host-cert-renew.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ ssh_ca_units.changed }}"
+  when: not (ansible_check_mode and ssh_ca_units.changed)   # unit not written in check mode

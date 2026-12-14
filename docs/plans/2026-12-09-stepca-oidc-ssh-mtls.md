@@ -738,7 +738,14 @@ AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
 > refused.
 > **CA host done 23:58** (`infra/tinyca/ssh-ca-host.sh`): `zmynx@tinyca` logs in with the
 > certificate (`ID duxlior@gmail.com`), `root` is refused, and zmynx's key login still works.
-> **Pending:** 4d (host certificates) and the ssh-agent check in 4e.
+> **4d + 4e done 2026-12-14.** 4e: `step ssh login` adds the cert to the running ssh-agent
+> (KeePassXC); plain `ssh` works, no `-i`. 4d: `sshpop` provisioner added (live:
+> `acme admin-jwk keycloak-oidc sshpop`). Host certs (slot 83, 30 d, principals short name +
+> FQDN + IP) on `pve` (roles/ssh_ca, issued from the controller with admin-jwk) and `tinyca`
+> (`ssh-ca-host.sh`); both renew weekly via `ssh-host-cert-renew.timer` (`step ssh renew`,
+> SSHPOP). Forced renewal on `pve` produced a new serial. With an empty `known_hosts` and only
+> the `@cert-authority` line, both hosts verify by IP and FQDN. The line is in the Mac's
+> `~/.ssh/known_hosts` (backup `known_hosts.bak-20261214`).
 
 #### 4d. Host certificates (optional, after 4c works)
 

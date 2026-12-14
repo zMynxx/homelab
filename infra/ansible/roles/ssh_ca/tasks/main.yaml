@@ -34,13 +34,20 @@
   loop_control:
     label: "{{ item.key }}: {{ item.value | join(', ') }}"
 
+- name: Host certificate
+  ansible.builtin.include_tasks: host_cert.yaml
+  when: ssh_ca_host_cert | bool
+
 - name: Trust the CA in sshd
   ansible.builtin.copy:
     dest: /etc/ssh/sshd_config.d/20-homelab-ssh-ca.conf
     content: |
-      # Managed by Ansible (roles/ssh_ca) — TinyCA SSH user certificates
+      # Managed by Ansible (roles/ssh_ca) — TinyCA SSH user and host certificates
       TrustedUserCAKeys /etc/ssh/homelab_user_ca.pub
       AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+      {% if ssh_ca_host_cert | bool %}
+      HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub
+      {% endif %}
     owner: root
     group: root
     mode: "0644"

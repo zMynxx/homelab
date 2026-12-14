@@ -18,6 +18,8 @@
 #   3. Creates `admin-jwk` offline (encrypted with admin_jwk_password) if missing
 #   4. Upserts `keycloak-oidc` (confidential client, group admins) from the bundle, with the
 #      SSH user template templates/ssh/keycloak-oidc.tpl (installed under STEPPATH)
+#   4b. Adds `sshpop` if missing: hosts renew their own SSH host certificate by proving
+#      possession of the current one (`step ssh renew`), so no CA secret lives on hosts
 #   5. Stops step-ca, checks slots 82/83 hold P-256 keys, restarts, verifies health, the
 #      provisioner list and ACME — restoring the backup automatically on any failure
 #   6. Removes the bundle
@@ -159,6 +161,19 @@ oidc = {
 
 provisioners = [p for p in provisioners if p.get("name") != "keycloak-oidc"]
 provisioners.append(oidc)
+
+# SSH host certificate renewal (step ssh renew). Initial host certs come from admin-jwk.
+if not any(p.get("type") == "SSHPOP" for p in provisioners):
+    provisioners.append({
+        "type": "SSHPOP",
+        "name": "sshpop",
+        "claims": {
+            "enableSSHCA": True,
+            "minHostSSHCertDuration": "1h",
+            "defaultHostSSHCertDuration": "720h",
+            "maxHostSSHCertDuration": "2160h",
+        },
+    })
 ca["authority"]["provisioners"] = provisioners
 
 tmp = path + ".tmp"
@@ -223,7 +238,7 @@ import json,sys
 print(' '.join(p['name'] for p in json.load(sys.stdin)['provisioners']))") \
         || rollback "could not read the provisioner list"
     info "provisioners: ${NAMES}"
-    for want in acme admin-jwk keycloak-oidc; do
+    for want in acme admin-jwk keycloak-oidc sshpop; do
         case " ${NAMES} " in *" ${want} "*) ;; *) rollback "provisioner ${want} is missing" ;; esac
     done
 
