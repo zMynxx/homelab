@@ -91,6 +91,16 @@ caddy_routes:
     upstream: 192.168.30.202:80
     sso: true
 
+  # Hubble UI and Kiali in the cluster, through the Istio ingress gateway (LB 192.168.30.201,
+  # VirtualServices hubble.<domain> / kiali.<domain>). Login: oauth2-proxy forward_auth.
+  - host: hubble
+    upstream: 192.168.30.201:80
+    sso: true
+
+  - host: kiali
+    upstream: 192.168.30.201:80
+    sso: true
+
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard
     upstream: localhost:3000
