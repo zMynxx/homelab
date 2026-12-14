@@ -105,9 +105,15 @@ step ca bootstrap --ca-url https://192.168.10.37:8443 \
   --fingerprint ded8941c2c3260a6d65a40147a7fe8af9034f24c927cc782ad8ac7d234bd7736
 # then add  "provisioner": "keycloak-oidc"  to ~/.step/config/defaults.json
 
-# trust every homelab host key via the host CA (append to ~/.ssh/known_hosts)
-echo "@cert-authority *.opnsense.internal,192.168.30.50,192.168.10.37,pve,tinyca $(cat infra/tinyca/pki/ssh_host_ca.pub)" >> ~/.ssh/known_hosts
+# trust every homelab host key via the host CA. Keep it out of ~/.ssh/known_hosts: Ansible's
+# paramiko connections (proxmox_pct_remote, every LXC play) can't parse @cert-authority lines.
+echo "@cert-authority *.opnsense.internal,192.168.30.50,192.168.10.37,pve,tinyca $(cat infra/tinyca/pki/ssh_host_ca.pub)" > ~/.ssh/known_hosts_ca
+printf 'Host *\n  UserKnownHostsFile ~/.ssh/known_hosts ~/.ssh/known_hosts_ca\n' >> ~/.ssh/config
 ```
+
+LXC plays still verify `pve` with paramiko, which needs its plain host key in
+`~/.ssh/known_hosts` (`ssh-keyscan -t ed25519 192.168.30.50 >> ~/.ssh/known_hosts`, check the
+fingerprint first).
 
 Also import `CN=Homelab Root CA` into the OS trust store (macOS System keychain covers
 Safari/Chrome/curl; Firefox needs its own import or `security.enterprise_roots.enabled`).
