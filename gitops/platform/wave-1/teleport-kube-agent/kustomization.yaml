@@ -17,7 +17,7 @@ secretGenerator:
 helmCharts:
   - name: &name teleport-kube-agent
     repo: https://charts.releases.teleport.dev
-    version: 19.0.2
+    version: 19.0.3
     releaseName: *name
     namespace: teleport
     valuesFile: values.yaml
