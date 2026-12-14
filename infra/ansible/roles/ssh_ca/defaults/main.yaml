@@ -7,3 +7,24 @@ ssh_ca_user_ca_pub: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../ti
 # account -> principals allowed to log in as it. Never map `root`.
 ssh_ca_principals:
   ansible: [ssh-admins]
+
+# Host certificate (YubiKey slot 83) for the Ed25519 host key, so clients trust the host via one
+# `@cert-authority` line instead of per-host TOFU. Issued from the controller with admin-jwk,
+# then renewed weekly on the host by `step ssh renew` (SSHPOP: proof of the current cert).
+ssh_ca_host_cert: true
+ssh_ca_host_principals:
+  - "{{ inventory_hostname }}"
+  - "{{ inventory_hostname }}.{{ homelab_domain }}"
+  - "{{ ansible_host }}"
+ssh_ca_host_cert_validity: 720h
+ssh_ca_host_cert_min_days_left: 7     # re-issue from the controller below this
+
+ssh_ca_url: "{{ stepca_url }}"
+ssh_ca_root: /usr/local/share/ca-certificates/homelab-root-ca.crt   # installed by roles/step_cli
+ssh_ca_host_ca_pub: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../tinyca/pki/ssh_host_ca.pub') }}"
+ssh_ca_admin_jwk_password: >-
+  {{ lookup('community.sops.sops', playbook_dir ~ '/../../tinyca/pki/provisioners.sops.yaml',
+            extract='["admin_jwk_password"]') }}
+ssh_ca_root_ca_pem: >-
+  {{ lookup('community.sops.sops', inventory_dir ~ '/../../tinyca/pki/pki-export/pki-export.sops.yaml',
+            extract='["root_ca_crt"]') }}
