@@ -371,6 +371,40 @@ Or pass the same bundle to `ca-setup.sh --bundle DIR`, which runs that step for 
 script backs up `ca.json` first, never regenerates an existing `admin-jwk` key, verifies
 health + provisioners + ACME after the restart, rolls back on failure, and removes the bundle.
 
+### 3.7 Host time, SSH and the unprivileged service
+
+These are on the live host but outside `ca-setup.sh`'s `ca.json` step:
+
+```bash
+# NTP from OPNsense (VLAN 10 has no internet NTP)
+sudo mkdir -p /etc/systemd/timesyncd.conf.d
+printf '[Time]\nNTP=192.168.10.1\nFallbackNTP=\n' | sudo tee /etc/systemd/timesyncd.conf.d/opnsense.conf
+sudo systemctl restart systemd-timesyncd
+
+# step-ca waits for a synced clock (a wrong clock makes every new cert invalid)
+sudo mkdir -p /etc/systemd/system/step-ca.service.d
+sudo tee /etc/systemd/system/step-ca.service.d/10-clock.conf <<'EOF'
+[Unit]
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do [ -e /run/systemd/timesync/synchronized ] && exit 0; sleep 1; done; echo "clock not synced - continuing" >&2'
+EOF
+
+# The host trusts its own root (needed for OIDC discovery against Keycloak via Caddy)
+sudo cp /etc/step-ca/certs/root_ca.crt /usr/local/share/ca-certificates/homelab-root-ca.crt
+sudo update-ca-certificates
+
+# SSH user certs for zmynx + host certificate with weekly renewal
+sudo bash ssh-ca-host.sh ssh_user_ca.pub
+
+# Run step-ca as `step` (ca-setup.sh already does this last; standalone:)
+sudo bash step-ca-user.sh
+```
+
+See the README for the resulting file layout and ownership.
+
 ---
 
 ## Phase 5 — Firewall (OPNsense)
