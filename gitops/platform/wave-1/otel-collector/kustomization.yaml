@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name opentelemetry-collector
     repo: oci://zot.opnsense.internal/ghcr.io/open-telemetry/opentelemetry-helm-charts
-    version: 0.184.1
+    version: 0.185.0
     releaseName: *name
     namespace: monitoring
     valuesFile: values.yaml
