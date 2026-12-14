@@ -156,6 +156,12 @@ Two important implications:
     `/var/log/caddy/caddy.log` stops at 2026-12-09. Diagnosing cert issuance needs a
     temporary `log tls { output file … }` in `homelab.global`; consider adding a permanent
     file-backed logger.
+    **Fixed 2026-12-14:** cause was a wedged syslog-ng relay (Caddy → `log.sock` → syslog-ng →
+    `/var/run/log`, all unix-dgram). One message over the 8 KB `net.local.dgram.maxdgram` hit
+    `Message too long` on the relay hop and was retried forever; the 10 000-message queue stayed
+    full from 2026-12-08. Now managed in `vars/caddy.yaml` (via `playbooks/routes.yaml`): Caddy
+    log level INFO instead of DEBUG, `maxdgram` 16384, `recvspace` 65536, and syslog-ng fully
+    restarted. Relay verified flowing (`queued 0`, `dropped 0`).
   - Clients now trust `CN=Homelab Root CA` (SHA-256 `DE:D8:94:1C…BD:77:36`, valid to
     2036) — installed in the macOS System keychain; Firefox needs a separate import.
 

@@ -5,7 +5,30 @@
   become: true
   vars_files:
     - ../vars/routes.yaml
+    - ../vars/caddy.yaml
   tasks:
+    - name: Caddy general settings (log level)
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ caddy_general_model_spec }}"
+        # GUI "Apply": regenerate the Caddyfile and reload (keeps PID and certificates)
+        opnsense_model_reload:
+          - caddy reload
+
+    - name: Log-path tunables (unix-dgram sizes)
+      ansible.builtin.include_role:
+        name: opnsense_model
+      vars:
+        opnsense_model_spec: "{{ caddy_tunables_model_spec }}"
+        # GUI "Apply" for tunables; new limits only apply to sockets opened afterwards, so
+        # syslog-ng is fully restarted (pluginctl restart only reloads it) and Caddy restarted.
+        opnsense_model_reload:
+          - service restart sysctl
+          - syslog stop
+          - syslog start
+          - caddy restart
+
     - name: Ensure TinyCA is the certificate issuer
       ansible.builtin.include_role:
         name: caddy_route

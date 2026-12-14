@@ -1,0 +1,31 @@
+---
+# Caddy general settings on OPNsense (Services → Caddy Web Server → General Settings), os-caddy.
+# Values are OPNsense model values. Fields not listed are left as-is.
+
+caddy_general:
+  # "" = INFO (the GUI's blank option). DEBUG floods the log socket: Caddy writes to
+  # /var/run/caddy/log.sock (unix-dgram, 8 KB per message), syslog-ng relays it into
+  # /var/run/log. At DEBUG that relay's queue filled up (2026-12-08) and stayed wedged, so
+  # Caddy got "no buffer space available" / "message too long" and logging stopped.
+  LogLevel: ""
+
+# Model spec used by playbooks/routes.yaml
+caddy_general_model_spec:
+  class: OPNsense\Caddy\Caddy
+  fields: "{{ dict(caddy_general.keys() | map('regex_replace', '^', 'general.') | zip(caddy_general.values())) }}"
+
+# Unix-datagram limits for the log path (System → Settings → Tunables). Every hop is a
+# unix-dgram: Caddy → log.sock → syslog-ng → /var/run/log. At the FreeBSD default (8 KB) one
+# large message plus the syslog header no longer fits on the relay hop; syslog-ng retries it
+# forever ("Message too long") and its 10 000-message queue blocks all Caddy logging.
+caddy_log_tunables:
+  - {tunable: net.local.dgram.maxdgram, value: "16384", descr: "Caddy/syslog-ng log relay (vars/caddy.yaml)"}
+  - {tunable: net.local.dgram.recvspace, value: "65536", descr: "Caddy/syslog-ng log relay (vars/caddy.yaml)"}
+
+caddy_tunables_model_spec:
+  class: OPNsense\Core\Tunables
+  collections:
+    - path: item
+      key: [tunable]
+      exclusive: false
+      items: "{{ caddy_log_tunables }}"
