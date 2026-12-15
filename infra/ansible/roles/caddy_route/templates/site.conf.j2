@@ -32,7 +32,12 @@
     handle {
 {% if route.sso | default(false) %}
         forward_auth {{ oauth2_upstream }} {
+{% if route.sso_groups | default([]) | length > 0 %}
+            # oauth2-proxy answers 403 (not 401, so no sign-in redirect loop) to users outside these groups
+            uri /oauth2/auth?allowed_groups={{ route.sso_groups | map('urlencode') | join(',') }}
+{% else %}
             uri /oauth2/auth
+{% endif %}
             copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
         }
 {% endif %}

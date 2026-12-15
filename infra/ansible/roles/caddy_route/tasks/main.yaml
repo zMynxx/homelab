@@ -16,6 +16,16 @@
     that: not (caddy_route_gui.content | b64decode is search('(?m)^' ~ (caddy_route_fqdn | regex_escape) ~ ' \{'))
     fail_msg: "{{ caddy_route_fqdn }} exists in the caddy-os GUI — remove it there first (duplicate site error)."
 
+- name: Validate sso_groups
+  ansible.builtin.assert:
+    that:
+      - route.sso_groups is not defined or route.sso | default(false) | bool
+      - route.sso_groups is not defined or (route.sso_groups is sequence and route.sso_groups is not string and route.sso_groups | length > 0)
+    fail_msg: >-
+      {{ route.host }}: sso_groups needs `sso: true` and a non-empty list (an empty allowed_groups
+      would let every signed-in user through).
+    quiet: true
+
 - name: Check existing route file
   ansible.builtin.stat:
     path: "{{ caddy_route_file }}"
