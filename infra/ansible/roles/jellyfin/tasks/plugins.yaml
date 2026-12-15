@@ -45,7 +45,7 @@
   loop: "{{ jellyfin_plugins }}"
   loop_control:
     label: "{{ item.name }}"
-  when: item.name not in (jellyfin_installed_plugins.json | map(attribute='Name') | list)
+  when: item.loaded_name | default(item.name) not in (jellyfin_installed_plugins.json | map(attribute='Name') | list)
   register: jellyfin_plugin_install
   notify: Restart jellyfin
 
@@ -66,11 +66,11 @@
 - name: Check that the plugins are active
   ansible.builtin.assert:
     that: >-
-      jellyfin_loaded_plugins.json | selectattr('Name', 'equalto', item.name)
+      jellyfin_loaded_plugins.json | selectattr('Name', 'equalto', item.loaded_name | default(item.name))
       | selectattr('Status', 'equalto', 'Active') | list | length > 0
     fail_msg: >-
       Plugin {{ item.name }} is not active. Jellyfin reports:
-      {{ jellyfin_loaded_plugins.json | selectattr('Name', 'equalto', item.name) | list }}
+      {{ jellyfin_loaded_plugins.json | selectattr('Name', 'equalto', item.loaded_name | default(item.name)) | list }}
     quiet: true
   loop: "{{ jellyfin_plugins }}"
   loop_control:

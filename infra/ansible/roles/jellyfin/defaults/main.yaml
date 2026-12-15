@@ -57,8 +57,52 @@ jellyfin_encoding_settings:
 jellyfin_plugin_repositories:
   - {Name: Jellyfin Stable, Url: "https://repo.jellyfin.org/files/plugin/manifest.json", Enabled: true}
   - {Name: Intro Skipper, Url: "https://intro-skipper.org/manifest.json", Enabled: true}
+# name: the package in the repository; loaded_name: what /Plugins reports, when it differs
 jellyfin_plugins:
   - {name: Intro Skipper, repository: "https://intro-skipper.org/manifest.json"}
+  # Version 24 targets Jellyfin 12.0.0.0; the stable repository only offers versions the server can run
+  - {name: LDAP Authentication, loaded_name: LDAP-Auth, repository: "https://repo.jellyfin.org/files/plugin/manifest.json"}
+
+# Logins against LLDAP (CT 109) through the LDAP Authentication plugin. Users, passwords and the
+# media-users / media-admins groups all live in LLDAP (vars/identities.yaml); Jellyfin creates the
+# account on first login. The plugin ignores an existing user it doesn't manage, so the local
+# break-glass admin (jellyfin_admin_user) stays untouched. Plugin source and field names:
+# jellyfin/jellyfin-plugin-ldapauth, LDAP-Auth/Config/PluginConfiguration.cs (v24).
+# Roles follow group membership at every login: media-admins are Jellyfin admins, media-users plain
+# users. Removing someone from both groups blocks new logins but does not end their open sessions;
+# delete or disable the Jellyfin user for that.
+# SSO (Keycloak) is not set up: the 9p4/jellyfin-plugin-sso release (4.0.0.4) targets Jellyfin 10.11.
+jellyfin_ldap_plugin_id: 958aad66-3784-4d2a-b89a-a7b6fab6e25c
+jellyfin_ldap_base_dn: "dc={{ homelab_domain.split('.') | join(',dc=') }}"
+jellyfin_ldap_bind_dn: "uid=jellyfin-bind,ou=people,{{ jellyfin_ldap_base_dn }}"
+jellyfin_ldap_bind_password: "{{ hostvars['lldap'].lldap_secret_service_passwords['jellyfin-bind'] }}"
+jellyfin_ldap_group_media_users: "cn=media-users,ou=groups,{{ jellyfin_ldap_base_dn }}"
+jellyfin_ldap_group_media_admins: "cn=media-admins,ou=groups,{{ jellyfin_ldap_base_dn }}"
+# Merged into GET /Plugins/{id}/Configuration; the plugin's user links (LdapUsers) are kept.
+# The user filter gets "(|(uid=<login>)(mail=<login>))" ANDed on by the plugin (LdapSearchAttributes);
+# the admin filter runs for the matched user and must return that user's entry. The username and
+# uid attributes are both LLDAP's uid, so Jellyfin names are the LLDAP user IDs (lior.dux).
+jellyfin_ldap_settings:
+  LdapServer: 192.168.30.68
+  LdapPort: 3890
+  UseSsl: false
+  UseStartTls: false
+  SkipSslVerify: false
+  AllowPassChange: false
+  LdapBindUser: "{{ jellyfin_ldap_bind_dn }}"
+  LdapBindPassword: "{{ jellyfin_ldap_bind_password }}"
+  LdapBaseDn: "ou=people,{{ jellyfin_ldap_base_dn }}"
+  LdapSearchFilter: "(|(memberOf={{ jellyfin_ldap_group_media_users }})(memberOf={{ jellyfin_ldap_group_media_admins }}))"
+  LdapAdminBaseDn: "ou=people,{{ jellyfin_ldap_base_dn }}"
+  LdapAdminFilter: "(&(uid={username})(memberOf={{ jellyfin_ldap_group_media_admins }}))"
+  EnableLdapAdminFilterMemberUid: false
+  LdapSearchAttributes: uid,mail
+  LdapUidAttribute: uid
+  LdapUsernameAttribute: uid
+  CreateUsersFromLdap: true
+  EnableLdapProfileImageSync: false
+  EnableAllFolders: true
+  EnabledFolders: []
 
 # Libraries. Subtitles come from Bazarr+ (next to the media files), so Jellyfin has no subtitle
 # downloader enabled. The mount is read-only, so nothing is saved next to the media.

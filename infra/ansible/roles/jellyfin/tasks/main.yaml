@@ -78,6 +78,10 @@
   ansible.builtin.import_tasks: plugins.yaml
   when: not ansible_check_mode
 
+- name: Configure LDAP logins from LLDAP
+  ansible.builtin.import_tasks: ldap.yaml
+  when: not ansible_check_mode
+
 - name: Create the libraries
   ansible.builtin.import_tasks: libraries.yaml
   when: not ansible_check_mode

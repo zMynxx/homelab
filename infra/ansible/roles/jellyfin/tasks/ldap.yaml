@@ -1,0 +1,68 @@
+---
+# LDAP Authentication plugin (jellyfin-plugin-ldapauth): users and passwords come from LLDAP.
+# Needs the plugin loaded, so it runs after plugins.yaml. The plugin reads its configuration live,
+# so no restart is needed.
+- name: Read the LDAP Authentication configuration
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Plugins/{{ jellyfin_ldap_plugin_id }}/Configuration"
+    headers: "{{ jellyfin_api_headers }}"
+    return_content: true
+  register: jellyfin_ldap_config
+  changed_when: false
+  no_log: true
+
+# Only the keys in jellyfin_ldap_settings count (LdapUsers, the user links, stays as it is)
+- name: Compare the LDAP Authentication configuration with the wanted settings
+  ansible.builtin.set_fact:
+    jellyfin_ldap_drift: >-
+      {%- set ns = namespace(drift=false) -%}
+      {%- for key, want in jellyfin_ldap_settings.items() -%}
+      {%-   set have = jellyfin_ldap_config.json.get(key) -%}
+      {%-   if want is not string and want is sequence -%}
+      {%-     if have is none or have is string or have is not sequence or (have | sort | list) != (want | sort | list) -%}
+      {%-       set ns.drift = true -%}
+      {%-     endif -%}
+      {%-   elif have != want -%}
+      {%-     set ns.drift = true -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.drift }}
+  no_log: true
+
+- name: Write the LDAP Authentication configuration
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Plugins/{{ jellyfin_ldap_plugin_id }}/Configuration"
+    method: POST
+    headers: "{{ jellyfin_api_headers }}"
+    body_format: json
+    body: "{{ jellyfin_ldap_config.json | combine(jellyfin_ldap_settings) }}"
+    status_code: 204
+  changed_when: true
+  no_log: true
+  when: jellyfin_ldap_drift | bool
+
+# The plugin's own check: connects and binds with the saved settings (the bind search is not
+# asserted: it runs with an empty filter, which LLDAP may refuse)
+- name: Test the LDAP connection and bind
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/LDAP/TestServerBind"
+    method: POST
+    headers: "{{ jellyfin_api_headers }}"
+    body_format: json
+    body: "{{ jellyfin_ldap_config.json | combine(jellyfin_ldap_settings) }}"
+    return_content: true
+  register: jellyfin_ldap_test
+  changed_when: false
+  no_log: true
+
+- name: Check that Jellyfin binds to LLDAP as {{ jellyfin_ldap_bind_dn }}
+  ansible.builtin.assert:
+    that:
+      - jellyfin_ldap_test.json.Connect == 'Success'
+      - jellyfin_ldap_test.json.Bind == 'Success'
+    fail_msg: >-
+      The LDAP plugin could not bind to {{ jellyfin_ldap_settings.LdapServer }}:{{ jellyfin_ldap_settings.LdapPort }}
+      as {{ jellyfin_ldap_bind_dn }}. Is the jellyfin-bind account created (just ansible-lldap)?
+      Plugin result: connect {{ jellyfin_ldap_test.json.Connect | default('?') }},
+      bind {{ jellyfin_ldap_test.json.Bind | default('?') }}, error {{ jellyfin_ldap_test.json.Error | default('none') }}
+    quiet: true
