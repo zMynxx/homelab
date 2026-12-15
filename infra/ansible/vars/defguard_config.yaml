@@ -172,6 +172,8 @@ defguard_config_acl_static_rules:
   # have no <host>-users/-admins groups, so no rule is generated for them. Same shape as the
   # generated rules.
   media: "{{ defguard_config_app_rule | combine({'allowed_groups': ['media-admins']}) }}"
+  # Jellyfin and Seerr for watch + request users (media-admins get them through the rule above)
+  media-users: "{{ defguard_config_app_rule | combine({'allowed_groups': ['media-users']}) }}"
 
 defguard_config_acl_rules: >-
   {{ dict(defguard_config_vpn_apps
