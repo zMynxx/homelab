@@ -57,10 +57,11 @@ jellyfin_encoding_settings:
 jellyfin_plugin_repositories:
   - {Name: Jellyfin Stable, Url: "https://repo.jellyfin.org/files/plugin/manifest.json", Enabled: true}
   - {Name: Intro Skipper, Url: "https://intro-skipper.org/manifest.json", Enabled: true}
+# name: the package in the repository; loaded_name: what /Plugins reports, when it differs
 jellyfin_plugins:
   - {name: Intro Skipper, repository: "https://intro-skipper.org/manifest.json"}
   # Version 24 targets Jellyfin 12.0.0.0; the stable repository only offers versions the server can run
-  - {name: LDAP Authentication, repository: "https://repo.jellyfin.org/files/plugin/manifest.json"}
+  - {name: LDAP Authentication, loaded_name: LDAP-Auth, repository: "https://repo.jellyfin.org/files/plugin/manifest.json"}
 
 # Logins against LLDAP (CT 109) through the LDAP Authentication plugin. Users, passwords and the
 # media-users / media-admins groups all live in LLDAP (vars/identities.yaml); Jellyfin creates the
