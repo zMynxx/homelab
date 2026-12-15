@@ -1,0 +1,217 @@
+---
+# Preconditions from play 1 of playbooks/media.yaml: the dataset bind-mounted at /data and the
+# tun device passed through. Both only show up after the CT restarts.
+- name: Check that the media dataset is mounted at {{ media_data_dir }}
+  ansible.builtin.command: mountpoint -q {{ media_data_dir }}
+  changed_when: false
+  check_mode: false
+
+- name: Check that /dev/net/tun exists (gluetun needs it)
+  ansible.builtin.stat:
+    path: /dev/net/tun
+  register: media_tun
+  check_mode: false
+  failed_when: not media_tun.stat.exists
+
+# community.general.xml needs lxml on the target to edit the *arr config files
+- name: Install python3-lxml
+  ansible.builtin.apt:
+    name: python3-lxml
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Read the Docker daemon config
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: media_daemon_json
+  failed_when: false
+
+# The community script writes daemon.json (log-driver journald, maybe more); keep its keys.
+# userland-proxy off: published ports are plain iptables DNAT, so apps see the real client
+# source IP (qBittorrent's auth whitelist depends on it).
+- name: Write /etc/docker/daemon.json
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: >-
+      {{ ((media_daemon_json.content | default('e30=') | b64decode | from_json)
+          | combine({'userland-proxy': false})) | to_nice_json(indent=2) }}
+    mode: "0644"
+  notify: Restart docker
+
+- name: Flush handlers before starting the stack
+  ansible.builtin.meta: flush_handlers
+
+- name: Create the stack and app config directories
+  ansible.builtin.file:
+    path: "{{ media_dir }}{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default(media_puid) }}"
+    group: "{{ item.group | default(media_pgid) }}"
+    mode: "0755"
+  loop:
+    - {path: "", owner: root, group: root}
+    - {path: /gluetun, owner: root, group: root}
+    - {path: /qbittorrent}
+    - {path: /sonarr}
+    - {path: /radarr}
+    - {path: /prowlarr}
+    - {path: /bazarr}
+    - {path: /seerr}
+  loop_control:
+    label: "{{ media_dir }}{{ item.path }}"
+
+- name: Write the WireGuard credentials (.env)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ media_dir }}/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Write compose.yaml
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ media_dir }}/compose.yaml"
+    mode: "0644"
+    validate: docker compose -f %s config --quiet
+
+# Compose recreates containers whose image, config or .env changed and starts stopped ones.
+# It reports Created/Recreated/Started on stderr, which is how we tell a change from "Running".
+# Retried: gluetun has to bring the tunnel up before qBittorrent may start.
+- name: Start the stack
+  ansible.builtin.command: docker compose up --detach --remove-orphans
+  args:
+    chdir: "{{ media_dir }}"
+  register: media_up
+  until: media_up.rc == 0
+  retries: 3
+  delay: 20
+  changed_when: media_up.stderr is search('\b(Created|Recreated|Started)\b')
+  when: not ansible_check_mode
+
+# The config files only exist after the first start. Edit them and restart the app, once.
+# (community.general.xml keeps the file's owner and mode when it rewrites it.)
+- name: Disable the apps' own login (Caddy SSO is the only one)
+  when: not ansible_check_mode
+  block:
+    - name: Wait for the *arr config files
+      ansible.builtin.wait_for:
+        path: "{{ media_dir }}/{{ item }}/config.xml"
+        search_regex: </Config>
+        timeout: 180
+      loop: "{{ media_servarr_apps }}"
+
+    - name: Look for AuthenticationMethod in the *arr config files
+      community.general.xml:
+        path: "{{ media_dir }}/{{ item }}/config.xml"
+        xpath: /Config/AuthenticationMethod
+        count: true
+      register: media_auth_nodes
+      loop: "{{ media_servarr_apps }}"
+
+    - name: Add AuthenticationMethod where it is missing
+      community.general.xml:
+        path: "{{ media_dir }}/{{ item.item }}/config.xml"
+        xpath: /Config
+        add_children:
+          - AuthenticationMethod: External
+      loop: "{{ media_auth_nodes.results | selectattr('count', 'equalto', 0) | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+      notify: "Restart {{ item.item }}"
+
+    - name: Set AuthenticationMethod External in the *arr config files
+      community.general.xml:
+        path: "{{ media_dir }}/{{ item }}/config.xml"
+        xpath: /Config/AuthenticationMethod
+        value: External
+      loop: "{{ media_servarr_apps }}"
+      notify: "Restart {{ item }}"
+
+    # qBittorrent rewrites its config when it exits, so edit it only while stopped, and only
+    # when a setting differs (compared without spaces, since it writes lists as "a, b")
+    - name: Wait for qBittorrent.conf
+      ansible.builtin.wait_for:
+        path: "{{ media_qbt_conf }}"
+        search_regex: '\[Preferences\]'
+        timeout: 180
+
+    - name: Read qBittorrent.conf
+      ansible.builtin.slurp:
+        src: "{{ media_qbt_conf }}"
+      register: media_qbt_conf_content
+
+    - name: Compare qBittorrent.conf with the wanted settings
+      ansible.builtin.set_fact:
+        media_qbt_drift: >-
+          {%- set lines = (media_qbt_conf_content.content | b64decode).splitlines() | map('replace', ' ', '') | list -%}
+          {%- set ns = namespace(drift=false) -%}
+          {%- for s in media_qbt_settings -%}
+          {%-   if (s.option ~ '=' ~ s.value) | replace(' ', '') not in lines -%}
+          {%-     set ns.drift = true -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {{ ns.drift }}
+
+    - name: Update qBittorrent.conf
+      when: media_qbt_drift | bool
+      block:
+        - name: Stop qBittorrent
+          ansible.builtin.command: docker compose stop qbittorrent
+          args:
+            chdir: "{{ media_dir }}"
+          changed_when: true
+
+        - name: Write the qBittorrent settings
+          community.general.ini_file:
+            path: "{{ media_qbt_conf }}"
+            section: "{{ item.section }}"
+            option: "{{ item.option }}"
+            value: "{{ item.value }}"
+            no_extra_spaces: true
+            mode: "0644"
+          loop: "{{ media_qbt_settings }}"
+          loop_control:
+            label: "{{ item.option }}"
+
+      always:
+        - name: Start qBittorrent
+          ansible.builtin.command: docker compose start qbittorrent
+          args:
+            chdir: "{{ media_dir }}"
+          changed_when: true
+
+- name: Flush handlers before checking the apps
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the web apps to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ media_ports[item.key] }}{{ item.value.path }}"
+    status_code: "{{ item.value.status }}"
+    follow_redirects: all
+  register: media_health
+  until: media_health.status in item.value.status
+  retries: 30
+  delay: 5
+  loop: "{{ media_health_checks | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    # qBittorrent answers 403 to this source (the CT itself is not on the auth whitelist)
+    media_health_checks:
+      sonarr: {path: /ping, status: [200]}
+      radarr: {path: /ping, status: [200]}
+      prowlarr: {path: /ping, status: [200]}
+      bazarr: {path: /, status: [200]}
+      seerr: {path: /api/v1/status, status: [200]}
+      qbittorrent: {path: /, status: [200, 401, 403]}
+  when: not ansible_check_mode
+
+# Mullvad's own check, run from gluetun's network namespace (the one qBittorrent shares)
+- name: Check that traffic leaves through Mullvad
+  ansible.builtin.command: docker exec gluetun wget -qO- https://am.i.mullvad.net/json
+  register: media_mullvad
+  until: (media_mullvad.rc == 0) and (media_mullvad.stdout | from_json).mullvad_exit_ip | default(false)
+  retries: 10
+  delay: 6
+  changed_when: false
+  when: not ansible_check_mode

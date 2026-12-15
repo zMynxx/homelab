@@ -1,0 +1,82 @@
+---
+# Media stack in LXC 114: Docker Compose (gluetun, qBittorrent, Sonarr, Radarr, Prowlarr,
+# Bazarr+, Seerr). The community-scripts `docker` install provides docker-ce + the compose
+# plugin and /etc/docker/daemon.json (log-driver journald); this role only configures.
+media_dir: /opt/media               # compose.yaml, .env and one config dir per app
+media_data_dir: /data               # bind mount of the pve dataset (play 1 of playbooks/media.yaml)
+media_puid: 1000
+media_pgid: 1000
+media_tz: "{{ timezone }}"
+
+# Host side (play 1 of playbooks/media.yaml, runs on pve). The CT is unprivileged, so CT uid/gid
+# 1000 are 101000 on the host (default id map, +100000).
+media_pve_dataset: dpool/media
+media_pve_data_dir: /dpool/media
+media_pve_owner: "{{ 100000 + media_puid }}"
+media_pve_group: "{{ 100000 + media_pgid }}"
+# Single filesystem under /data, same path in every container, so *arr imports hardlink
+# instead of copying: /data/torrents/{incomplete,complete}, /data/media/{movies,tv}
+media_data_subdirs:
+  - torrents
+  - torrents/incomplete
+  - torrents/complete
+  - media
+  - media/movies
+  - media/tv
+
+# Image tags, pinned to the current stable releases (checked against the registries).
+# Bump them here, then run `just ansible-media`: compose recreates the changed containers.
+media_images:
+  gluetun: qmcgaw/gluetun:v3.41.3
+  qbittorrent: lscr.io/linuxserver/qbittorrent:5.3.1
+  sonarr: lscr.io/linuxserver/sonarr:4.0.20
+  radarr: lscr.io/linuxserver/radarr:7.0.3
+  prowlarr: lscr.io/linuxserver/prowlarr:3.1.0
+  bazarr: ghcr.io/lavx/bazarr:2.8.0
+  seerr: ghcr.io/seerr-team/seerr:v3.5.2
+
+# Ports (the host publishes them on the CT's IP, Caddy fronts them: vars/routes.yaml).
+# qBittorrent's is published by gluetun, whose network namespace it shares.
+media_ports:
+  qbittorrent: 8080
+  sonarr: 8989
+  radarr: 7878
+  prowlarr: 9696
+  bazarr: 6767
+  seerr: 5055
+
+# Compose network, fixed so it can go into gluetun's firewall and qBittorrent's auth whitelist.
+# Apps reach qBittorrent as gluetun:8080 (not qbittorrent).
+media_compose_subnet: 172.30.0.0/24
+
+# VPN: Mullvad over WireGuard. Private key and IPv4 address come from
+# inventory/host_vars/media/secrets.sops.yaml (media_secret_wireguard_*). Mullvad has no
+# port forwarding. Gluetun's firewall is the kill switch; qBittorrent is also bound to tun0.
+media_vpn_server_countries: [Netherlands]
+media_vpn_interface: tun0
+# Networks gluetun (and qBittorrent, which shares its namespace) may reach outside the tunnel:
+# the LAN (WebUI replies, Sonarr/Radarr) plus the compose network
+media_lan_subnets: [192.168.30.0/24]
+
+# Authentication is off in the apps; Caddy sso: true (oauth2-proxy + Keycloak, group media-admins)
+# is the only login. Sonarr/Radarr/Prowlarr: AuthenticationMethod External. Bazarr+ ships with
+# auth.type null (no login), so there is nothing to disable. qBittorrent has no such mode, so
+# its auth subnet whitelist (Caddy on OPNsense VLAN30, the compose network) skips the login.
+media_caddy_ip: 192.168.30.1
+media_qbt_auth_whitelist:
+  - "{{ media_caddy_ip }}/32"
+  - "{{ media_compose_subnet }}"
+media_servarr_apps: [sonarr, radarr, prowlarr]
+# <config dir>/qBittorrent/qBittorrent.conf; qBittorrent rewrites it on exit
+media_qbt_conf: "{{ media_dir }}/qbittorrent/qBittorrent/qBittorrent.conf"
+media_qbt_settings:
+  - {section: Preferences, option: 'WebUI\AuthSubnetWhitelistEnabled', value: "true"}
+  - {section: Preferences, option: 'WebUI\AuthSubnetWhitelist', value: "{{ media_qbt_auth_whitelist | join(', ') }}"}
+  # Caddy forwards the public host name
+  - {section: Preferences, option: 'WebUI\HostHeaderValidation', value: "false"}
+  - {section: BitTorrent, option: 'Session\DefaultSavePath', value: "{{ media_data_dir }}/torrents/complete"}
+  - {section: BitTorrent, option: 'Session\TempPathEnabled', value: "true"}
+  - {section: BitTorrent, option: 'Session\TempPath', value: "{{ media_data_dir }}/torrents/incomplete"}
+  # Second kill switch: no traffic at all unless the VPN interface is up
+  - {section: BitTorrent, option: 'Session\Interface', value: "{{ media_vpn_interface }}"}
+  - {section: BitTorrent, option: 'Session\InterfaceName', value: "{{ media_vpn_interface }}"}
