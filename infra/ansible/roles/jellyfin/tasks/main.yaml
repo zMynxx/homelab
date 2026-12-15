@@ -26,13 +26,19 @@
 - name: Flush handlers before checking the GPU
   ansible.builtin.meta: flush_handlers
 
-- name: Check that the render node exists in the CT
-  ansible.builtin.stat:
-    path: "{{ jellyfin_render_device }}"
-  register: jellyfin_render_stat
+# Play 1 passes exactly one render node: the iGPU's, under its current host name
+- name: Find the render node passed into the CT
+  ansible.builtin.find:
+    paths: /dev/dri
+    patterns: renderD*
+    file_type: any
+  register: jellyfin_render_nodes
   check_mode: false
-  failed_when: not jellyfin_render_stat.stat.exists
-  when: not ansible_check_mode
+  failed_when: jellyfin_render_nodes.matched != 1
+
+- name: Keep the render node
+  ansible.builtin.set_fact:
+    jellyfin_render_device: "{{ jellyfin_render_nodes.files[0].path }}"
 
 # Same libva stack Jellyfin's ffmpeg uses, run as the service user
 - name: Query the VA-API driver on the render node

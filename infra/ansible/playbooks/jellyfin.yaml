@@ -4,9 +4,8 @@
 # (roles/proxmox_lxc only creates CTs, so those are set here). Play 2 (in the CT): Jellyfin
 # itself (roles/jellyfin).
 #
-# The community script already passes the iGPU through when it creates the CT: it adds only
-# Intel (and AMD) /dev/dri nodes, never the nouveau GT 730 (renderD129), and sets the CT's
-# render/video gids. This play converges that to exactly renderD128 with the CT's render gid.
+# The community script passes the iGPU through when it creates the CT (render + card node). This
+# play converges that to exactly the iGPU's current render node with the CT's render gid.
 - name: CT 115 media mount and GPU
   hosts: pve
   gather_facts: false
@@ -22,11 +21,27 @@
       register: jellyfin_pve_media
       failed_when: not jellyfin_pve_media.stat.exists
 
-    - name: Check that the iGPU render node exists on the host
-      ansible.builtin.stat:
-        path: "{{ jellyfin_render_device }}"
+    # Node numbers follow probe order, so resolve the iGPU by PCI address
+    - name: Resolve the iGPU render node
+      ansible.builtin.command: readlink -e {{ jellyfin_igpu_by_path }}
       register: jellyfin_pve_render
-      failed_when: not jellyfin_pve_render.stat.exists
+      changed_when: false
+      check_mode: false
+
+    - name: Keep the iGPU render node
+      ansible.builtin.set_fact:
+        jellyfin_render_device: "{{ jellyfin_pve_render.stdout }}"
+
+    # i915 before nouveau: the iGPU gets card0/renderD128 on every boot (takes effect on the next one)
+    - name: Load i915 before nouveau
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/i915-before-nouveau.conf
+        content: |
+          # Managed by Ansible (playbooks/jellyfin.yaml): the iGPU takes card0/renderD128
+          softdep nouveau pre: i915
+        owner: root
+        group: root
+        mode: "0644"
 
     - name: Check whether the CT is running
       ansible.builtin.command: pct status {{ jellyfin_ctid }}

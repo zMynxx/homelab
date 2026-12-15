@@ -12,10 +12,13 @@ jellyfin_service: jellyfin
 jellyfin_pve_media_dir: /dpool/media/media
 jellyfin_media_dir: /data/media
 
-# Hardware transcoding: the Intel HD 630 iGPU (i915, /dev/dri/renderD128 on pve). The GT 730
-# (nouveau, renderD129) is not passed through. The device is passed with the CT's render gid
-# (play 1), and the service user joins render and video.
-jellyfin_render_device: /dev/dri/renderD128
+# Hardware transcoding: the Intel HD 630 iGPU (i915), never the GT 730 (nouveau). With two GPUs
+# the render node numbers depend on probe order and swapped between boots, and libva only opens
+# /dev/dri/renderD* paths. So play 1 resolves the iGPU's PCI by-path link to its current node
+# and passes that (with the CT's render gid), and the role uses the one node found in the CT.
+# Play 1 also loads i915 before nouveau (modprobe softdep), so the iGPU stays renderD128 from the
+# next pve boot on; re-run `just ansible-jellyfin` after a reboot if the node ever changes.
+jellyfin_igpu_by_path: /dev/dri/by-path/pci-0000:00:02.0-render
 jellyfin_gpu_groups: [render, video]
 jellyfin_vainfo: /usr/lib/jellyfin-ffmpeg/vainfo
 jellyfin_vainfo_driver: iHD
