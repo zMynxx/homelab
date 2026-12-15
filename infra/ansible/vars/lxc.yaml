@@ -110,3 +110,12 @@ lxc_containers:
     memory: 3072        # script default 2 GB; qBittorrent + Sonarr/Radarr/Prowlarr + Bazarr+ (.NET/Python)
     disk: 24            # script default 4 GB; images and app configs live here, media on the dpool/media mount
     hwaddr: BC:24:11:E9:65:B8
+
+  - ctid: 115
+    hostname: jellyfin
+    description: Jellyfin — media server with Intel QSV transcoding — community-scripts
+    community_script: jellyfin
+    cores: 3
+    memory: 3072        # script default 2 GB; library scans, trickplay and Intro Skipper's audio fingerprinting
+    disk: 32            # script default 16 GB; metadata, trickplay images and the transcode cache live in the CT
+    hwaddr: BC:24:11:B3:05:A9

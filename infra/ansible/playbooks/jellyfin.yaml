@@ -1,0 +1,118 @@
+---
+# Jellyfin in LXC 115 (created by the community script `jellyfin` via just ansible-lxc).
+# Play 1 (pve): the CT's read-only media bind mount and its Intel iGPU render node
+# (roles/proxmox_lxc only creates CTs, so those are set here). Play 2 (in the CT): Jellyfin
+# itself (roles/jellyfin).
+#
+# The community script already passes the iGPU through when it creates the CT: it adds only
+# Intel (and AMD) /dev/dri nodes, never the nouveau GT 730 (renderD129), and sets the CT's
+# render/video gids. This play converges that to exactly renderD128 with the CT's render gid.
+- name: CT 115 media mount and GPU
+  hosts: pve
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../roles/jellyfin/defaults/main.yaml   # shared with play 2: media paths, render device
+  vars:
+    jellyfin_ctid: "{{ hostvars['jellyfin'].proxmox_vmid }}"
+  tasks:
+    - name: Check that the media dataset directory exists (apply playbooks/media.yaml first)
+      ansible.builtin.stat:
+        path: "{{ jellyfin_pve_media_dir }}"
+      register: jellyfin_pve_media
+      failed_when: not jellyfin_pve_media.stat.exists
+
+    - name: Check that the iGPU render node exists on the host
+      ansible.builtin.stat:
+        path: "{{ jellyfin_render_device }}"
+      register: jellyfin_pve_render
+      failed_when: not jellyfin_pve_render.stat.exists
+
+    - name: Check whether the CT is running
+      ansible.builtin.command: pct status {{ jellyfin_ctid }}
+      register: jellyfin_pct_status
+      changed_when: false
+      check_mode: false
+
+    - name: Start the CT
+      ansible.builtin.command: pct start {{ jellyfin_ctid }}
+      when:
+        - "'status: running' not in jellyfin_pct_status.stdout"
+        - not ansible_check_mode
+      changed_when: true
+
+    # The gid is the CT's own (its render group), not the host's
+    - name: Look up the CT's render group
+      ansible.builtin.command: pct exec {{ jellyfin_ctid }} -- getent group render
+      register: jellyfin_render_group
+      until: jellyfin_render_group.rc == 0
+      retries: 10
+      delay: 3
+      changed_when: false
+      check_mode: false
+      when: "'status: running' in jellyfin_pct_status.stdout or not ansible_check_mode"
+
+    - name: Read the CT config
+      ansible.builtin.command: pct config {{ jellyfin_ctid }}
+      register: jellyfin_pct_config
+      changed_when: false
+      check_mode: false
+
+    - name: Work out the wanted mount and device entries
+      ansible.builtin.set_fact:
+        jellyfin_want_mp0: "{{ jellyfin_pve_media_dir }},mp={{ jellyfin_media_dir }},ro=1"
+        jellyfin_want_dev0: "{{ jellyfin_render_device }},gid={{ jellyfin_render_group.stdout.split(':')[2] }}"
+        jellyfin_have_mp0: >-
+          {{ jellyfin_pct_config.stdout | regex_search('(?m)^mp0: (.*)$', '\1') | default([''], true) | first }}
+        jellyfin_have_dev0: >-
+          {{ jellyfin_pct_config.stdout | regex_search('(?m)^dev0: (.*)$', '\1') | default([''], true) | first }}
+        # Any other /dev/dri node the script added (the iGPU card node; never renderD129)
+        jellyfin_extra_devs: >-
+          {{ jellyfin_pct_config.stdout | regex_findall('(?m)^(dev[1-9][0-9]*): /dev/dri/') }}
+      when: jellyfin_render_group is not skipped
+
+    # Compared as sorted key lists: Proxmox may reorder the options it stores
+    - name: Bind-mount the media library read-only at {{ jellyfin_media_dir }}
+      ansible.builtin.command: pct set {{ jellyfin_ctid }} -mp0 {{ jellyfin_want_mp0 }}
+      when:
+        - jellyfin_want_mp0 is defined
+        - (jellyfin_have_mp0.split(',') | sort) != (jellyfin_want_mp0.split(',') | sort)
+      register: jellyfin_mount
+      changed_when: true
+
+    - name: Pass only the iGPU render node through, with the CT's render gid
+      ansible.builtin.command: pct set {{ jellyfin_ctid }} -dev0 {{ jellyfin_want_dev0 }}
+      when:
+        - jellyfin_want_dev0 is defined
+        - (jellyfin_have_dev0.split(',') | sort) != (jellyfin_want_dev0.split(',') | sort)
+      register: jellyfin_dev_render
+      changed_when: true
+
+    - name: Remove the other /dev/dri entries
+      ansible.builtin.command: pct set {{ jellyfin_ctid }} --delete {{ jellyfin_extra_devs | join(',') }}
+      when:
+        - jellyfin_extra_devs is defined
+        - jellyfin_extra_devs | length > 0
+      register: jellyfin_dev_extra
+      changed_when: true
+
+    # New mounts and devices only take effect on a fresh start
+    - name: Restart the CT to apply the changes
+      ansible.builtin.command: pct reboot {{ jellyfin_ctid }}
+      when: jellyfin_mount is changed or jellyfin_dev_render is changed or jellyfin_dev_extra is changed
+      changed_when: true
+
+    - name: Wait for the CT network (DHCP lease + default route)
+      ansible.builtin.command: pct exec {{ jellyfin_ctid }} -- ip -4 route show default
+      register: jellyfin_route
+      until: jellyfin_route.stdout | length > 0
+      retries: 60
+      delay: 3
+      changed_when: false
+      when: not ansible_check_mode
+
+- name: Jellyfin
+  hosts: jellyfin
+  gather_facts: false
+  roles:
+    - jellyfin

@@ -1,0 +1,69 @@
+---
+# Config for the community-scripts install (jellyfin + jellyfin-ffmpeg8 from repo.jellyfin.org on
+# Ubuntu 24.04): config /etc/jellyfin, data /var/lib/jellyfin, systemd unit `jellyfin`, web/API
+# port 8096. The script installs it once; this role configures it through the API.
+jellyfin_port: 8096
+jellyfin_url: "http://127.0.0.1:{{ jellyfin_port }}"
+jellyfin_user: jellyfin
+jellyfin_service: jellyfin
+
+# Media: the pve dataset's media/ tree (media stack, roles/media), bind-mounted read-only into the
+# CT (play 1 of playbooks/jellyfin.yaml). Jellyfin never writes to it.
+jellyfin_pve_media_dir: /dpool/media/media
+jellyfin_media_dir: /data/media
+
+# Hardware transcoding: the Intel HD 630 iGPU (i915, /dev/dri/renderD128 on pve). The GT 730
+# (nouveau, renderD129) is not passed through. The device is passed with the CT's render gid
+# (play 1), and the service user joins render and video.
+jellyfin_render_device: /dev/dri/renderD128
+jellyfin_gpu_groups: [render, video]
+jellyfin_vainfo: /usr/lib/jellyfin-ffmpeg/vainfo
+jellyfin_vainfo_driver: iHD
+
+# First-run wizard and admin account. The password comes from
+# inventory/host_vars/jellyfin/secrets.sops.yaml (jellyfin_secret_admin_password).
+jellyfin_admin_user: lior
+jellyfin_admin_password: "{{ jellyfin_secret_admin_password }}"
+jellyfin_ui_culture: en-US
+jellyfin_metadata_country: IL
+jellyfin_metadata_language: en
+
+# API client identity (the token is added once logged in)
+jellyfin_auth_header: MediaBrowser Client="ansible", Device="ansible", DeviceId="ansible", Version="1.0"
+
+# Merged into GET /System/Configuration/encoding; the rest of the config is left as it is.
+# Kaby Lake (Gen9.5) decodes H.264, HEVC (also 10-bit), MPEG-2, VC-1, VP8 and VP9 (also 10-bit),
+# encodes H.264 and HEVC, and has no AV1. Low-power (VDEnc) encoders and tone mapping stay off.
+jellyfin_encoding_settings:
+  HardwareAccelerationType: qsv
+  QsvDevice: "{{ jellyfin_render_device }}"
+  VaapiDevice: "{{ jellyfin_render_device }}"
+  EnableHardwareEncoding: true
+  HardwareDecodingCodecs: [h264, hevc, mpeg2video, vc1, vp8, vp9]
+  EnableDecodingColorDepth10Hevc: true
+  EnableDecodingColorDepth10Vp9: true
+  AllowHevcEncoding: true
+  AllowAv1Encoding: false
+  EnableIntelLowPowerH264HwEncoder: false
+  EnableIntelLowPowerHevcHwEncoder: false
+  EnableTonemapping: false
+
+# Plugin repositories (added next to the ones already configured) and the plugins to install from
+# them. The server fetches the manifests itself: Intro Skipper's is version-aware and returns
+# nothing without a Jellyfin version, so it is not checked from here.
+jellyfin_plugin_repositories:
+  - {Name: Jellyfin Stable, Url: "https://repo.jellyfin.org/files/plugin/manifest.json", Enabled: true}
+  - {Name: Intro Skipper, Url: "https://intro-skipper.org/manifest.json", Enabled: true}
+jellyfin_plugins:
+  - {name: Intro Skipper, repository: "https://intro-skipper.org/manifest.json"}
+
+# Libraries. Subtitles come from Bazarr+ (next to the media files), so Jellyfin has no subtitle
+# downloader enabled. The mount is read-only, so nothing is saved next to the media.
+jellyfin_libraries:
+  - {name: Movies, type: movies, path: "{{ jellyfin_media_dir }}/movies"}
+  - {name: Shows, type: tvshows, path: "{{ jellyfin_media_dir }}/tv"}
+jellyfin_library_options:
+  PreferredMetadataLanguage: "{{ jellyfin_metadata_language }}"
+  MetadataCountryCode: "{{ jellyfin_metadata_country }}"
+  EnableRealtimeMonitor: true
+  SaveLocalMetadata: false
