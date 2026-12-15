@@ -53,6 +53,12 @@ identity_groups:
   # certificate; hosts map roles to local accounts in /etc/ssh/auth_principals/<account>.
   # ssh-admins → `ansible` on pve, `zmynx` on the CA host (plan Phase 4, decision D8).
   - {name: ssh-admins, members: [lior]}
+  # Raw (non-Caddy) Defguard VPN access, gated per target by vars/defguard_config.yaml static rules:
+  # kubernetes-admins → K8s API VIP :6443, proxmox-admins → Proxmox UI :8006 (ssh-admins → SSH :22).
+  - {name: kubernetes-users, members: []}
+  - {name: kubernetes-admins, members: [lior]}
+  - {name: proxmox-users, members: []}
+  - {name: proxmox-admins, members: [lior]}
 
 # LLDAP-only accounts for machines (LDAP bind users). Not mirrored to Defguard.
 # `groups` may name LLDAP built-ins (lldap_strict_readonly, lldap_password_manager, lldap_admin)

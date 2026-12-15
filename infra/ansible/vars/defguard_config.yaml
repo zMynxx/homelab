@@ -44,8 +44,23 @@ defguard_config_locations:
     client_mtu: null
     keepalive_interval: 25
     peer_disconnect_threshold: 300
-    # Split tunnel: only Caddy and the tunnel address (DNS) go through the VPN
-    allowed_ips: [192.168.30.1/32, 192.168.40.1/32]
+    # Split tunnel: only Caddy, the tunnel address (DNS) and the raw-access targets (static
+    # rules below: pve, LXCs, K8s API VIP) go through the VPN
+    allowed_ips:
+      - 192.168.30.1/32
+      - 192.168.40.1/32
+      - 192.168.30.50/32
+      - 192.168.30.60/32
+      - 192.168.30.61/32
+      - 192.168.30.62/32
+      - 192.168.30.63/32
+      - 192.168.30.64/32
+      - 192.168.30.65/32
+      - 192.168.30.66/32
+      - 192.168.30.67/32
+      - 192.168.30.68/32
+      - 192.168.30.69/32
+      - 192.168.30.99/32
     allowed_ips_from_acl: false
     dns: [192.168.40.1, opnsense.internal]
     # ACLs on, default deny: the firewall rules below open the allowed destinations
@@ -93,6 +108,21 @@ defguard_config_acl_destinations:
     addresses: [192.168.30.1]
     ports: [443]
     protocols: [tcp]
+  # Raw (non-Caddy) targets for the static rules below
+  K8s API:                          # kube-apiserver on the control-plane VIP (kubectl)
+    addresses: [192.168.30.99]
+    ports: [6443]
+    protocols: [tcp]
+  Proxmox UI:
+    addresses: [192.168.30.50]
+    ports: [8006]
+    protocols: [tcp]
+  SSH:                              # pve + the LXCs on VLAN30 (.60-.69)
+    addresses: [192.168.30.50, 192.168.30.60, 192.168.30.61, 192.168.30.62, 192.168.30.63,
+                192.168.30.64, 192.168.30.65, 192.168.30.66, 192.168.30.67, 192.168.30.68,
+                192.168.30.69]
+    ports: [22]
+    protocols: [tcp]
 
 # Reusable address/port sets (none yet)
 defguard_config_acl_aliases: {}
@@ -123,8 +153,21 @@ defguard_config_vpn_apps: >-
      | select('in', identity_groups | map(attribute='name') | map('regex_replace', '-(users|admins)$', '') | list)
      | list }}
 
-# Hand-written rules (rare); generated app rules are merged in below
-defguard_config_acl_static_rules: {}
+# Hand-written rules for raw (non-Caddy) access, one per target and limited to its admin group
+# (vars/identities.yaml); generated app rules are merged in below
+defguard_config_acl_static_rules:
+  kubernetes:
+    locations: [homelab]
+    allowed_groups: [kubernetes-admins]
+    destinations: [DNS, K8s API]
+  proxmox:
+    locations: [homelab]
+    allowed_groups: [proxmox-admins]
+    destinations: [DNS, Proxmox UI]
+  ssh:
+    locations: [homelab]
+    allowed_groups: [ssh-admins]
+    destinations: [DNS, SSH]
 
 defguard_config_acl_rules: >-
   {{ dict(defguard_config_vpn_apps

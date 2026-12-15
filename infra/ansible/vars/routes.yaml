@@ -43,8 +43,10 @@ caddy_routes:
       - 192.168.30.0/24
 
   # oauth2-proxy in LXC 102 (sign-in endpoint for all SSO routes)
+  # vpn: VPN clients of `sso: true` routes (argocd) are redirected here to sign in.
   - host: oauth2proxy
     upstream: http://192.168.30.62:4180
+    vpn: true
 
   # Zot UI/API in LXC 103 with native Keycloak OIDC (zot logs users in itself, so no
   # oauth2-proxy here). Registry clients (Talos mirrors, docker) use
@@ -90,6 +92,7 @@ caddy_routes:
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
+    vpn: true
 
   # Hubble UI and Kiali in the cluster, through the Istio ingress gateway (LB 192.168.30.201,
   # VirtualServices hubble.<domain> / kiali.<domain>). Login: oauth2-proxy forward_auth.
@@ -104,6 +107,7 @@ caddy_routes:
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard
     upstream: localhost:3000
+    vpn: true
     # sso: true
     # oauth2_upstream: http://192.168.30.204:4180
     # oauth2_cookie: _oauth2_proxy_adguard
