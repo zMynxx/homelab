@@ -1,0 +1,148 @@
+# {{ ansible_managed }}
+# Secrets (WireGuard key/address) come from .env, which holds the only copy; never inline them.
+name: media
+
+services:
+  gluetun:
+    image: {{ media_images.gluetun }}
+    container_name: gluetun
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: "{{ media_tz }}"
+      VPN_SERVICE_PROVIDER: mullvad
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY: ${WIREGUARD_PRIVATE_KEY}
+      WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES}
+      SERVER_COUNTRIES: "{{ media_vpn_server_countries | join(',') }}"
+      VPN_PORT_FORWARDING: "off"
+      # Anything not through the tunnel is dropped, except these networks (WebUI replies to
+      # Caddy, Sonarr/Radarr talking to qBittorrent) and the WebUI port coming in
+      FIREWALL_OUTBOUND_SUBNETS: "{{ (media_lan_subnets + [media_compose_subnet]) | join(',') }}"
+      FIREWALL_INPUT_PORTS: "{{ media_ports.qbittorrent }}"
+    ports:
+      # qBittorrent's WebUI: it shares this container's network namespace
+      - "{{ media_ports.qbittorrent }}:{{ media_ports.qbittorrent }}"
+    volumes:
+      - ./gluetun:/gluetun
+
+  qbittorrent:
+    image: {{ media_images.qbittorrent }}
+    container_name: qbittorrent
+    restart: unless-stopped
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    environment:
+      PUID: "{{ media_puid }}"
+      PGID: "{{ media_pgid }}"
+      TZ: "{{ media_tz }}"
+      WEBUI_PORT: "{{ media_ports.qbittorrent }}"
+    volumes:
+      - ./qbittorrent:/config
+      - {{ media_data_dir }}:{{ media_data_dir }}
+
+  sonarr:
+    image: {{ media_images.sonarr }}
+    container_name: sonarr
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_puid }}"
+      PGID: "{{ media_pgid }}"
+      TZ: "{{ media_tz }}"
+    ports:
+      - "{{ media_ports.sonarr }}:8989"
+    volumes:
+      - ./sonarr:/config
+      - {{ media_data_dir }}:{{ media_data_dir }}
+
+  radarr:
+    image: {{ media_images.radarr }}
+    container_name: radarr
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_puid }}"
+      PGID: "{{ media_pgid }}"
+      TZ: "{{ media_tz }}"
+    ports:
+      - "{{ media_ports.radarr }}:7878"
+    volumes:
+      - ./radarr:/config
+      - {{ media_data_dir }}:{{ media_data_dir }}
+
+  prowlarr:
+    image: {{ media_images.prowlarr }}
+    container_name: prowlarr
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_puid }}"
+      PGID: "{{ media_pgid }}"
+      TZ: "{{ media_tz }}"
+    ports:
+      - "{{ media_ports.prowlarr }}:9696"
+    volumes:
+      - ./prowlarr:/config
+
+  bazarr:
+    image: {{ media_images.bazarr }}
+    container_name: bazarr
+    restart: unless-stopped
+    # Starts as root to fix /config ownership and drops to PUID:PGID itself (no `user:`)
+    environment:
+      PUID: "{{ media_puid }}"
+      PGID: "{{ media_pgid }}"
+      TZ: "{{ media_tz }}"
+    ports:
+      - "{{ media_ports.bazarr }}:6767"
+    volumes:
+      - ./bazarr:/config
+      - {{ media_data_dir }}:{{ media_data_dir }}
+    # Hardened posture from the Bazarr+ docs
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+
+  seerr:
+    image: {{ media_images.seerr }}
+    container_name: seerr
+    restart: unless-stopped
+    init: true
+    # Runs as the image's `node` user (uid 1000); ./seerr must be owned by it
+    environment:
+      TZ: "{{ media_tz }}"
+      PORT: "{{ media_ports.seerr }}"
+    ports:
+      - "{{ media_ports.seerr }}:{{ media_ports.seerr }}"
+    volumes:
+      - ./seerr:/app/config
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:{{ media_ports.seerr }}/api/v1/settings/public || exit 1
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+      retries: 3
+    security_opt:
+      - no-new-privileges
+    cap_drop:
+      - ALL
+
+networks:
+  default:
+    name: media
+    driver: bridge
+    ipam:
+      config:
+        - subnet: {{ media_compose_subnet }}

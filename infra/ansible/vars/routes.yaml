@@ -89,6 +89,39 @@ caddy_routes:
     upstream: http://192.168.30.69:8080
     vpn: true
 
+  # Media stack in LXC 114 (Docker Compose, roles/media). Sonarr, Radarr, Prowlarr, Bazarr+ and
+  # the qBittorrent WebUI have their own login disabled: oauth2-proxy forward_auth (Keycloak,
+  # group media-admins) is the only gate. qBittorrent's WebUI is published by gluetun
+  # (VPN kill switch). Seerr keeps its own accounts (Jellyfin) and needs no SSO.
+  - host: sonarr
+    upstream: http://192.168.30.70:8989
+    sso: true
+    vpn: true
+
+  - host: radarr
+    upstream: http://192.168.30.70:7878
+    sso: true
+    vpn: true
+
+  - host: prowlarr
+    upstream: http://192.168.30.70:9696
+    sso: true
+    vpn: true
+
+  - host: bazarr
+    upstream: http://192.168.30.70:6767
+    sso: true
+    vpn: true
+
+  - host: qbt
+    upstream: http://192.168.30.70:8080
+    sso: true
+    vpn: true
+
+  - host: seerr
+    upstream: http://192.168.30.70:5055
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

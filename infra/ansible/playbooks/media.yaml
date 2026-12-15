@@ -1,0 +1,86 @@
+---
+# Media stack in LXC 114 (created by the community script `docker` via just ansible-lxc).
+# Play 1 (pve): the dpool/media ZFS dataset, its directory tree, and the CT's /data bind mount
+# and tun device (roles/proxmox_lxc only creates CTs, so those are set here). Play 2 (in the
+# CT): the Docker Compose stack (roles/media).
+- name: Media dataset and CT 114 mounts
+  hosts: pve
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../roles/media/defaults/main.yaml   # shared with play 2: dataset, owner, data dir
+  vars:
+    media_ctid: "{{ hostvars['media'].proxmox_vmid }}"
+  tasks:
+    # One dataset for torrents and media, so hardlinks work. 1M records suit large video files.
+    - name: Create the media dataset
+      community.general.zfs:
+        name: "{{ media_pve_dataset }}"
+        state: present
+        extra_zfs_properties:
+          mountpoint: "{{ media_pve_data_dir }}"
+          recordsize: 1M
+          compression: zstd
+          atime: "off"
+
+    # Owned by the CT's uid/gid 1000 as the host sees them (unprivileged CT id map)
+    - name: Create the directory tree
+      ansible.builtin.file:
+        path: "{{ media_pve_data_dir }}/{{ item }}"
+        state: directory
+        owner: "{{ media_pve_owner }}"
+        group: "{{ media_pve_group }}"
+        mode: "0775"
+      loop: "{{ ['.'] + media_data_subdirs }}"
+
+    - name: Read the CT config
+      ansible.builtin.command: pct config {{ media_ctid }}
+      register: media_pct_config
+      changed_when: false
+      check_mode: false
+
+    - name: Bind-mount the dataset at {{ media_data_dir }}
+      ansible.builtin.command: pct set {{ media_ctid }} -mp0 {{ media_pve_data_dir }},mp={{ media_data_dir }}
+      when: media_pct_config.stdout is not search('(?m)^mp0:')
+      register: media_mount
+      changed_when: true
+
+    - name: Pass /dev/net/tun through (gluetun)
+      ansible.builtin.command: pct set {{ media_ctid }} -dev0 /dev/net/tun
+      when: media_pct_config.stdout is not search('(?m)^dev0:')
+      register: media_dev_tun
+      changed_when: true
+
+    - name: Check whether the CT is running
+      ansible.builtin.command: pct status {{ media_ctid }}
+      register: media_pct_status
+      changed_when: false
+      check_mode: false
+
+    # New mounts and devices only take effect on a fresh start
+    - name: Restart the CT to apply the changes
+      ansible.builtin.command: pct reboot {{ media_ctid }}
+      when:
+        - media_mount is changed or media_dev_tun is changed
+        - "'status: running' in media_pct_status.stdout"
+      changed_when: true
+
+    - name: Start the CT
+      ansible.builtin.command: pct start {{ media_ctid }}
+      when: "'status: running' not in media_pct_status.stdout"
+      changed_when: true
+
+    - name: Wait for the CT network (DHCP lease + default route)
+      ansible.builtin.command: pct exec {{ media_ctid }} -- ip -4 route show default
+      register: media_route
+      until: media_route.stdout | length > 0
+      retries: 60
+      delay: 3
+      changed_when: false
+      when: not ansible_check_mode
+
+- name: Media stack
+  hosts: media
+  gather_facts: false
+  roles:
+    - media
