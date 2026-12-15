@@ -58,6 +58,10 @@
         issuer acme {
             dir {{ caddy_route_acme_dir }}
             trusted_roots {{ caddy_route_tinyca_root }}
+            # Caddy's HTTP port is 8880; port 80 on OPNsense is the GUI redirect, so http-01
+            # can never pass. After one failed tls-alpn-01 (e.g. DNS not yet published),
+            # CertMagic kept retrying only http-01 and the site never got a certificate.
+            disable_http_challenge
         }
     }
 }
