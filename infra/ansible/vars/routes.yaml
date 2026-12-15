@@ -8,6 +8,10 @@
 #
 # Fields: host, upstream, state (present|absent)
 #   sso: true            oauth2-proxy forward_auth with cookie pre-check
+#   sso_groups           (needs sso: true) non-empty list of Keycloak groups; forward_auth calls
+#                        /oauth2/auth?allowed_groups=<g1,g2>, so oauth2-proxy answers 403 unless the
+#                        user is in ANY of them. Without it every group admitted to the shared
+#                        oauth2-proxy client (vars/keycloak.yaml) may open the route.
 #   oauth2_upstream      override the shared oauth2-proxy (default 192.168.30.62:4180, LXC 102)
 #   oauth2_cookie        override the cookie name (default _oauth2_proxy_homelab)
 #   oauth2_local: true   serve /oauth2/* on this host and sign in here (dedicated proxy)
@@ -96,26 +100,31 @@ caddy_routes:
   - host: sonarr
     upstream: http://192.168.30.70:8989
     sso: true
+    sso_groups: [media-admins]
     vpn: true
 
   - host: radarr
     upstream: http://192.168.30.70:7878
     sso: true
+    sso_groups: [media-admins]
     vpn: true
 
   - host: prowlarr
     upstream: http://192.168.30.70:9696
     sso: true
+    sso_groups: [media-admins]
     vpn: true
 
   - host: bazarr
     upstream: http://192.168.30.70:6767
     sso: true
+    sso_groups: [media-admins]
     vpn: true
 
   - host: qbt
     upstream: http://192.168.30.70:8080
     sso: true
+    sso_groups: [media-admins]
     vpn: true
 
   - host: seerr
@@ -131,6 +140,7 @@ caddy_routes:
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
+    sso_groups: [argocd-users, argocd-admins]
     vpn: true
 
   # Hubble UI and Kiali in the cluster, through the Istio ingress gateway (LB 192.168.30.201,
@@ -138,10 +148,12 @@ caddy_routes:
   - host: hubble
     upstream: 192.168.30.201:80
     sso: true
+    sso_groups: [hubble-users, hubble-admins]
 
   - host: kiali
     upstream: 192.168.30.201:80
     sso: true
+    sso_groups: [kiali-users, kiali-admins]
 
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard
