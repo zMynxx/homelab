@@ -11,6 +11,7 @@ opnsense_plugins:
   - os-crowdsec
   - os-ddclient
   - os-ntopng
+  - os-openid-connect      # third-party, installed by playbooks/opnsense-oidc.yaml (pinned release)
   - os-q-feeds-connector
   - os-redis
   - os-speedtest-community
@@ -19,8 +20,10 @@ opnsense_plugins:
 # Plugins that must NOT be installed (removed with OPNsense's firmware remove script)
 opnsense_plugins_absent:
   - os-isc-dhcp            # replaced by dnsmasq (vars/dhcp.yaml)
-# Installed plugins OPNsense never registers (their metadata lists themselves as a conflict)
+# Installed plugins OPNsense never registers (their metadata lists themselves as a conflict, or
+# the package ships no /usr/local/opnsense/version metadata at all)
 opnsense_plugins_unregistered:
+  - os-openid-connect
   - os-speedtest-community
 
 # CrowdSec (Services → CrowdSec → Settings)

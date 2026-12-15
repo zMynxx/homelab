@@ -1,0 +1,26 @@
+---
+# The plugin matches the `groups` claim against local group names, so these carry the Keycloak
+# group names. Only name, description, scope and privileges are set; `member` is never listed
+# (the plugin owns it), and other groups (admins, …) are not touched.
+- name: Build the group items
+  ansible.builtin.set_fact:
+    opnsense_oidc_group_items: >-
+      {%- set out = [] -%}
+      {%- for g in opnsense_oidc_groups -%}
+      {%-   set _ = out.append({'name': g.name, 'description': g.description, 'scope': 'user',
+                                'priv': g.priv | sort | join(',')}) -%}
+      {%- endfor -%}{{ out }}
+
+- name: Local groups
+  ansible.builtin.include_role:
+    name: opnsense_model
+  vars:
+    opnsense_model_spec:
+      class: OPNsense\Auth\Group
+      collections:
+        - path: group
+          key: [name]
+          exclusive: false
+          items: "{{ opnsense_oidc_group_items }}"
+    # Same as the GUI after saving a group (creates the system group)
+    opnsense_model_reload: "{{ opnsense_oidc_groups | map(attribute='name') | map('regex_replace', '^', 'auth sync group ') | list }}"

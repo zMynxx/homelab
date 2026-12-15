@@ -1,0 +1,69 @@
+---
+# Keycloak login for the OPNsense web GUI (playbooks/opnsense-oidc.yaml → roles/opnsense_oidc).
+# Third-party plugin (not in the OPNsense repository): https://github.com/jpawlowski/opnsense-openid-connect
+# Client: vars/keycloak.yaml (opnsense). Local username/password login and root stay as break-glass.
+# Values are plugin settings as stored in config.xml ("1" = on for checkboxes).
+
+# Release pin. Bump all four together: release page → assets (.pkg, .pkg.sha256) → attestation commit.
+# A newer beta needs the old one removed first; the role does that when the installed version differs.
+opnsense_oidc_package: os-openid-connect
+opnsense_oidc_version: 1.0.0.beta5        # pkg version of release v1.0.0-beta5 (amd64, abi *)
+opnsense_oidc_pkg_url: https://github.com/jpawlowski/opnsense-openid-connect/releases/download/v1.0.0-beta5/os-openid-connect-1.0.0.beta5.pkg
+opnsense_oidc_pkg_sha256: 4b222b0de4ff9523cf3c86b23e984507e21c9a92a02bafe7cc01e406a41b117c
+# `gh attestation verify` on the controller (skipped with a message when gh is missing or not logged in)
+opnsense_oidc_attestation:
+  repo: jpawlowski/opnsense-openid-connect
+  signer_workflow: jpawlowski/opnsense-openid-connect/.github/workflows/build.yml
+  source_ref: refs/tags/v1.0.0-beta5
+  source_digest: e7f5f7b3ed0dc6d71463bd7cbc08d65cbc794e12
+
+# Show the Keycloak button on the login page. Keep false until System → Access → Servers →
+# Keycloak → Test sign-in works, then set true and re-run `just ansible-opnsense-oidc`.
+opnsense_oidc_offer_on_login: true
+
+opnsense_oidc_server_name: Keycloak
+# Application code: ends the callback /api/openidconnect/auth/callback/<code> registered in Keycloak
+opnsense_oidc_app_code: opnsense
+opnsense_oidc_issuer: "https://keycloak.{{ homelab_domain }}/realms/homelab"
+opnsense_oidc_client_id: opnsense
+# Pushed to Keycloak by roles/keycloak (vars/keycloak.yaml)
+opnsense_oidc_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[opnsense_oidc_client_id] }}"
+# The GUI is reached through Caddy (vars/routes.yaml `firewall`), not on its native :8443, so the
+# accepted origin is set explicitly (Custom origins) instead of following the WebGUI settings
+opnsense_oidc_webgui_origin: "https://firewall.{{ homelab_domain }}"
+
+# Who may sign in. Keycloak admits only opnsense-users / opnsense-admins to the client (gate
+# flow), so first-login accounts are created for exactly those people. They are matched by exact
+# local username (the Keycloak preferred_username, e.g. lior.dux); verified e-mail matching is
+# off. Existing local users (zMynx, ansible, root) are never claimed unless named identically.
+opnsense_oidc_create_users: true
+opnsense_oidc_admission: username          # strict | approval | username | verified_email | either
+# The `groups` claim names local groups directly (no renaming), so the local groups carry the
+# Keycloak group names. Only these may be granted or withdrawn by Keycloak; `admins`, root and
+# the rest stay local. New accounts start in opnsense-users; the claim then adds opnsense-admins.
+opnsense_oidc_group_claim: groups
+opnsense_oidc_default_groups: [opnsense-users]
+opnsense_oidc_scopes: [openid, email, profile, groups]
+# Lobby → Log Out also ends the Keycloak SSO session (profile default for Keycloak)
+opnsense_oidc_logout_menu: true
+
+# Local groups the claim maps to (System → Access → Groups). Created/updated here; members are
+# owned by Keycloak and never touched. OPNsense has no read-only role: opnsense-users gets the
+# dashboard, health, traffic graph and log viewers only, no settings pages. Review before use.
+opnsense_oidc_groups:
+  - name: opnsense-admins
+    description: Keycloak opnsense-admins, full GUI (managed by Ansible)
+    priv: [page-all]
+  - name: opnsense-users
+    description: Keycloak opnsense-users, dashboard, health and logs only (managed by Ansible)
+    priv:
+      - page-system-login-logout            # Lobby: Dashboard
+      - page-diagnostics-health
+      - page-status-trafficgraph
+      - page-diagnostics-logs-system
+      - page-diagnostics-logs-firewall-dynamic
+      - page-diagnostics-logs-firewall-plain
+      - page-diagnostics-logs-firewall-summary
+
+# The firewall fetches the issuer's discovery document itself; refuse to save the server when it can't
+opnsense_oidc_check_issuer: true

@@ -7,6 +7,8 @@
 #                                               gives them the client role `access` and binds a
 #                                               browser flow that denies everyone else, also for
 #                                               users already signed in to Keycloak through another app
+#   pkce (optional)                             true enforces PKCE S256
+#   attributes (optional)                       extra client attributes (string values), merged over the role's own
 # The client secret is generated in inventory/host_vars/keycloak/secrets.sops.yaml
 # (keycloak_secret_client_secrets.<client_id>) and pushed to Keycloak; apps read it from there.
 keycloak_clients:
@@ -51,6 +53,13 @@ keycloak_clients:
       - https://vpn.ezgateway.net/openid/callback
       - https://vpn.ezgateway.net/openid/mfa/callback
     access_groups: [defguard-users, defguard-admins]
+  # Proxmox VE web UI (pve): the `keycloak` OpenID realm, configured by roles/pve_oidc. PVE sends
+  # its own origin as the redirect URL, so both the IP and the DNS name are registered.
+  - client_id: proxmox
+    name: Proxmox VE
+    root_url: https://pve.opnsense.internal:8006
+    redirect_uris: [https://192.168.30.50:8006, https://pve.opnsense.internal:8006]
+    access_groups: [proxmox-users, proxmox-admins]
 
   # TinyCA step-ca OIDC provisioner. Confidential, not public: step-ca itself performs the
   # code exchange (the `step` CLI only relays the code), so the secret lives in ca.json on
@@ -63,3 +72,21 @@ keycloak_clients:
     root_url: http://127.0.0.1:10000
     redirect_uris: [http://127.0.0.1:10000]
     access_groups: [step-ca-users, step-ca-admins]
+
+  # OPNsense web GUI behind Caddy (firewall.<domain>): the os-openid-connect plugin, configured by
+  # roles/opnsense_oidc (vars/opnsense_oidc.yaml). `opnsense` in the callback path is its application
+  # code. PKCE S256 is enforced (the plugin always sends it). The plugin binds the code exchange to a
+  # DPoP proof key whenever Keycloak advertises ES256 and refuses a Bearer token, so the client must
+  # issue DPoP-bound access tokens (without the attribute the exchange fails).
+  # Post-logout returns ("##"-separated, replaces the default "+" = redirect URIs): the GUI root
+  # after Lobby → Log Out, and logouttestcallback after the server page's Test sign-in.
+  - client_id: opnsense
+    name: OPNsense
+    pkce: true
+    attributes:
+      dpop.bound.access.tokens: "true"
+      post.logout.redirect.uris: >-
+        https://firewall.opnsense.internal/##https://firewall.opnsense.internal/api/openidconnect/auth/logouttestcallback/opnsense
+    root_url: https://firewall.opnsense.internal
+    redirect_uris: [https://firewall.opnsense.internal/api/openidconnect/auth/callback/opnsense]
+    access_groups: [opnsense-users, opnsense-admins]

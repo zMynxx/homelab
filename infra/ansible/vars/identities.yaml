@@ -51,8 +51,8 @@ identity_groups:
   # Watch + request: may sign in to Jellyfin (LDAP login, roles/jellyfin) and, over the VPN, reach
   # it. media-admins also sign in to Jellyfin, as Jellyfin admins.
   - {name: media-users, members: []}
-  # OPNsense web GUI (os-openid-connect plugin, vars/opnsense_oidc.yaml in feat/keycloak-pve-opnsense):
-  # already live in LLDAP; listed here so this branch's reconcile doesn't delete them
+  # OPNsense web GUI (os-openid-connect plugin, vars/opnsense_oidc.yaml): the group names are also the
+  # local OPNsense group names the `groups` claim maps to
   - {name: opnsense-users, members: []}
   - {name: opnsense-admins, members: [lior]}
   # TinyCA (step-ca): may obtain short-lived SSH and X.509 certificates through the

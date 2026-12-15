@@ -67,6 +67,14 @@ ansible-lldap *ARGS:
 ansible-keycloak *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/keycloak.yaml --diff {{ARGS}}
 
+# Configure the Keycloak OpenID realm + group ACLs on the Proxmox web UI (run ansible-keycloak first; root@pam stays)
+ansible-pve-oidc *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/pve-oidc.yaml --diff {{ARGS}}
+
+# Install the os-openid-connect plugin + Keycloak login on the OPNsense web GUI (run ansible-keycloak and ansible-unbound first; local login stays; use --check to preview)
+ansible-opnsense-oidc *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/opnsense-oidc.yaml {{ARGS}}
+
 # Trust TinyCA SSH user certificates on sshd hosts (pve, Debian): user CA + principals per account
 ansible-ssh-ca *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ssh-ca.yaml --diff {{ARGS}}

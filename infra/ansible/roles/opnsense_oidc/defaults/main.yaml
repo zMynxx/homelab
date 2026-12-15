@@ -1,0 +1,6 @@
+---
+# Plugin pins, server settings and groups: vars/opnsense_oidc.yaml (loaded by the playbook)
+opnsense_oidc_helper: /tmp/ansible-opnsense-oidc-server.php
+opnsense_oidc_pkg_path: "/tmp/{{ opnsense_oidc_package }}-{{ opnsense_oidc_version }}.pkg"
+# false = plan only for the server entry
+opnsense_oidc_apply: true
