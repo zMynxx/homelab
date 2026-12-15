@@ -17,6 +17,8 @@
 #   oauth2_local: true   serve /oauth2/* on this host and sign in here (dedicated proxy)
 #   tls_skip_verify      skip upstream TLS verification
 #   tls_server_name      SNI/hostname sent to an HTTPS upstream
+#   preserve_host: true  send the client's Host to an HTTPS upstream (tls_skip_verify/tls_server_name
+#                        routes only) instead of the upstream address
 #   allowed_cidrs        list of client networks allowed (default: LAN, VLAN10, VLAN30)
 #   vpn: true            also allow Defguard VPN clients (192.168.40.0/24) and give them a
 #                        DNS answer (vars/adguard.yaml adguard_vlans `hosts: vpn`)
@@ -26,6 +28,8 @@ caddy_routes:
   - host: firewall
     upstream: https://127.0.0.1:8443
     tls_skip_verify: true
+    # os-openid-connect builds the callback origin from Host (vars/opnsense_oidc.yaml)
+    preserve_host: true
     allowed_cidrs:
       - 192.168.10.0/24
       - 192.168.30.0/24

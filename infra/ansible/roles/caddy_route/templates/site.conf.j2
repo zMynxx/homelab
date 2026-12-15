@@ -43,6 +43,10 @@
 {% endif %}
 {% if route.tls_skip_verify | default(false) or route.tls_server_name is defined %}
         reverse_proxy {{ route.upstream }} {
+{% if route.preserve_host | default(false) %}
+            # Caddy rewrites Host to the upstream address for HTTPS upstreams
+            header_up Host {host}
+{% endif %}
             transport http {
 {% if route.tls_skip_verify | default(false) %}
                 tls_insecure_skip_verify

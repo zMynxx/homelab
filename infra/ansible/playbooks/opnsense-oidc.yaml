@@ -1,0 +1,15 @@
+---
+# Keycloak login for the OPNsense web GUI via the third-party os-openid-connect plugin
+# (vars/opnsense_oidc.yaml): installs the pinned release, creates the opnsense-admins/-users local
+# groups and the Keycloak server entry. Local login and root stay as break-glass.
+# Order: `just ansible-lldap`, `just ansible-keycloak` (client `opnsense`, its secret), `just ansible-unbound`
+# (the firewall must resolve keycloak.<domain> to Caddy), then this. The button on the login page
+# stays off until opnsense_oidc_offer_on_login is set to true.
+- name: OpenID Connect login for the OPNsense web GUI
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars_files:
+    - ../vars/opnsense_oidc.yaml
+  roles:
+    - opnsense_oidc

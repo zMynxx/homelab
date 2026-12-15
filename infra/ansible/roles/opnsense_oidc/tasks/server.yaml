@@ -1,0 +1,138 @@
+---
+# The Keycloak entry in System → Access → Servers. Core stores these as flat <authserver> entries
+# (no MVC model/API), so files/opnsense_oidc_server.php does what the Save button does: the plugin's
+# validators, then Config::save() with a backup. Only the fields below are set; identity bindings
+# the plugin keeps on the entry (openidconnect_subject_bindings) are left alone.
+- name: Skip the server entry while the plugin is not installed (check mode)
+  ansible.builtin.debug:
+    msg: "{{ opnsense_oidc_package }} is not installed yet: the server entry is planned on the first real run"
+  when: not opnsense_oidc_present
+
+- name: Keycloak authentication server
+  when: opnsense_oidc_present
+  vars:
+    opnsense_oidc_server_spec:
+      type: openidconnect
+      name: "{{ opnsense_oidc_server_name }}"
+      secret: [openidconnect_client_secret]
+      fields:
+        openidconnect_enabled: "{{ '1' if opnsense_oidc_offer_on_login | bool else '0' }}"
+        openidconnect_app_code: "{{ opnsense_oidc_app_code }}"
+        openidconnect_provider_profile: keycloak
+        openidconnect_provider_url: "{{ opnsense_oidc_issuer }}"
+        openidconnect_client_id: "{{ opnsense_oidc_client_id }}"
+        openidconnect_client_secret: "{{ opnsense_oidc_client_secret }}"
+        openidconnect_username_claim: preferred_username
+        openidconnect_scopes: "{{ opnsense_oidc_scopes | join(',') }}"
+        # Only verified e-mail addresses may ever match an account, and only in the admission modes that look at e-mail
+        openidconnect_email_match: verified
+        openidconnect_bootstrap_mode: "{{ opnsense_oidc_admission }}"
+        openidconnect_create_users: "{{ '1' if opnsense_oidc_create_users | bool else '0' }}"
+        openidconnect_default_groups: "{{ opnsense_oidc_default_groups | join(',') }}"
+        openidconnect_allow_root: "0"
+        openidconnect_group_claim: "{{ opnsense_oidc_group_claim }}"
+        openidconnect_assignable_groups: "{{ opnsense_oidc_groups | map(attribute='name') | sort | join(',') }}"
+        openidconnect_allow_all_groups: "0"
+        openidconnect_origin_policy: custom
+        openidconnect_redirect_urls: "{{ opnsense_oidc_webgui_origin }}"
+        openidconnect_standard_https_port: "0"
+        openidconnect_tls_offloading: "0"
+        openidconnect_max_age: "14400"
+        openidconnect_logout_menu: "{{ '1' if opnsense_oidc_logout_menu | bool else '0' }}"
+        openidconnect_debug: "0"
+  block:
+    # OPNsense resolves keycloak.<domain> to the LXC itself (dnsmasq lease) unless vars/unbound.yaml
+    # overrides it to Caddy; the LXC only speaks plain HTTP on :8080
+    - name: Check that the firewall can fetch the issuer's discovery document
+      ansible.builtin.command:
+        argv: [curl, --silent, --show-error, --fail, --max-time, "10", --output, /dev/null,
+               "{{ opnsense_oidc_issuer }}/.well-known/openid-configuration"]
+      changed_when: false
+      check_mode: false
+      when: opnsense_oidc_check_issuer | bool
+
+    - name: Install the server helper
+      ansible.builtin.copy:
+        src: opnsense_oidc_server.php
+        dest: "{{ opnsense_oidc_helper }}"
+        owner: root
+        group: wheel
+        mode: "0600"
+      check_mode: false
+      changed_when: false  # temporary helper, not a config change
+
+    - name: Plan the server entry
+      ansible.builtin.command:
+        cmd: php {{ opnsense_oidc_helper }}
+        chdir: /usr/local/opnsense/mvc
+        stdin: "{{ opnsense_oidc_server_spec | combine({'apply': false}) | to_json }}"
+      register: opnsense_oidc_plan
+      changed_when: false
+      failed_when: opnsense_oidc_plan.rc not in [0, 1]
+      check_mode: false
+      no_log: true   # the spec carries the client secret
+
+    - name: Parse the plan
+      ansible.builtin.set_fact:
+        opnsense_oidc_result: "{{ opnsense_oidc_plan.stdout | from_json }}"
+
+    - name: Refuse invalid settings
+      ansible.builtin.assert:
+        that: opnsense_oidc_result.errors | length == 0
+        fail_msg: "OPNsense validation failed: {{ opnsense_oidc_result.errors }}"
+        quiet: true
+
+    - name: Show planned changes
+      ansible.builtin.debug:
+        msg: "{{ opnsense_oidc_result.changes }}"
+      when: opnsense_oidc_result.changes | length > 0
+
+    - name: Save the server entry (OPNsense keeps a config.xml backup)
+      ansible.builtin.command:
+        cmd: php {{ opnsense_oidc_helper }}
+        chdir: /usr/local/opnsense/mvc
+        stdin: "{{ opnsense_oidc_server_spec | combine({'apply': true}) | to_json }}"
+      changed_when: true
+      no_log: true
+      when:
+        - opnsense_oidc_result.changes | length > 0
+        - opnsense_oidc_apply | bool
+        - not ansible_check_mode
+
+    - name: Plan again after saving
+      ansible.builtin.command:
+        cmd: php {{ opnsense_oidc_helper }}
+        chdir: /usr/local/opnsense/mvc
+        stdin: "{{ opnsense_oidc_server_spec | combine({'apply': false}) | to_json }}"
+      register: opnsense_oidc_replan
+      changed_when: false
+      failed_when: opnsense_oidc_replan.rc not in [0, 1]
+      check_mode: false
+      no_log: true
+      when:
+        - opnsense_oidc_result.changes | length > 0
+        - opnsense_oidc_apply | bool
+        - not ansible_check_mode
+
+    - name: Check that the saved entry matches
+      ansible.builtin.assert:
+        that: (opnsense_oidc_replan.stdout | from_json).changes | length == 0
+        fail_msg: "The saved entry still differs: {{ (opnsense_oidc_replan.stdout | from_json).changes }}"
+        quiet: true
+      when: opnsense_oidc_replan is not skipped
+
+    - name: Remove the server helper
+      ansible.builtin.file:
+        path: "{{ opnsense_oidc_helper }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+
+    - name: Next step
+      ansible.builtin.debug:
+        msg: >-
+          Callback {{ opnsense_oidc_webgui_origin }}/api/openidconnect/auth/callback/{{ opnsense_oidc_app_code }}
+          is registered in Keycloak by `just ansible-keycloak`. Open System → Access → Servers →
+          {{ opnsense_oidc_server_name }} (as {{ opnsense_oidc_webgui_origin }}), run Test discovery and Test sign-in,
+          then set opnsense_oidc_offer_on_login: true in vars/opnsense_oidc.yaml and re-run.
+      when: not opnsense_oidc_offer_on_login | bool

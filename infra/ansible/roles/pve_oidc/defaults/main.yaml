@@ -1,0 +1,27 @@
+---
+# Keycloak login for the Proxmox VE web UI: an OpenID realm next to root@pam (kept as
+# break-glass; the new realm is never the default). Client: vars/keycloak.yaml (proxmox).
+pve_oidc_realm: keycloak
+pve_oidc_min_version: 8     # groups-claim / groups-autocreate / groups-overwrite need PVE >= 8.0
+pve_oidc_client_id: proxmox
+# Client secret from Keycloak's SOPS vars (pushed to the client by roles/keycloak)
+pve_oidc_client_key: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[pve_oidc_client_id] }}"
+pve_oidc_issuer_url: "https://keycloak.{{ homelab_domain }}/realms/homelab"
+# `pveum realm add|modify` options. PVE never returns client-key, so a rotated secret is only
+# pushed with -e pve_oidc_rotate_key=true.
+pve_oidc_options:
+  issuer-url: "{{ pve_oidc_issuer_url }}"
+  client-id: "{{ pve_oidc_client_id }}"
+  username-claim: preferred_username
+  autocreate: 1
+  scopes: openid email profile groups
+  groups-claim: groups
+  groups-autocreate: 1
+  groups-overwrite: 1
+  comment: Keycloak (managed by Ansible)
+pve_oidc_rotate_key: false
+# PVE names autocreated groups <claim group>-<realm>. They are created up front so the ACLs
+# exist before the first login. Keycloak only admits these two groups (access_groups).
+pve_oidc_acls:
+  - {group: proxmox-admins, role: Administrator}
+  - {group: proxmox-users, role: PVEAuditor}

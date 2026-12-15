@@ -24,6 +24,9 @@ unbound_dot_servers:
 # Host overrides for static hosts without DHCP leases. Exclusive: others are removed.
 unbound_host_overrides:
   - {hostname: turing, domain: opnsense.internal, server: 192.168.30.102, description: TuringPi2 BMC}
+  # The firewall itself fetches the Keycloak issuer (os-openid-connect, vars/opnsense_oidc.yaml). Its dnsmasq
+  # lease answer is the LXC (plain HTTP :8080); the issuer must be reached through Caddy on :443 (VLAN30 address)
+  - {hostname: keycloak, domain: opnsense.internal, server: 192.168.30.1, description: Keycloak via Caddy (OIDC issuer for the firewall)}
 
 # Query forwarding (Services → Unbound DNS → Query Forwarding): local names and reverse
 # zones go to dnsmasq (DHCP leases + static hosts, vars/dhcp.yaml). OPNsense adds

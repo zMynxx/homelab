@@ -1,0 +1,19 @@
+---
+# Order matters: the plugin must exist before its server type can be saved, and the local groups
+# before the server maps Keycloak groups onto them.
+- name: Require the Keycloak client secret
+  ansible.builtin.assert:
+    that: opnsense_oidc_client_id in hostvars['keycloak'].keycloak_secret_client_secrets
+    fail_msg: >-
+      keycloak_secret_client_secrets.{{ opnsense_oidc_client_id }} is missing in
+      inventory/host_vars/keycloak/secrets.sops.yaml; add it and run `just ansible-keycloak` to push it to Keycloak
+    quiet: true
+
+- name: Install the OpenID Connect plugin
+  ansible.builtin.include_tasks: install.yaml
+
+- name: Local groups for the Keycloak group claim
+  ansible.builtin.include_tasks: groups.yaml
+
+- name: Keycloak authentication server
+  ansible.builtin.include_tasks: server.yaml

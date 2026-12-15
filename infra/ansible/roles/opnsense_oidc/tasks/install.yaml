@@ -1,0 +1,130 @@
+---
+# The plugin is a release asset, not in the OPNsense repository. Pinned URL + sha256 are checked on
+# the controller, the build provenance too when gh is available; the file is then copied over and
+# `pkg add`ed. A different installed version is `pkg delete`d first (betas don't upgrade in place).
+# The package ships no /usr/local/opnsense/version metadata, so OPNsense never registers it as a
+# plugin: vars/security.yaml lists it in opnsense_plugins_unregistered.
+- name: Read the installed plugin version
+  ansible.builtin.command: pkg query '%v' {{ opnsense_oidc_package }}
+  register: opnsense_oidc_installed
+  changed_when: false
+  failed_when: opnsense_oidc_installed.rc not in [0, 1]   # 1 = not installed
+  check_mode: false
+
+- name: Install the plugin
+  when: opnsense_oidc_installed.stdout | trim != opnsense_oidc_version
+  block:
+    # Downloads are untrusted until verified: an own, new directory per run
+    - name: Create a download directory on the controller
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: os-openid-connect-
+      register: opnsense_oidc_download
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+
+    - name: Download the package (sha256 pinned)
+      ansible.builtin.get_url:
+        url: "{{ opnsense_oidc_pkg_url }}"
+        dest: "{{ opnsense_oidc_download.path }}/{{ opnsense_oidc_package }}.pkg"
+        checksum: "sha256:{{ opnsense_oidc_pkg_sha256 }}"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+
+    # Binds the bytes to the upstream repository, its release workflow and the tagged commit
+    - name: Look for an authenticated GitHub CLI on the controller
+      ansible.builtin.command: gh auth status
+      register: opnsense_oidc_gh
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Verify the build attestation
+      ansible.builtin.command:
+        argv:
+          - gh
+          - attestation
+          - verify
+          - "{{ opnsense_oidc_download.path }}/{{ opnsense_oidc_package }}.pkg"
+          - --repo
+          - "{{ opnsense_oidc_attestation.repo }}"
+          - --signer-workflow
+          - "{{ opnsense_oidc_attestation.signer_workflow }}"
+          - --source-ref
+          - "{{ opnsense_oidc_attestation.source_ref }}"
+          - --source-digest
+          - "{{ opnsense_oidc_attestation.source_digest }}"
+          - --deny-self-hosted-runners
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+      when: opnsense_oidc_gh.rc == 0
+
+    - name: Warn that the attestation was not verified
+      ansible.builtin.debug:
+        msg: >-
+          Build attestation NOT verified: gh is missing or not logged in on the controller (only the
+          pinned sha256 was checked). Install and `gh auth login`, or verify by hand:
+          gh attestation verify <pkg> -R {{ opnsense_oidc_attestation.repo }}
+          --signer-workflow {{ opnsense_oidc_attestation.signer_workflow }}
+      when: opnsense_oidc_gh.rc != 0
+
+    - name: Copy the package to the firewall
+      ansible.builtin.copy:
+        src: "{{ opnsense_oidc_download.path }}/{{ opnsense_oidc_package }}.pkg"
+        dest: "{{ opnsense_oidc_pkg_path }}"
+        owner: root
+        group: wheel
+        mode: "0600"
+
+    - name: Remove the other plugin version
+      ansible.builtin.command: pkg delete -y {{ opnsense_oidc_package }}
+      changed_when: true
+      when: opnsense_oidc_installed.rc == 0
+
+    - name: Add the plugin package
+      ansible.builtin.command: pkg add {{ opnsense_oidc_pkg_path }}
+      changed_when: true
+      when: not ansible_check_mode
+  always:
+    - name: Remove the package copy from the firewall
+      ansible.builtin.file:
+        path: "{{ opnsense_oidc_pkg_path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+
+    - name: Remove the download directory on the controller
+      ansible.builtin.file:
+        path: "{{ opnsense_oidc_download.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      when: opnsense_oidc_download.path is defined
+
+- name: Read the plugin version again
+  ansible.builtin.command: pkg query '%v' {{ opnsense_oidc_package }}
+  register: opnsense_oidc_after
+  changed_when: false
+  failed_when: opnsense_oidc_after.rc not in [0, 1]
+  check_mode: false
+
+- name: Check the plugin version
+  ansible.builtin.assert:
+    that: opnsense_oidc_after.stdout | trim == opnsense_oidc_version
+    fail_msg: "{{ opnsense_oidc_package }} is '{{ opnsense_oidc_after.stdout | trim }}', expected {{ opnsense_oidc_version }}"
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Remember whether the plugin is installed
+  ansible.builtin.set_fact:
+    opnsense_oidc_present: "{{ opnsense_oidc_after.stdout | trim | length > 0 }}"

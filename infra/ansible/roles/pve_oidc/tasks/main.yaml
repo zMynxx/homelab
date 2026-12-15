@@ -1,0 +1,117 @@
+---
+- name: Read the PVE version
+  ansible.builtin.command: pveversion
+  register: pve_oidc_version
+  changed_when: false
+  check_mode: false
+
+- name: Require PVE >= {{ pve_oidc_min_version }}
+  ansible.builtin.assert:
+    that: (pve_oidc_version.stdout | regex_search('pve-manager/(\\d+)', '\\1') | first | int) >= pve_oidc_min_version
+    fail_msg: "{{ pve_oidc_version.stdout }}: the OpenID groups options need PVE {{ pve_oidc_min_version }}.0 or newer"
+    quiet: true
+
+# PVE fetches the issuer's discovery document and JWKS itself. Keycloak is behind Caddy, whose
+# certificates come from the Homelab Root CA; roles/step_cli (playbooks/bootstrap.yaml) puts it
+# in the system trust store, which PVE uses.
+- name: Check the Homelab Root CA is installed on this host
+  ansible.builtin.stat:
+    path: /usr/local/share/ca-certificates/homelab-root-ca.crt
+  register: pve_oidc_root_ca
+
+- name: Require the Homelab Root CA
+  ansible.builtin.assert:
+    that: pve_oidc_root_ca.stat.exists
+    fail_msg: >-
+      /usr/local/share/ca-certificates/homelab-root-ca.crt is missing (installed by roles/step_cli via
+      playbooks/bootstrap.yaml); PVE can't verify the Keycloak issuer without it
+    quiet: true
+
+- name: Read the realms
+  ansible.builtin.command: pveum realm list --output-format json
+  register: pve_oidc_realms
+  changed_when: false
+  check_mode: false
+
+- name: Find the realm {{ pve_oidc_realm }}
+  ansible.builtin.set_fact:
+    pve_oidc_entry: "{{ pve_oidc_realms.stdout | from_json | selectattr('realm', 'eq', pve_oidc_realm) | first | default({}) }}"
+
+- name: Refuse to touch a realm that is not OpenID
+  ansible.builtin.assert:
+    that: pve_oidc_entry.type | default('openid') == 'openid'
+    fail_msg: Realm {{ pve_oidc_realm }} exists with type {{ pve_oidc_entry.type | default('') }}; remove it by hand or pick another pve_oidc_realm
+    quiet: true
+
+- name: Read the realm {{ pve_oidc_realm }}
+  ansible.builtin.command: pvesh get /access/domains/{{ pve_oidc_realm }} --output-format json
+  register: pve_oidc_live_read
+  changed_when: false
+  check_mode: false
+  when: pve_oidc_entry | length > 0
+
+# Compared as strings: pvesh returns numbers (autocreate: 1), the vars hold ints
+- name: Compute realm drift
+  ansible.builtin.set_fact:
+    pve_oidc_drift: >-
+      {%- set live = (pve_oidc_live_read.stdout | from_json) if pve_oidc_entry | length > 0 else {} -%}
+      {%- set d = [] -%}
+      {%- for k, v in pve_oidc_options.items() -%}
+      {%-   if (live[k] | default('') | string) != (v | string) -%}{%- set _ = d.append(k) -%}{%- endif -%}
+      {%- endfor -%}{{ d }}
+
+- name: Add the realm {{ pve_oidc_realm }}
+  ansible.builtin.command:
+    argv: "{{ ['pveum', 'realm', 'add', pve_oidc_realm, '--type', 'openid', '--client-key', pve_oidc_client_key] + _opts }}"
+  changed_when: true
+  no_log: true
+  when: pve_oidc_entry | length == 0
+  vars:
+    _opts: >-
+      {%- set o = [] -%}
+      {%- for k, v in pve_oidc_options.items() -%}{%- set _ = o.extend(['--' ~ k, v | string]) -%}{%- endfor -%}{{ o }}
+
+- name: Modify the realm {{ pve_oidc_realm }}
+  ansible.builtin.command:
+    argv: "{{ ['pveum', 'realm', 'modify', pve_oidc_realm] + _opts + _key }}"
+  changed_when: true
+  no_log: true
+  when: pve_oidc_entry | length > 0 and (pve_oidc_drift | length > 0 or pve_oidc_rotate_key | bool)
+  vars:
+    _opts: >-
+      {%- set o = [] -%}
+      {%- for k in pve_oidc_drift -%}{%- set _ = o.extend(['--' ~ k, pve_oidc_options[k] | string]) -%}{%- endfor -%}{{ o }}
+    _key: "{{ ['--client-key', pve_oidc_client_key] if pve_oidc_rotate_key | bool else [] }}"
+
+- name: Read the groups
+  ansible.builtin.command: pveum group list --output-format json
+  register: pve_oidc_groups
+  changed_when: false
+  check_mode: false
+
+- name: Create the autocreated groups up front
+  ansible.builtin.command:
+    argv: [pveum, group, add, "{{ item.group }}-{{ pve_oidc_realm }}", --comment, "Keycloak group {{ item.group }} (managed by Ansible)"]
+  changed_when: true
+  loop: "{{ pve_oidc_acls }}"
+  loop_control: {label: "{{ item.group }}-{{ pve_oidc_realm }}"}
+  when: (item.group ~ '-' ~ pve_oidc_realm) not in (pve_oidc_groups.stdout | from_json | map(attribute='groupid') | list)
+
+- name: Read the ACLs
+  ansible.builtin.command: pveum acl list --output-format json
+  register: pve_oidc_acl_read
+  changed_when: false
+  check_mode: false
+
+# root@pam keeps its own Administrator ACL; only the realm's groups are granted here
+- name: Grant the roles on /
+  ansible.builtin.command:
+    argv: [pveum, acl, modify, /, --groups, "{{ item.group }}-{{ pve_oidc_realm }}", --roles, "{{ item.role }}"]
+  changed_when: true
+  loop: "{{ pve_oidc_acls }}"
+  loop_control: {label: "{{ item.group }}-{{ pve_oidc_realm }}: {{ item.role }}"}
+  when: >-
+    pve_oidc_acl_read.stdout | from_json
+    | selectattr('path', 'eq', '/') | selectattr('type', 'eq', 'group')
+    | selectattr('ugid', 'eq', item.group ~ '-' ~ pve_oidc_realm) | selectattr('roleid', 'eq', item.role)
+    | list | length == 0

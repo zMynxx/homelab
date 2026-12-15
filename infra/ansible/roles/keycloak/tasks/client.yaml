@@ -3,6 +3,7 @@
 # SOPS secret, the `groups` scope, and a group gate: client role `access` mapped to exactly
 # kc.access_groups, plus a browser-flow override that denies users without that role.
 # `pkce: true` additionally enforces PKCE S256 on the client (used by step-ca's OIDC flow).
+# `attributes` (optional dict of strings) adds client attributes, e.g. dpop.bound.access.tokens.
 - name: Refresh the admin token ({{ kc.client_id }})
   ansible.builtin.uri:
     url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
@@ -59,7 +60,8 @@
       webOrigins: ["+"]
       attributes: >-
         {{ {'post.logout.redirect.uris': '+'}
-           | combine({'pkce.code.challenge.method': 'S256'} if keycloak_client_pkce else {}) }}
+           | combine({'pkce.code.challenge.method': 'S256'} if keycloak_client_pkce else {})
+           | combine(kc.attributes | default({})) }}
       authenticationFlowBindingOverrides: {browser: "{{ (keycloak_gate_flow or {}).id | default('') }}"}
     # Lists (redirectUris, webOrigins) compare as sets: Keycloak doesn't keep their order
     keycloak_client_drift: >-

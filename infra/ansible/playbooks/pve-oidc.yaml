@@ -1,0 +1,9 @@
+---
+# Keycloak (OpenID) login for the Proxmox web UI. Run `just ansible-keycloak` first: it creates
+# the `proxmox` client and its secret (vars/keycloak.yaml). root@pam stays as break-glass.
+- name: Proxmox OpenID realm
+  hosts: proxmox
+  gather_facts: false
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - pve_oidc
