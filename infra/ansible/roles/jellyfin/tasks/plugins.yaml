@@ -1,0 +1,77 @@
+---
+- name: Read the plugin repositories
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Repositories"
+    headers: "{{ jellyfin_api_headers }}"
+    return_content: true
+  register: jellyfin_repositories
+  changed_when: false
+
+# Existing repositories stay as they are; the wanted ones are added when their URL is missing
+- name: Work out the missing repositories
+  ansible.builtin.set_fact:
+    jellyfin_repositories_missing: >-
+      {{ jellyfin_plugin_repositories
+         | rejectattr('Url', 'in', jellyfin_repositories.json | map(attribute='Url') | list) | list }}
+
+- name: Add the missing plugin repositories
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Repositories"
+    method: POST
+    headers: "{{ jellyfin_api_headers }}"
+    body_format: json
+    body: "{{ jellyfin_repositories.json + jellyfin_repositories_missing }}"
+    status_code: 204
+  changed_when: true
+  when: jellyfin_repositories_missing | length > 0
+
+- name: Read the installed plugins
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Plugins"
+    headers: "{{ jellyfin_api_headers }}"
+    return_content: true
+  register: jellyfin_installed_plugins
+  changed_when: false
+
+# The install call downloads and unpacks the package; the plugin loads after a restart
+- name: Install the missing plugins
+  ansible.builtin.uri:
+    url: >-
+      {{ jellyfin_url }}/Packages/Installed/{{ item.name | urlencode }}?repositoryUrl={{ item.repository | urlencode }}
+    method: POST
+    headers: "{{ jellyfin_api_headers }}"
+    status_code: 204
+  changed_when: true
+  loop: "{{ jellyfin_plugins }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name not in (jellyfin_installed_plugins.json | map(attribute='Name') | list)
+  register: jellyfin_plugin_install
+  notify: Restart jellyfin
+
+- name: Restart Jellyfin to load the new plugins
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Jellyfin to be healthy
+  ansible.builtin.import_tasks: health.yaml
+
+- name: Read the plugins again
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Plugins"
+    headers: "{{ jellyfin_api_headers }}"
+    return_content: true
+  register: jellyfin_loaded_plugins
+  changed_when: false
+
+- name: Check that the plugins are active
+  ansible.builtin.assert:
+    that: >-
+      jellyfin_loaded_plugins.json | selectattr('Name', 'equalto', item.name)
+      | selectattr('Status', 'equalto', 'Active') | list | length > 0
+    fail_msg: >-
+      Plugin {{ item.name }} is not active. Jellyfin reports:
+      {{ jellyfin_loaded_plugins.json | selectattr('Name', 'equalto', item.name) | list }}
+    quiet: true
+  loop: "{{ jellyfin_plugins }}"
+  loop_control:
+    label: "{{ item.name }}"

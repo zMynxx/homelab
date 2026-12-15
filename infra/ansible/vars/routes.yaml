@@ -122,6 +122,12 @@ caddy_routes:
     upstream: http://192.168.30.70:5055
     vpn: true
 
+  # Jellyfin in LXC 115 (roles/jellyfin). No SSO: TV and mobile clients log in with Jellyfin's
+  # own accounts, which a forward_auth redirect would break.
+  - host: jellyfin
+    upstream: http://192.168.30.71:8096
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

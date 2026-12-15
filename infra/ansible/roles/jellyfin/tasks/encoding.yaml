@@ -1,0 +1,36 @@
+---
+- name: Read the encoding configuration
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/System/Configuration/encoding"
+    headers: "{{ jellyfin_api_headers }}"
+    return_content: true
+  register: jellyfin_encoding
+  changed_when: false
+
+# Only the keys in jellyfin_encoding_settings count; lists compare without regard to order
+- name: Compare the encoding configuration with the wanted settings
+  ansible.builtin.set_fact:
+    jellyfin_encoding_drift: >-
+      {%- set ns = namespace(drift=false) -%}
+      {%- for key, want in jellyfin_encoding_settings.items() -%}
+      {%-   set have = jellyfin_encoding.json.get(key) -%}
+      {%-   if want is not string and want is sequence -%}
+      {%-     if have is none or have is string or have is not sequence or (have | sort | list) != (want | sort | list) -%}
+      {%-       set ns.drift = true -%}
+      {%-     endif -%}
+      {%-   elif have != want -%}
+      {%-     set ns.drift = true -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.drift }}
+
+- name: Write the encoding configuration
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/System/Configuration/encoding"
+    method: POST
+    headers: "{{ jellyfin_api_headers }}"
+    body_format: json
+    body: "{{ jellyfin_encoding.json | combine(jellyfin_encoding_settings) }}"
+    status_code: 204
+  changed_when: true
+  when: jellyfin_encoding_drift | bool

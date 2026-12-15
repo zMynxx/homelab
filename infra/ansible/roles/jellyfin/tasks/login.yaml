@@ -1,0 +1,21 @@
+---
+- name: Authenticate as {{ jellyfin_admin_user }}
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Users/AuthenticateByName"
+    method: POST
+    headers:
+      Authorization: "{{ jellyfin_auth_header }}"
+    body_format: json
+    body:
+      Username: "{{ jellyfin_admin_user }}"
+      Pw: "{{ jellyfin_admin_password }}"
+    return_content: true
+  register: jellyfin_login
+  changed_when: false
+  no_log: true
+
+- name: Keep the API headers
+  ansible.builtin.set_fact:
+    jellyfin_api_headers:
+      Authorization: "{{ jellyfin_auth_header }}, Token=\"{{ jellyfin_login.json.AccessToken }}\""
+  no_log: true

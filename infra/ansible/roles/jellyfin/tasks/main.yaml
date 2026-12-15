@@ -1,0 +1,87 @@
+---
+# Preconditions from play 1 of playbooks/jellyfin.yaml: the media library bind-mounted read-only
+# and the iGPU render node passed through. Both only show up after the CT restarts.
+- name: Check that the media library is mounted at {{ jellyfin_media_dir }}
+  ansible.builtin.command: mountpoint -q {{ jellyfin_media_dir }}
+  changed_when: false
+  check_mode: false
+
+- name: Check that the service user can read the library paths
+  ansible.builtin.command: runuser -u {{ jellyfin_user }} -- test -r {{ item.path }} -a -x {{ item.path }}
+  loop: "{{ jellyfin_libraries }}"
+  loop_control:
+    label: "{{ item.path }}"
+  changed_when: false
+  check_mode: false
+
+# The community script already adds the service user; this keeps it so
+- name: Add the service user to the GPU groups
+  ansible.builtin.user:
+    name: "{{ jellyfin_user }}"
+    groups: "{{ jellyfin_gpu_groups }}"
+    append: true
+  notify: Restart jellyfin
+
+# Group membership only reaches a running service after a restart
+- name: Flush handlers before checking the GPU
+  ansible.builtin.meta: flush_handlers
+
+# Play 1 passes exactly one render node: the iGPU's, under its current host name
+- name: Find the render node passed into the CT
+  ansible.builtin.find:
+    paths: /dev/dri
+    patterns: renderD*
+    file_type: any
+  register: jellyfin_render_nodes
+  check_mode: false
+  failed_when: jellyfin_render_nodes.matched != 1
+
+- name: Keep the render node
+  ansible.builtin.set_fact:
+    jellyfin_render_device: "{{ jellyfin_render_nodes.files[0].path }}"
+
+# Same libva stack Jellyfin's ffmpeg uses, run as the service user
+- name: Query the VA-API driver on the render node
+  ansible.builtin.command: >-
+    runuser -u {{ jellyfin_user }} --
+    {{ jellyfin_vainfo }} --display drm --device {{ jellyfin_render_device }}
+  register: jellyfin_vainfo_out
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Check that VA-API uses the Intel iHD driver
+  ansible.builtin.assert:
+    that: (jellyfin_vainfo_out.stdout ~ jellyfin_vainfo_out.stderr) is search(jellyfin_vainfo_driver)
+    fail_msg: >-
+      vainfo on {{ jellyfin_render_device }} did not report the {{ jellyfin_vainfo_driver }} driver
+      (rc {{ jellyfin_vainfo_out.rc }}). Is the iGPU passed through with the CT's render gid
+      (play 1 of playbooks/jellyfin.yaml) and the CT restarted since? Output:
+      {{ jellyfin_vainfo_out.stdout }} {{ jellyfin_vainfo_out.stderr }}
+    quiet: true
+  when: not ansible_check_mode
+
+# The API tasks talk to the server on localhost and skip in check mode
+- name: Complete the first-run wizard
+  ansible.builtin.import_tasks: wizard.yaml
+  when: not ansible_check_mode
+
+- name: Log in as the admin
+  ansible.builtin.import_tasks: login.yaml
+  when: not ansible_check_mode
+
+- name: Configure hardware transcoding
+  ansible.builtin.import_tasks: encoding.yaml
+  when: not ansible_check_mode
+
+- name: Install the plugins
+  ansible.builtin.import_tasks: plugins.yaml
+  when: not ansible_check_mode
+
+- name: Create the libraries
+  ansible.builtin.import_tasks: libraries.yaml
+  when: not ansible_check_mode
+
+- name: Wait for Jellyfin to be healthy
+  ansible.builtin.import_tasks: health.yaml
+  when: not ansible_check_mode

@@ -1,0 +1,74 @@
+---
+- name: Wait for Jellyfin to be healthy
+  ansible.builtin.import_tasks: health.yaml
+
+- name: Read the public system info
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/System/Info/Public"
+    return_content: true
+  register: jellyfin_public
+  changed_when: false
+
+# The Startup endpoints need no login until the wizard is completed
+- name: Run the first-run wizard
+  when: not (jellyfin_public.json.StartupWizardCompleted | default(false))
+  block:
+    # This endpoint overwrites ServerName with an empty string when it is left out
+    - name: Read the initial configuration
+      ansible.builtin.uri:
+        url: "{{ jellyfin_url }}/Startup/Configuration"
+        return_content: true
+      register: jellyfin_startup_config
+      changed_when: false
+
+    - name: Set language and metadata defaults
+      ansible.builtin.uri:
+        url: "{{ jellyfin_url }}/Startup/Configuration"
+        method: POST
+        body_format: json
+        body:
+          ServerName: "{{ jellyfin_startup_config.json.ServerName }}"
+          UICulture: "{{ jellyfin_ui_culture }}"
+          MetadataCountryCode: "{{ jellyfin_metadata_country }}"
+          PreferredMetadataLanguage: "{{ jellyfin_metadata_language }}"
+        status_code: 204
+      changed_when: true
+
+    # Creates the default user, which the next call renames and gives a password
+    - name: Read the initial user
+      ansible.builtin.uri:
+        url: "{{ jellyfin_url }}/Startup/User"
+      changed_when: false
+
+    # 403: the user already has a password (an earlier run stopped before Complete). The login
+    # task checks the credentials.
+    - name: Set the admin user and password
+      ansible.builtin.uri:
+        url: "{{ jellyfin_url }}/Startup/User"
+        method: POST
+        body_format: json
+        body:
+          Name: "{{ jellyfin_admin_user }}"
+          Password: "{{ jellyfin_admin_password }}"
+        status_code: [204, 403]
+      changed_when: true
+      no_log: true
+
+    # Reached through Caddy and the VPN, not by port mapping
+    - name: Allow remote access, no automatic port mapping
+      ansible.builtin.uri:
+        url: "{{ jellyfin_url }}/Startup/RemoteAccess"
+        method: POST
+        body_format: json
+        body:
+          EnableRemoteAccess: true
+          EnableAutomaticPortMapping: false
+        status_code: 204
+      changed_when: true
+
+    - name: Complete the wizard
+      ansible.builtin.uri:
+        url: "{{ jellyfin_url }}/Startup/Complete"
+        method: POST
+        status_code: 204
+      changed_when: true

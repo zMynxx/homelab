@@ -1,0 +1,50 @@
+---
+- name: Read the libraries
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Library/VirtualFolders"
+    headers: "{{ jellyfin_api_headers }}"
+    return_content: true
+  register: jellyfin_folders
+  changed_when: false
+
+- name: Index the libraries by name
+  ansible.builtin.set_fact:
+    jellyfin_folder_index: "{{ dict(jellyfin_folders.json | map(attribute='Name') | zip(jellyfin_folders.json)) }}"
+
+- name: Create the missing libraries
+  ansible.builtin.uri:
+    url: >-
+      {{ jellyfin_url }}/Library/VirtualFolders?{{ {'name': item.name, 'collectionType': item.type,
+      'paths': item.path, 'refreshLibrary': 'true'} | urlencode }}
+    method: POST
+    headers: "{{ jellyfin_api_headers }}"
+    body_format: json
+    body:
+      LibraryOptions: "{{ jellyfin_library_options }}"
+    status_code: 204
+  changed_when: true
+  loop: "{{ jellyfin_libraries }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name not in jellyfin_folder_index
+
+# Existing libraries keep their other options; only the keys in jellyfin_library_options are set
+- name: Update the options of existing libraries that differ
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/Library/VirtualFolders/LibraryOptions"
+    method: POST
+    headers: "{{ jellyfin_api_headers }}"
+    body_format: json
+    body:
+      Id: "{{ jellyfin_folder_index[item.name].ItemId }}"
+      LibraryOptions: "{{ jellyfin_folder_index[item.name].LibraryOptions | combine(jellyfin_library_options) }}"
+    status_code: 204
+  changed_when: true
+  loop: "{{ jellyfin_libraries }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - item.name in jellyfin_folder_index
+    - >-
+      jellyfin_folder_index[item.name].LibraryOptions
+      | combine(jellyfin_library_options) != jellyfin_folder_index[item.name].LibraryOptions

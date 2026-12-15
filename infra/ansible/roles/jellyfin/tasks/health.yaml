@@ -1,0 +1,11 @@
+---
+# /health answers "Healthy" once the server and its database are up (503 while starting)
+- name: Wait until Jellyfin reports Healthy
+  ansible.builtin.uri:
+    url: "{{ jellyfin_url }}/health"
+    return_content: true
+  register: jellyfin_health
+  until: jellyfin_health.status | default(0) == 200 and (jellyfin_health.content | default('') | trim) == 'Healthy'
+  retries: 40
+  delay: 5
+  changed_when: false
