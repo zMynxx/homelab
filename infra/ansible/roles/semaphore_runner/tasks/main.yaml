@@ -6,18 +6,6 @@
     update_cache: true
     cache_valid_time: 3600
 
-# Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); the runner
-# talks to the server through https://semaphore.<domain>.
-- name: Trust the Homelab Root CA for the Semaphore server
-  ansible.builtin.copy:
-    src: homelab-root-ca.crt
-    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
-    mode: "0644"
-  notify: Update CA certificates
-
-- name: Apply the CA bundle update
-  ansible.builtin.meta: flush_handlers
-
 - name: Download the Semaphore package (checked against the release checksums)
   ansible.builtin.get_url:
     url: "{{ semaphore_runner_release_url }}/{{ semaphore_runner_deb }}"
@@ -83,6 +71,21 @@
     dest: /etc/systemd/system/semaphore-runner.service
     mode: "0644"
   notify: Restart semaphore-runner
+
+# Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); the runner
+# talks to the server through https://semaphore.<domain>. After the unit file on purpose:
+# its handler restarts the runner.
+- name: Trust the Homelab Root CA for the Semaphore server
+  ansible.builtin.copy:
+    src: homelab-root-ca.crt
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
+    mode: "0644"
+  notify: Update CA certificates
+
+# Rebuild the CA bundle and (re)start the runner before the start check below, so the first
+# start already trusts the server's certificate.
+- name: Apply the CA bundle and config changes
+  ansible.builtin.meta: flush_handlers
 
 - name: Start the runner
   ansible.builtin.systemd_service:
