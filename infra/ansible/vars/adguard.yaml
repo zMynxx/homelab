@@ -130,6 +130,10 @@ adguard_user_rules:
   - '@@||acme.zerossl.com^$important,client=192.168.20.10'
   - '@@||api.zerossl.com^$important,client=192.168.20.10'
   - '@@||trust-provider.com^$important,client=192.168.20.10'
+  # Media stack (CT 114): Prowlarr's indexer sites are sunk by the blocklists, so this CT
+  # gets unfiltered DNS. It only talks to indexers, metadata and subtitle APIs; qBittorrent
+  # resolves inside the VPN anyway.
+  - '@@*^$important,client=192.168.30.70'
 
 # Use AdGuard's own duration format (e.g. 90d) — it rewrites the file on start,
 # and any other spelling would show up as a change on every run.
