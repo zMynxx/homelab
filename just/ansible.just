@@ -95,6 +95,10 @@ ansible-teleport-agent *ARGS:
 ansible-semaphore *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/semaphore.yaml --diff {{ARGS}}
 
+# Install/register the Semaphore global runner (LXC 116) that runs every Semaphore task
+ansible-semaphore-runner *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/semaphore-runner.yaml --diff {{ARGS}}
+
 # Deploy/update Defguard Core (2.2.1) in LXC 104 (see roles/defguard for the manual UI steps)
 ansible-defguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard.yaml --diff {{ARGS}}

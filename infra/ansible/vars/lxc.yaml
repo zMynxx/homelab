@@ -128,3 +128,12 @@ lxc_containers:
     memory: 2048
     disk: 8             # script default 4 GB is tight for PostgreSQL 16 + Redis + the NetBox venv
     hwaddr: BC:24:11:57:68:09
+
+  - ctid: 116
+    hostname: semaphore-runner
+    description: Semaphore global runner — runs every Semaphore task (plain Debian, roles/semaphore_runner)
+    cores: 2
+    memory: 2048
+    disk: 8             # repo clones, Galaxy collections and task tmp live in /var/lib/semaphore-runner
+    hwaddr: BC:24:11:BC:FF:91
+    features: nesting=1    # systemd in an unprivileged container

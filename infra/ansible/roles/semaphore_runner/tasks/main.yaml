@@ -1,0 +1,108 @@
+---
+- name: Install the task tooling
+  ansible.builtin.apt:
+    name: "{{ semaphore_runner_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); the runner
+# talks to the server through https://semaphore.<domain>.
+- name: Trust the Homelab Root CA for the Semaphore server
+  ansible.builtin.copy:
+    src: homelab-root-ca.crt
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
+    mode: "0644"
+  notify: Update CA certificates
+
+- name: Apply the CA bundle update
+  ansible.builtin.meta: flush_handlers
+
+- name: Download the Semaphore package (checked against the release checksums)
+  ansible.builtin.get_url:
+    url: "{{ semaphore_runner_release_url }}/{{ semaphore_runner_deb }}"
+    dest: "/var/cache/apt/archives/{{ semaphore_runner_deb }}"
+    checksum: "sha256:{{ semaphore_runner_release_url }}/semaphore_{{ semaphore_runner_version }}_checksums.txt"
+    mode: "0644"
+
+# apt skips the install when this version is already present
+- name: Install Semaphore
+  ansible.builtin.apt:
+    deb: "/var/cache/apt/archives/{{ semaphore_runner_deb }}"
+  notify: Restart semaphore-runner
+
+- name: Create the runner user
+  ansible.builtin.user:
+    name: "{{ semaphore_runner_user }}"
+    system: true
+    home: "{{ semaphore_runner_data_dir }}"
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Create the config directory
+  ansible.builtin.file:
+    path: "{{ semaphore_runner_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ semaphore_runner_user }}"
+    mode: "0750"
+
+# The runner writes its token here (0644 by the binary), so the directory keeps it private
+- name: Create the data directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ semaphore_runner_user }}"
+    group: "{{ semaphore_runner_user }}"
+    mode: "0750"
+  loop:
+    - "{{ semaphore_runner_data_dir }}"
+    - "{{ semaphore_runner_data_dir }}/tmp"
+
+- name: Write the registration token
+  ansible.builtin.copy:
+    content: "{{ semaphore_runner_registration_token }}"
+    dest: "{{ semaphore_runner_registration_token_file }}"
+    owner: root
+    group: "{{ semaphore_runner_user }}"
+    mode: "0640"
+  no_log: true
+
+- name: Write config.json
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ semaphore_runner_config_dir }}/config.json"
+    owner: root
+    group: "{{ semaphore_runner_user }}"
+    mode: "0640"
+  notify: Restart semaphore-runner
+
+- name: Write the systemd unit
+  ansible.builtin.template:
+    src: semaphore-runner.service.j2
+    dest: /etc/systemd/system/semaphore-runner.service
+    mode: "0644"
+  notify: Restart semaphore-runner
+
+- name: Start the runner
+  ansible.builtin.systemd_service:
+    name: semaphore-runner
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Flush handlers before checking registration
+  ansible.builtin.meta: flush_handlers
+
+# `runner start --register` registers once (retrying every 5 s) and writes the token file;
+# later starts reuse the token.
+- name: Wait for the runner to register
+  ansible.builtin.wait_for:
+    path: "{{ semaphore_runner_token_file }}"
+    timeout: 120
+
+- name: Check the runner is running
+  ansible.builtin.systemd_service:
+    name: semaphore-runner
+  register: semaphore_runner_unit
+  failed_when: semaphore_runner_unit.status.ActiveState != 'active'
