@@ -139,6 +139,17 @@ services:
     cap_drop:
       - ALL
 
+  # Cloudflare challenge solver for Prowlarr (Settings -> Indexers -> FlareSolverr proxy,
+  # http://flaresolverr:8191, tagged onto the indexers that need it). Not published: only
+  # Prowlarr on this network talks to it.
+  flaresolverr:
+    image: {{ media_images.flaresolverr }}
+    container_name: flaresolverr
+    restart: unless-stopped
+    environment:
+      TZ: "{{ media_tz }}"
+      LOG_LEVEL: info
+
 networks:
   default:
     name: media
