@@ -70,10 +70,12 @@ media_servarr_apps: [sonarr, radarr, prowlarr]
 # <config dir>/qBittorrent/qBittorrent.conf; qBittorrent rewrites it on exit
 media_qbt_conf: "{{ media_dir }}/qbittorrent/qBittorrent/qBittorrent.conf"
 media_qbt_settings:
-  - {section: Preferences, option: 'WebUI\AuthSubnetWhitelistEnabled', value: "true"}
-  - {section: Preferences, option: 'WebUI\AuthSubnetWhitelist', value: "{{ media_qbt_auth_whitelist | join(', ') }}"}
+  # qBittorrent 5.x reads WebUI options from [WebUI] without the WebUI\ prefix
+  # ([Preferences] WebUI\... is ignored)
+  - {section: WebUI, option: AuthSubnetWhitelistEnabled, value: "true"}
+  - {section: WebUI, option: AuthSubnetWhitelist, value: "{{ media_qbt_auth_whitelist | join(', ') }}"}
   # Caddy forwards the public host name
-  - {section: Preferences, option: 'WebUI\HostHeaderValidation', value: "false"}
+  - {section: WebUI, option: HostHeaderValidation, value: "false"}
   - {section: BitTorrent, option: 'Session\DefaultSavePath', value: "{{ media_data_dir }}/torrents/complete"}
   - {section: BitTorrent, option: 'Session\TempPathEnabled', value: "true"}
   - {section: BitTorrent, option: 'Session\TempPath', value: "{{ media_data_dir }}/torrents/incomplete"}
