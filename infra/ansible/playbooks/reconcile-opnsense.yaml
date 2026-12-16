@@ -1,0 +1,15 @@
+---
+# Apply main to OPNsense: Semaphore runs this on every new commit (repository-linked schedule)
+# and nightly to undo drift. One playbook so the steps never run in parallel against
+# config.xml, in a fixed order; a failed step stops the rest. Every step is exclusive for what
+# it owns (what's dropped from vars/ is removed) and a no-op when nothing changed.
+#
+# Needs the SOPS age key (Semaphore variable-group secret SOPS_AGE_KEY), so its variable group
+# must not set ANSIBLE_VARS_ENABLED. Add a step only after checking it's safe unattended.
+
+# DNS first: Caddy requests the certificate right away and TinyCA must resolve the name
+- name: AdGuard (DNS answers for the routes)
+  ansible.builtin.import_playbook: adguard.yaml
+
+- name: Caddy routes
+  ansible.builtin.import_playbook: routes.yaml

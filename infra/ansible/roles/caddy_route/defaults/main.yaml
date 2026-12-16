@@ -12,3 +12,7 @@ caddy_route_allowed_cidrs: [192.168.1.0/24, 192.168.10.0/24, 192.168.30.0/24]
 caddy_route_vpn_cidrs: [192.168.40.0/24]  # Defguard VPN clients (network/DEFGUARD_VPN.md)
 # Allow overwriting an existing hand-written <host>.conf (one-off: -e caddy_route_adopt=true)
 caddy_route_adopt: false
+# tasks/prune.yaml: remove Ansible-managed <host>.conf files whose host left caddy_routes.
+# More than caddy_route_prune_max at once fails unless -e caddy_route_prune_force=true.
+caddy_route_prune_max: 3
+caddy_route_prune_force: false
