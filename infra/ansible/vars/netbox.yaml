@@ -65,6 +65,7 @@ netbox_sync_clusters:
 # IPAM roles for IP ranges
 netbox_sync_ipam_roles:
   - {name: DHCP, description: dnsmasq DHCP pool}
+  - {name: LoadBalancer, description: Cilium LB-IPAM pool (LoadBalancer service IPs)}
 
 # Hardware + cabling: network/UNIFI_MAIN_SWITCH_MIGRATION.md (authoritative, 2026-11-30) and
 # network/NETWORK_SETUP.md. Device names equal the dnsmasq lease host, so `lease:` on an interface
@@ -181,20 +182,13 @@ netbox_sync_prefixes:
   # Talos defaults (infra/talos/_out/*.yaml podSubnets/serviceSubnets; Cilium ipv4NativeRoutingCIDR)
   - {prefix: 10.244.0.0/16, status: container, description: Kubernetes pod CIDR (Talos default)}
   - {prefix: 10.96.0.0/12, status: container, description: Kubernetes service CIDR (Talos default)}
-  # Cilium LB-IPAM pool homelab-pool (gitops/infrastructure/cilium/lb-ipam-pool.yaml). The repo says
-  # 192.168.30.200/28, which is not a network address: the /28 containing .200 is 192.168.30.192/28
-  # (.192-.207), so the pool is .192-.207, not .200-.215. That overlaps the end of the VLAN30 DHCP
-  # range (.130-.200) at .192-.200; both are recorded as they are in the repo (tracked as a TODO).
-  # It holds the VIPs .201 (Istio ingress) and .202 (Argo CD).
-  - prefix: 192.168.30.192/28
-    status: reserved
-    description: "Cilium LB-IPAM pool homelab-pool, repo CIDR 192.168.30.200/28 normalises to this (overlaps the VLAN30 DHCP range)"
 
 # IP ranges without a structured source (the dnsmasq DHCP ranges are derived from vars/dhcp.yaml).
-# Empty on purpose: NetBox rejects overlapping ranges, and the Cilium LB pool overlaps the VLAN30
-# DHCP range (.130-.200), so it is recorded as a prefix above. Entries here take
-# {start, end, role, description}.
-netbox_sync_ip_ranges: []
+# Entries take {start, end, role, description}. NetBox rejects overlapping ranges.
+netbox_sync_ip_ranges:
+  # Cilium LB-IPAM pool homelab-pool (gitops/infrastructure/cilium/lb-ipam-pool.yaml); the VLAN30
+  # DHCP range ends at .199 so the two don't overlap. Holds the VIPs .201 and .202.
+  - {start: 192.168.30.200, end: 192.168.30.215, role: LoadBalancer, description: Cilium LB-IPAM pool homelab-pool}
 
 # Floating addresses with no interface (role VIP)
 netbox_sync_vips:

@@ -4,8 +4,11 @@ kind: CiliumLoadBalancerIPPool
 metadata:
   name: homelab-pool
 spec:
+  # Explicit range, not a CIDR: 192.168.30.200/28 isn't a network address (the /28 holding .200
+  # is .192/28). The VLAN30 DHCP range ends at .199 (infra/ansible/vars/dhcp.yaml).
   blocks:
-    - cidr: 192.168.30.200/28
+    - start: 192.168.30.200
+      stop: 192.168.30.215
 ---
 apiVersion: cilium.io/v2alpha1
 kind: CiliumL2AnnouncementPolicy

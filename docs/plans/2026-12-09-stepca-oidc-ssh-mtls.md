@@ -45,7 +45,7 @@ Turn the existing single-purpose ACME CA into the homelab's identity CA:
 | Istio | Ambient 1.32 (ztunnel + waypoints), CA server disabled, certs from istio-csr; **no `PeerAuthentication` anywhere** → mTLS is not enforced | `gitops/infrastructure/istio/`, `gitops/infrastructure/wave-1/cert-manager-istio-csr/` |
 | Teleport | LXC 106, CE, local users + passkeys/TOTP, SSH + kube access; `kubectl` only through `tsh` | `infra/ansible/roles/teleport/` |
 | VPN | Defguard Core/Edge + OPNsense gateway, WireGuard `192.168.40.0/24`, per-app ACLs | `network/DEFGUARD_VPN.md` |
-| Caddy mTLS | `client_auth` explicitly deferred; note says a JWK provisioner is needed first | `infra/docs/memory/caddy-sso-setup.md` |
+| Caddy mTLS | `client_auth` explicitly deferred; note says a JWK provisioner is needed first | `infra/docs/memory/caddy-sso-setup.md` (removed with the stale Kanidm notes; see git history) |
 | Firewall | DMZ→TinyCA 8443 exists; **no rule for the Pi → Keycloak** and none needed yet for clients→CA beyond LAN | `infra/ansible/vars/firewall.yaml` |
 
 Consequences worth stating up front:
