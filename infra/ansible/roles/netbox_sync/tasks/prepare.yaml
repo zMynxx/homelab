@@ -1,0 +1,186 @@
+---
+# Derived lookups shared by the other task files. Pure facts, no API calls.
+- name: Index the DHCP leases by host
+  ansible.builtin.set_fact:
+    netbox_sync_leases: "{{ dict(dnsmasq_hosts | map(attribute='host') | zip(dnsmasq_hosts)) }}"
+
+- name: Index VLANs (by tag) as NetBox references and the OPNsense VLAN devices (by vlanif)
+  ansible.builtin.set_fact:
+    netbox_sync_vlan_ref: >-
+      {{ dict(opnsense_vlans | map(attribute='tag') | map('string')
+         | zip(opnsense_vlans | map(attribute='descr')
+           | map('community.general.dict_kv', 'name')
+           | map('combine', {'site': netbox_sync_site.name}))) }}
+    netbox_sync_vlanif: "{{ dict(opnsense_vlans | map(attribute='vlanif') | zip(opnsense_vlans)) }}"
+
+# Interface → ip/prefixlen for every addressed OPNsense interface; wg0 has no address in
+# vars/interfaces.yaml, its tunnel address lives in the Defguard location
+- name: Collect the OPNsense interface addresses
+  ansible.builtin.set_fact:
+    netbox_sync_opnsense_cidrs: >-
+      {%- set ns = namespace(out={}) -%}
+      {%- for i in opnsense_interfaces.values() -%}
+      {%- if i.ipaddr is defined and i.ipaddr != 'dhcp' -%}
+      {%- set ns.out = ns.out | combine({i['if']: i.ipaddr ~ '/' ~ i.subnet}) -%}
+      {%- elif i['if'] is match('wg') -%}
+      {%- set ns.out = ns.out | combine({i['if']: defguard_config_locations.homelab.address | first}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Derive the subnets and which VLAN each one carries
+  ansible.builtin.set_fact:
+    netbox_sync_subnets: "{{ netbox_sync_opnsense_cidrs.values() | map('ansible.utils.ipaddr', 'network/prefix') | unique | list }}"
+    netbox_sync_net_vlan: >-
+      {%- set ns = namespace(out={}) -%}
+      {%- for i in opnsense_interfaces.values() if i['if'] in netbox_sync_vlanif -%}
+      {%- set net = netbox_sync_opnsense_cidrs[i['if']] | ansible.utils.ipaddr('network/prefix') -%}
+      {%- set ns.out = ns.out | combine({net: netbox_sync_vlanif[i['if']].tag | string}) -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+# Every address the role creates, resolved to the subnet that contains it (the lease only has an
+# IP, NetBox wants ip/prefixlen): ip → {cidr, network}
+- name: Resolve every address to its subnet
+  ansible.builtin.set_fact:
+    netbox_sync_ip_info: >-
+      {%- set ns = namespace(out={}) -%}
+      {%- set ips = (dnsmasq_hosts | map(attribute='ip') | list)
+        + (netbox_sync_vips | map(attribute='address') | list)
+        + (netbox_sync_ip_ranges | map(attribute='start') | list)
+        + (netbox_sync_ip_ranges | map(attribute='end') | list)
+        + (dnsmasq_ranges | map(attribute='start_addr') | list)
+        + (dnsmasq_ranges | map(attribute='end_addr') | list)
+        + (netbox_sync_opnsense_cidrs.values() | map('ansible.utils.ipaddr', 'address') | list) -%}
+      {%- for ip in ips | unique -%}
+      {%- for net in netbox_sync_subnets if ip | ansible.utils.ipaddr(net) -%}
+      {%- set ns.out = ns.out | combine({ip: {'cidr': ip ~ '/' ~ (net | ansible.utils.ipaddr('prefix')), 'network': net}}) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+# lease host → interface it belongs to. Devices carry `lease:` on an interface (vars/netbox.yaml),
+# LXCs and VMs always use eth0 and are named after their lease.
+- name: Map the leases to the device/VM interfaces they belong to
+  ansible.builtin.set_fact:
+    netbox_sync_lease_owner: >-
+      {%- set ns = namespace(out={}) -%}
+      {%- for pair in netbox_sync_devices | subelements('interfaces', skip_missing=True) -%}
+      {%- if pair[1].lease is defined and pair[1].ip | default(true) and pair[1].lease not in ns.out -%}
+      {%- set ns.out = ns.out | combine({pair[1].lease: {'device': pair[0].name, 'name': pair[1].name}}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- for c in lxc_containers -%}
+      {%- set ns.out = ns.out | combine({c.hostname: {'virtual_machine': c.hostname, 'name': 'eth0'}}) -%}
+      {%- endfor -%}
+      {%- for v in vms -%}
+      {%- set ns.out = ns.out | combine({v.name: {'virtual_machine': v.name, 'name': 'eth0'}}) -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+- name: Check that every container and VM has a lease and every address a subnet
+  ansible.builtin.assert:
+    that:
+      - (lxc_containers | map(attribute='hostname') | list + vms | map(attribute='name') | list) is subset(netbox_sync_leases.keys() | list)
+      - (dnsmasq_hosts | map(attribute='ip') | list) is subset(netbox_sync_ip_info.keys() | list)
+      - (netbox_sync_vips | map(attribute='address') | list) is subset(netbox_sync_ip_info.keys() | list)
+    fail_msg: A container/VM has no static lease in vars/dhcp.yaml, or an address is outside every OPNsense subnet
+    quiet: true
+
+# name → ip/prefixlen for devices and VMs (first interface with a lease IP wins). The firewall's
+# primary IP is the address Ansible connects to (ansible_host in the inventory).
+- name: Pick the primary IP of every device and VM
+  ansible.builtin.set_fact:
+    netbox_sync_primary_ips: >-
+      {%- set ns = namespace(out={}) -%}
+      {%- for host, owner in netbox_sync_lease_owner.items() -%}
+      {%- set name = owner.device | default(owner.virtual_machine) -%}
+      {%- if name not in ns.out -%}
+      {%- set ns.out = ns.out | combine({name: netbox_sync_ip_info[netbox_sync_leases[host].ip].cidr}) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out | combine({netbox_sync_firewall: netbox_sync_ip_info[hostvars[netbox_sync_firewall].ansible_host].cidr}) }}
+    # lease IP → owner, to attach services to the right VM/device
+    netbox_sync_ip_owner: >-
+      {%- set ns = namespace(out={}) -%}
+      {%- for host, owner in netbox_sync_lease_owner.items() if host in netbox_sync_leases -%}
+      {%- set ns.out = ns.out | combine({netbox_sync_leases[host].ip: owner}) -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+# Prefixes: one per addressed OPNsense interface (the VLAN ones link their VLAN) plus the extras
+- name: Build the prefix list
+  ansible.builtin.set_fact:
+    netbox_sync_prefix_list: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for i in opnsense_interfaces.values() if i['if'] in netbox_sync_opnsense_cidrs -%}
+      {%- set p = {'prefix': netbox_sync_opnsense_cidrs[i['if']] | ansible.utils.ipaddr('network/prefix'),
+                   'status': 'active', 'description': 'OPNsense ' ~ i.descr} -%}
+      {%- if i['if'] in netbox_sync_vlanif -%}
+      {%- set p = p | combine({'vlan': netbox_sync_vlan_ref[netbox_sync_vlanif[i['if']].tag | string]}) -%}
+      {%- endif -%}
+      {%- set ns.out = ns.out + [p] -%}
+      {%- endfor -%}
+      {{ ns.out + netbox_sync_prefixes }}
+
+# IP ranges: the dnsmasq DHCP ranges plus the extras (Cilium LB pool)
+- name: Build the IP range list
+  ansible.builtin.set_fact:
+    netbox_sync_range_list: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for r in dnsmasq_ranges -%}
+      {%- set ns.out = ns.out + [{'start_address': netbox_sync_ip_info[r.start_addr].cidr,
+                                  'end_address': netbox_sync_ip_info[r.end_addr].cidr,
+                                  'role': 'DHCP', 'description': 'dnsmasq DHCP: ' ~ r.description}] -%}
+      {%- endfor -%}
+      {%- for r in netbox_sync_ip_ranges -%}
+      {%- set ns.out = ns.out + [{'start_address': netbox_sync_ip_info[r.start].cidr,
+                                  'end_address': netbox_sync_ip_info[r.end].cidr,
+                                  'role': r.role, 'description': r.description}] -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+# One flat list for LXCs and VMs. NetBox stores memory and disk in MiB here (its base unit; the
+# collection docs still say GB), and Proxmox sizes are MiB/GiB: disk GiB * 1024.
+- name: Build the VM list
+  ansible.builtin.set_fact:
+    netbox_sync_vm_list: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for c in lxc_containers -%}
+      {%- set vid = c.vlan | default(netbox_sync_net_vlan[netbox_sync_ip_info[netbox_sync_leases[c.hostname].ip].network]) | string -%}
+      {%- set ns.out = ns.out + [{
+        'name': c.hostname, 'vmid': c.ctid, 'role': 'lxc',
+        'vcpus': c.cores, 'memory': c.memory, 'disk': c.disk * 1024, 'mac': c.hwaddr,
+        'description': c.description | truncate(200, True),
+        'comments': 'Proxmox CT ' ~ c.ctid ~ ' on pve (vars/lxc.yaml)'
+                    ~ (', created by the community-scripts installer `' ~ c.community_script ~ '`' if c.community_script is defined else ''),
+        'tags': [netbox_sync_tag] + (['community-script'] if c.community_script is defined else []),
+        'vlan': netbox_sync_vlan_ref[vid]}] -%}
+      {%- endfor -%}
+      {%- for v in vms -%}
+      {%- set vid = netbox_sync_net_vlan[netbox_sync_ip_info[netbox_sync_leases[v.name].ip].network] | string -%}
+      {%- set ns.out = ns.out + [{
+        'name': v.name, 'vmid': v.vmid, 'role': 'vm', 'platform': 'talos',
+        'vcpus': v.cores, 'memory': v.memory, 'disk': v.disk * 1024,
+        'description': netbox_sync_leases[v.name].descr,
+        'comments': 'Proxmox VM ' ~ v.vmid ~ ' on pve (vars/vm.yaml), Talos ' ~ talos_version,
+        'tags': [netbox_sync_tag, 'talos'],
+        'mac': v.hwaddr,
+        'vlan': netbox_sync_vlan_ref[vid]}] -%}
+      {%- endfor -%}
+      {{ ns.out }}
+
+# Caddy routes whose upstream is an IP:port of a known VM/device become services of that object.
+# localhost upstreams and cluster VIPs have no owner and are skipped.
+- name: Build the service list
+  ansible.builtin.set_fact:
+    netbox_sync_service_list: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for r in caddy_routes if r.state | default('present') == 'present' -%}
+      {%- set m = r.upstream | regex_search('^(?:https?://)?([0-9.]+):([0-9]+)$', '\\1', '\\2') -%}
+      {%- if m and m[0] in netbox_sync_ip_owner -%}
+      {%- set ns.out = ns.out + [{'name': r.host, 'port': m[1] | int, 'owner': netbox_sync_ip_owner[m[0]],
+                                  'description': 'https://' ~ r.host ~ '.' ~ homelab_domain}] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.out }}

@@ -1,0 +1,20 @@
+---
+# Reconcile NetBox from the repo (roles/netbox_sync): the vars files below are the source of truth,
+# NetBox is browsable documentation and a future inventory API. Only creates/updates, never deletes.
+# Needs pynetbox and netaddr in Ansible's Python; run with --check to preview. SOPS_AGE_KEY_FILE must
+# be set so the NetBox API token (inventory/host_vars/netbox) decrypts.
+- name: Sync NetBox from the repo
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../vars/netbox.yaml
+    - ../vars/vlans.yaml
+    - ../vars/interfaces.yaml
+    - ../vars/dhcp.yaml
+    - ../vars/lxc.yaml
+    - ../vars/vm.yaml
+    - ../vars/routes.yaml
+    - ../vars/defguard_config.yaml    # VPN subnet (wg0 address); the rest is only used by that play
+  roles:
+    - netbox_sync

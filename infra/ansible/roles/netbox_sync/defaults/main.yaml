@@ -1,0 +1,15 @@
+---
+# Reconciles NetBox (LXC 117, roles/netbox) from the repo's vars: the repo is the source of truth,
+# NetBox is browsable documentation and a future inventory API. Runs on localhost against the API
+# and only creates/updates; nothing is ever deleted. The data comes from playbooks/netbox-sync.yaml
+# (vars_files: netbox.yaml for the facts that exist only in docs, plus the vars/*.yaml it derives from).
+netbox_sync_url: "https://netbox.{{ homelab_domain }}"
+# Caddy serves NetBox with a cert from the Homelab Root CA, which the controller may not trust:
+# pass the CA file (validate_certs is a path for requests) instead of disabling verification.
+netbox_sync_ca: "{{ role_path }}/../netbox/files/homelab-root-ca.crt"
+# v2 token (Authorization: Bearer nbt_<key>.<token>) of the `ansible` superuser, from roles/netbox
+netbox_sync_token: "nbt_{{ hostvars['netbox'].netbox_secret_sync_token_key }}.{{ hostvars['netbox'].netbox_secret_sync_token }}"
+# Inventory host and NetBox device name of the firewall; its interfaces come from vars/interfaces.yaml
+netbox_sync_firewall: opnsense
+# NetBox cluster that holds the LXCs and VMs (vars/netbox.yaml netbox_sync_clusters)
+netbox_sync_vm_cluster: pve

@@ -119,3 +119,12 @@ lxc_containers:
     memory: 3072        # script default 2 GB; library scans, trickplay and Intro Skipper's audio fingerprinting
     disk: 32            # script default 16 GB; metadata, trickplay images and the transcode cache live in the CT
     hwaddr: BC:24:11:B3:05:A9
+
+  - ctid: 117
+    hostname: netbox
+    description: NetBox — IPAM/DCIM source of truth — community-scripts
+    community_script: netbox
+    cores: 2
+    memory: 2048
+    disk: 8             # script default 4 GB is tight for PostgreSQL 16 + Redis + the NetBox venv
+    hwaddr: BC:24:11:57:68:09

@@ -45,6 +45,9 @@ identity_groups:
   - {name: semaphore-admins, members: [lior]}
   - {name: homarr-users, members: []}
   - {name: homarr-admins, members: [lior]}
+  # NetBox (native OIDC, roles/netbox): netbox-users get read-only access, netbox-admins superuser
+  - {name: netbox-users, members: []}
+  - {name: netbox-admins, members: [lior]}
   # One group gates every media admin UI (Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent) behind
   # Caddy sso: true; the apps' own logins are off. Seerr has its own accounts.
   - {name: media-admins, members: [lior]}

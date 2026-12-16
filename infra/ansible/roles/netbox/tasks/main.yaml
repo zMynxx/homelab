@@ -1,0 +1,127 @@
+---
+- name: Create the settings directory
+  ansible.builtin.file:
+    path: "{{ netbox_settings_dir }}"
+    state: directory
+    owner: root
+    group: netbox
+    mode: "0750"
+
+# Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); trust it so NetBox
+# can reach the Keycloak issuer behind Caddy (OIDC discovery, token, JWKS, userinfo).
+- name: Trust the Homelab Root CA for the Keycloak issuer
+  ansible.builtin.copy:
+    src: homelab-root-ca.crt
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
+    mode: "0644"
+  notify: Update CA certificates
+
+# python-social-auth uses requests, which trusts the venv's certifi bundle, not the system store
+- name: Create the netbox unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/netbox.service.d
+    state: directory
+    mode: "0755"
+
+- name: Point requests at the system trust store
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/netbox.service.d/homelab-ca.conf
+    mode: "0644"
+    content: |
+      [Service]
+      Environment=REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+  notify: Restart netbox
+
+- name: Write the homelab settings (OIDC, API token pepper)
+  ansible.builtin.template:
+    src: homelab_settings.py.j2
+    dest: "{{ netbox_settings_dir }}/homelab_settings.py"
+    owner: root
+    group: netbox
+    mode: "0640"
+    validate: python3 -m py_compile %s
+  no_log: true
+  diff: false
+  notify: Restart netbox
+
+# configuration.py holds SECRET_KEY and the DB password: never show its diff
+- name: Import the homelab settings at the end of configuration.py
+  ansible.builtin.blockinfile:
+    path: "{{ netbox_configuration }}"
+    marker: "# {mark} ANSIBLE MANAGED: homelab OIDC (roles/netbox)"
+    insertafter: EOF
+    block: |
+      import sys
+      sys.path.insert(0, '{{ netbox_settings_dir }}')
+      from homelab_settings import *  # noqa: E402,F401,F403
+  diff: false
+  notify: Restart netbox
+
+# The script enables its netbox vhost next to Debian's 000-default; both are *:80 without a
+# ServerName, so the default site wins and every NetBox path returns 404
+- name: Disable the default Apache site
+  ansible.builtin.file:
+    path: /etc/apache2/sites-enabled/000-default.conf
+    state: absent
+  notify: Reload apache2
+
+- name: Write the NetBox Apache site
+  ansible.builtin.template:
+    src: netbox-apache.conf.j2
+    dest: /etc/apache2/sites-available/netbox.conf
+    mode: "0644"
+  notify: Reload apache2
+
+- name: Start NetBox
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [netbox, netbox-rq]
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for NetBox to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ netbox_port }}/login/"
+  register: netbox_login
+  until: netbox_login.status == 200
+  retries: 30
+  delay: 3
+
+# The REST API never accepts a client-supplied token value, so create it in the Django shell.
+# A token whose value no longer matches SOPS (rotated secret or pepper) is replaced.
+- name: Ensure the API user and its token
+  ansible.builtin.command:
+    cmd: /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell --no-imports
+    stdin: |
+      import os
+      from users.models import Token, User
+      user, created = User.objects.get_or_create(username=os.environ['NB_USER'])
+      if created or not user.is_superuser or user.has_usable_password():
+          user.is_superuser = True
+          user.set_unusable_password()
+          user.save()
+          print('changed: user')
+      token = Token.objects.filter(key=os.environ['NB_KEY']).first()
+      if token is None or token.user != user or not token.validate(os.environ['NB_TOKEN']):
+          if token is not None:
+              token.delete()
+          Token(user=user, version=2, key=os.environ['NB_KEY'], token=os.environ['NB_TOKEN'],
+                write_enabled=True, description='Ansible (roles/netbox_sync, inventory)').save()
+          print('changed: token')
+  environment:
+    NB_USER: "{{ netbox_api_user }}"
+    NB_KEY: "{{ netbox_api_token_key }}"
+    NB_TOKEN: "{{ netbox_api_token }}"
+  register: netbox_api_user_result
+  changed_when: "'changed:' in netbox_api_user_result.stdout"
+  no_log: true
+
+- name: Check the API token
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ netbox_port }}/api/status/"
+    headers:
+      Authorization: "Bearer nbt_{{ netbox_api_token_key }}.{{ netbox_api_token }}"
+  no_log: true

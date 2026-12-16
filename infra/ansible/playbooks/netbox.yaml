@@ -1,0 +1,7 @@
+---
+# NetBox in LXC 117 (created by the community script via just ansible-lxc)
+- name: NetBox
+  hosts: netbox
+  gather_facts: false
+  roles:
+    - netbox

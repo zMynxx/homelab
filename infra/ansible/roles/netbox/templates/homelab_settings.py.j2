@@ -1,0 +1,52 @@
+# {{ ansible_managed }}
+# Imported at the end of configuration.py, so these override the example config the
+# community script installed.
+
+# Caddy terminates TLS and passes X-Forwarded-Proto through Apache (templates/netbox-apache.conf.j2).
+# Pin https and the public origin anyway, so a missing header can't break the OIDC redirect or CSRF.
+CSRF_TRUSTED_ORIGINS = ['{{ netbox_external_url }}']
+SOCIAL_AUTH_REDIRECT_IS_HTTPS = True
+
+REMOTE_AUTH_ENABLED = True
+REMOTE_AUTH_BACKEND = 'social_core.backends.open_id_connect.OpenIdConnectAuth'
+REMOTE_AUTH_AUTO_CREATE_USER = True
+SOCIAL_AUTH_OIDC_OIDC_ENDPOINT = '{{ netbox_oidc_issuer }}'
+SOCIAL_AUTH_OIDC_KEY = '{{ netbox_oidc_client_id }}'
+SOCIAL_AUTH_OIDC_SECRET = '{{ netbox_oidc_client_secret }}'
+SOCIAL_AUTH_BACKEND_ATTRS = {'oidc': ('Keycloak', 'login')}
+
+# Hashes v2 API tokens (host_vars/netbox/secrets.sops.yaml); changing it invalidates every v2 token
+API_TOKEN_PEPPERS = {1: r'{{ netbox_api_token_pepper }}'}
+
+# VM memory/disk are stored in MiB (roles/netbox_sync); show them as GiB, not 1000-based GB
+RAM_BASE_UNIT = 1024
+DISK_BASE_UNIT = 1024
+
+# Every signed-in user may view everything; changes need a superuser (netbox-admins)
+EXEMPT_VIEW_PERMISSIONS = ['*']
+
+# NetBox's default pipeline (netbox/settings.py) plus the group sync below
+SOCIAL_AUTH_PIPELINE = (
+    'social_core.pipeline.social_auth.social_details',
+    'social_core.pipeline.social_auth.social_uid',
+    'social_core.pipeline.social_auth.auth_allowed',
+    'social_core.pipeline.social_auth.social_user',
+    'social_core.pipeline.user.get_username',
+    'social_core.pipeline.user.create_user',
+    'social_core.pipeline.social_auth.associate_user',
+    'netbox.authentication.user_default_groups_handler',
+    'social_core.pipeline.social_auth.load_extra_data',
+    'social_core.pipeline.user.user_details',
+    'homelab_settings.sync_admin',
+)
+
+
+def sync_admin(backend, user=None, response=None, *args, **kwargs):
+    """Make members of {{ netbox_admins_group }} superusers, and only them."""
+    if user is None:
+        return
+    groups = (response or {}).get('groups') or (getattr(backend, 'id_token', None) or {}).get('groups', [])
+    is_admin = '{{ netbox_admins_group }}' in groups
+    if user.is_superuser != is_admin:
+        user.is_superuser = is_admin
+        user.save(update_fields=['is_superuser'])

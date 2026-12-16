@@ -1,0 +1,375 @@
+---
+- name: Derive the lookups
+  ansible.builtin.import_tasks: prepare.yaml
+
+# Check mode: on a NetBox that doesn't have the parents yet, a module that looks up an object the
+# previous task would have created fails. That is expected, so errors are ignored in check mode
+# (a populated NetBox previews cleanly). Real runs stop at the first error.
+- name: Reconcile NetBox
+  module_defaults:
+    group/netbox.netbox.netbox:
+      netbox_url: "{{ netbox_sync_url }}"
+      netbox_token: "{{ netbox_sync_token }}"
+      validate_certs: "{{ netbox_sync_ca }}"
+  ignore_errors: "{{ ansible_check_mode }}"
+  block:
+    # --- Site, tags, manufacturers, roles, platforms, device types, clusters
+    - name: Ensure the tags
+      netbox.netbox.netbox_tag:
+        data:
+          name: "{{ item.name }}"
+          color: "{{ item.color | default('9e9e9e') }}"
+          description: "{{ item.description }}"
+      loop: >-
+        {{ [{'name': netbox_sync_tag, 'description': 'Managed by Ansible (roles/netbox_sync); a later prune can target this tag'}]
+           + netbox_sync_extra_tags }}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the site
+      netbox.netbox.netbox_site:
+        data:
+          name: "{{ netbox_sync_site.name }}"
+          status: active
+          description: "{{ netbox_sync_site.description }}"
+          tags: ["{{ netbox_sync_tag }}"]
+
+    - name: Ensure the manufacturers
+      netbox.netbox.netbox_manufacturer:
+        data:
+          name: "{{ item }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_manufacturers }}"
+
+    - name: Ensure the device roles
+      netbox.netbox.netbox_device_role:
+        data:
+          name: "{{ item.name }}"
+          color: "{{ item.color }}"
+          vm_role: "{{ item.vm_role | default(false) }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_device_roles }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the platforms
+      netbox.netbox.netbox_platform:
+        data:
+          name: "{{ item.name }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_platforms }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the device types
+      netbox.netbox.netbox_device_type:
+        data:
+          manufacturer: "{{ item.manufacturer }}"
+          model: "{{ item.model }}"
+          comments: "{{ item.comments }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_device_types }}"
+      loop_control:
+        label: "{{ item.model }}"
+
+    - name: Ensure the cluster types
+      netbox.netbox.netbox_cluster_type:
+        data:
+          name: "{{ item.name }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_cluster_types }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # NetBox 4.2+ scopes clusters to a site through scope_type/scope (the `site` option is deprecated)
+    - name: Ensure the clusters
+      netbox.netbox.netbox_cluster:
+        data:
+          name: "{{ item.name }}"
+          cluster_type: "{{ item.type }}"
+          scope_type: dcim.site
+          scope: "{{ netbox_sync_site.name }}"
+          description: "{{ item.description }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_clusters }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the IPAM roles
+      netbox.netbox.netbox_ipam_role:
+        data:
+          name: "{{ item.name }}"
+          description: "{{ item.description }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_ipam_roles }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the proxmox_vmid custom field on VMs
+      netbox.netbox.netbox_custom_field:
+        data:
+          name: proxmox_vmid
+          label: Proxmox VMID
+          type: integer
+          object_types:
+            - virtualization.virtualmachine
+          description: Proxmox CT/VM ID (vars/lxc.yaml ctid, vars/vm.yaml vmid)
+
+    # --- VLANs, prefixes, IP ranges
+    - name: Ensure the VLANs (vars/vlans.yaml)
+      netbox.netbox.netbox_vlan:
+        data:
+          vid: "{{ item.tag | int }}"
+          name: "{{ item.descr }}"
+          site: "{{ netbox_sync_site.name }}"
+          status: active
+          description: "OPNsense {{ item.vlanif }} on {{ item['if'] }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ opnsense_vlans }}"
+      loop_control:
+        label: "{{ item.tag }} {{ item.descr }}"
+
+    - name: Ensure the prefixes (vars/interfaces.yaml, VPN subnet, Kubernetes CIDRs)
+      netbox.netbox.netbox_prefix:
+        data:
+          prefix: "{{ item.prefix }}"
+          status: "{{ item.status }}"
+          scope_type: dcim.site
+          scope: "{{ netbox_sync_site.name }}"
+          vlan: "{{ item.vlan | default(omit) }}"
+          description: "{{ item.description }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_prefix_list }}"
+      loop_control:
+        label: "{{ item.prefix }}"
+
+    # netbox.netbox has no IP range module, so talk to the API directly (one GET to compare, then
+    # POST/PATCH only when something differs, which keeps repeat runs at changed=0)
+    - name: Ensure the IP ranges (DHCP pools, Cilium LB pool)
+      ansible.builtin.include_tasks: ip_range.yaml
+      loop: "{{ netbox_sync_range_list }}"
+      loop_control:
+        loop_var: netbox_sync_range
+        label: "{{ netbox_sync_range.start_address }} - {{ netbox_sync_range.end_address }}"
+
+    # --- Devices, interfaces, cables
+    - name: Ensure the devices (vars/netbox.yaml)
+      netbox.netbox.netbox_device:
+        data:
+          name: "{{ item.name }}"
+          device_type: "{{ item.type }}"
+          device_role: "{{ item.role }}"
+          site: "{{ netbox_sync_site.name }}"
+          platform: "{{ item.platform | default(omit) }}"
+          cluster: "{{ item.cluster | default(omit) }}"
+          status: active
+          description: "{{ item.description }}"
+          comments: "{{ item.comments | default(omit) }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_devices }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # OPNsense interfaces come from vars/interfaces.yaml (key = assignment, `if` = FreeBSD device) and
+    # vars/vlans.yaml. igc1 is the trunk: it carries the tagged VLANs next to the untagged legacy LAN
+    # (which has no VLAN object). The vlanNN devices are virtual sub-interfaces: parent igc1, one
+    # untagged VLAN each. Interfaces without an address (igc2/igc3, "unused") are disabled; the WAN
+    # DHCP address is not recorded.
+    - name: Ensure the OPNsense interfaces
+      netbox.netbox.netbox_device_interface:
+        data:
+          device: "{{ netbox_sync_firewall }}"
+          name: "{{ item.value['if'] }}"
+          type: "{{ '2.5gbase-t' if item.value['if'] is match('igc') else 'virtual' }}"
+          description: "{{ item.value.descr }} ({{ item.key }})"
+          enabled: "{{ item.value.ipaddr is defined or item.value['if'] in netbox_sync_opnsense_cidrs }}"
+          parent_interface: >-
+            {{ {'name': netbox_sync_vlanif[item.value['if']]['if'], 'device': netbox_sync_firewall}
+               if item.value['if'] in netbox_sync_vlanif else omit }}
+          mode: "{{ 'Access' if item.value['if'] in netbox_sync_vlanif else ('Tagged' if netbox_sync_trunk_vlans | length > 0 else omit) }}"
+          untagged_vlan: "{{ netbox_sync_vlan_ref[netbox_sync_vlanif[item.value['if']].tag | string] if item.value['if'] in netbox_sync_vlanif else omit }}"
+          tagged_vlans: "{{ netbox_sync_trunk_vlans if netbox_sync_trunk_vlans | length > 0 else omit }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      vars:
+        netbox_sync_trunk_vlans: >-
+          {{ opnsense_vlans | selectattr('if', 'eq', item.value['if']) | map(attribute='tag') | map('string')
+             | map('extract', netbox_sync_vlan_ref) | list }}
+      loop: "{{ opnsense_interfaces | dict2items }}"
+      loop_control:
+        label: "{{ item.value['if'] }}"
+
+    # The lease supplies the MAC (NetBox 4.2+ keeps it as a MAC address object; the collection turns
+    # `mac_address` into the primary MAC) and, via addresses.yaml, the IP
+    - name: Ensure the device interfaces (vars/netbox.yaml)
+      netbox.netbox.netbox_device_interface:
+        data:
+          device: "{{ item.0.name }}"
+          name: "{{ item.1.name }}"
+          type: "{{ item.1.type }}"
+          description: "{{ item.1.description | default(omit) }}"
+          mac_address: >-
+            {{ netbox_sync_leases[item.1.lease].hwaddr.split(',')[item.1.mac_index | default(0)] | trim | upper
+               if item.1.lease is defined else omit }}
+          bridge: "{{ {'name': item.1.bridge, 'device': item.0.name} if item.1.bridge is defined else omit }}"
+          mode: "{{ item.1.mode | default(omit) }}"
+          untagged_vlan: "{{ netbox_sync_vlan_ref[item.1.untagged | string] if item.1.untagged is defined else omit }}"
+          tagged_vlans: "{{ item.1.tagged | map('string') | map('extract', netbox_sync_vlan_ref) | list if item.1.tagged is defined else omit }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_devices | subelements('interfaces', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.name }} {{ item.1.name }}"
+
+    - name: Ensure the cables (switch port map)
+      netbox.netbox.netbox_cable:
+        data:
+          termination_a_type: dcim.interface
+          termination_a: "{{ item.a }}"
+          termination_b_type: dcim.interface
+          termination_b: "{{ item.b }}"
+          status: connected
+          label: "{{ item.label | default(omit) }}"
+          description: "{{ item.description | default(omit) }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_cables }}"
+      loop_control:
+        label: "{{ item.a.device }} {{ item.a.name }} - {{ item.b.device }} {{ item.b.name }}"
+
+    # --- LXCs and VMs
+    # Memory/disk are MiB (see prepare.yaml); every VM sits in the pve cluster at the homelab site
+    - name: Ensure the LXCs and VMs (vars/lxc.yaml, vars/vm.yaml)
+      netbox.netbox.netbox_virtual_machine:
+        data:
+          name: "{{ item.name }}"
+          site: "{{ netbox_sync_site.name }}"
+          cluster: "{{ netbox_sync_vm_cluster }}"
+          virtual_machine_role: "{{ item.role }}"
+          platform: "{{ item.platform | default(omit) }}"
+          status: active
+          vcpus: "{{ item.vcpus }}"
+          memory: "{{ item.memory }}"
+          disk: "{{ item.disk }}"
+          description: "{{ item.description }}"
+          comments: "{{ item.comments }}"
+          custom_fields:
+            proxmox_vmid: "{{ item.vmid }}"
+          tags: "{{ item.tags }}"
+      loop: "{{ netbox_sync_vm_list }}"
+      loop_control:
+        label: "{{ item.vmid }} {{ item.name }}"
+
+    # eth0 sits untagged in the VLAN of its subnet (a CT with `vlan:` gets the tag on vmbr0, which
+    # the container sees as untagged)
+    - name: Ensure the VM interfaces
+      netbox.netbox.netbox_vm_interface:
+        data:
+          virtual_machine: "{{ item.name }}"
+          name: eth0
+          description: "Proxmox net0 on vmbr0"
+          mode: Access
+          untagged_vlan: "{{ item.vlan }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_vm_list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # VMInterface.mac_address is read-only since NetBox 4.2 and the collection only translates it for
+    # device interfaces, so create the MAC object and make it the interface's primary MAC
+    - name: Ensure the VM MAC addresses
+      netbox.netbox.netbox_mac_address:
+        data:
+          mac_address: "{{ item.mac | upper }}"
+          assigned_object:
+            virtual_machine: "{{ item.name }}"
+            name: eth0
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_vm_list }}"
+      loop_control:
+        label: "{{ item.name }} {{ item.mac }}"
+
+    - name: Make the MAC the primary MAC of the VM interface
+      netbox.netbox.netbox_vm_interface:
+        data:
+          virtual_machine: "{{ item.name }}"
+          name: eth0
+          primary_mac_address: "{{ item.mac | upper }}"
+      loop: "{{ netbox_sync_vm_list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # --- IP addresses and primary IPs
+    # The interfaces exist by now. Addresses first, then the primary IPs, because NetBox only accepts a
+    # primary IP that is already assigned to one of the object's interfaces.
+    - name: Ensure the OPNsense gateway addresses
+      netbox.netbox.netbox_ip_address:
+        data:
+          address: "{{ netbox_sync_opnsense_cidrs[item['if']] }}"
+          status: active
+          description: "OPNsense {{ item.descr }} gateway"
+          assigned_object:
+            device: "{{ netbox_sync_firewall }}"
+            name: "{{ item['if'] }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ opnsense_interfaces.values() | selectattr('if', 'in', netbox_sync_opnsense_cidrs) | list }}"
+      loop_control:
+        label: "{{ item['if'] }}"
+
+    # dnsmasq static leases: dns_name is the FQDN dnsmasq answers for; leases without an owner
+    # in NetBox are still recorded, just unassigned
+    - name: Ensure the DHCP lease addresses (vars/dhcp.yaml)
+      netbox.netbox.netbox_ip_address:
+        data:
+          address: "{{ netbox_sync_ip_info[item.ip].cidr }}"
+          status: active
+          dns_name: "{{ item.host }}.{{ item.domain | default(homelab_domain) }}"
+          description: "{{ item.descr }}"
+          assigned_object: "{{ netbox_sync_lease_owner[item.host] if item.host in netbox_sync_lease_owner else omit }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ dnsmasq_hosts }}"
+      loop_control:
+        label: "{{ item.host }} {{ item.ip }}"
+
+    - name: Ensure the VIPs
+      netbox.netbox.netbox_ip_address:
+        data:
+          address: "{{ netbox_sync_ip_info[item.address].cidr }}"
+          status: active
+          role: VIP
+          description: "{{ item.description }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_vips }}"
+      loop_control:
+        label: "{{ item.address }}"
+
+    - name: Set the device primary IPs
+      netbox.netbox.netbox_device:
+        data:
+          name: "{{ item.name }}"
+          primary_ip4: "{{ netbox_sync_primary_ips[item.name] }}"
+      loop: "{{ netbox_sync_devices | selectattr('name', 'in', netbox_sync_primary_ips) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Set the VM primary IPs
+      netbox.netbox.netbox_virtual_machine:
+        data:
+          name: "{{ item.name }}"
+          primary_ip4: "{{ netbox_sync_primary_ips[item.name] }}"
+      loop: "{{ netbox_sync_vm_list | selectattr('name', 'in', netbox_sync_primary_ips) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # --- Services
+    # NetBox 4.3+ services have a parent object; the collection maps device/virtual_machine to it
+    - name: Ensure the services (vars/routes.yaml upstreams)
+      netbox.netbox.netbox_service:
+        data:
+          name: "{{ item.name }}"
+          device: "{{ item.owner.device | default(omit) }}"
+          virtual_machine: "{{ item.owner.virtual_machine | default(omit) }}"
+          protocol: tcp
+          ports: ["{{ item.port }}"]
+          description: "{{ item.description }}"
+          tags: ["{{ netbox_sync_tag }}"]
+      loop: "{{ netbox_sync_service_list }}"
+      loop_control:
+        label: "{{ item.name }} → {{ item.owner.device | default(item.owner.virtual_machine) }}:{{ item.port }}"

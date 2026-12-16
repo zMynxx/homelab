@@ -38,6 +38,8 @@ all:
               proxmox_vmid: 114
             jellyfin:
               proxmox_vmid: 115
+            netbox:
+              proxmox_vmid: 117
     # Hosts adopted into Teleport as SSH nodes (playbooks/teleport-agent.yaml). Add pve,
     # LXCs or Debian servers here; k8s clusters use teleport-kube-agent via GitOps instead.
     teleport_agents:

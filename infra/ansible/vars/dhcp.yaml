@@ -50,6 +50,7 @@ dnsmasq_hosts:
   - {host: keycloak, ip: 192.168.30.69, hwaddr: "bc:24:11:a5:17:09", descr: Keycloak LXC 113 on pve}
   - {host: media, ip: 192.168.30.70, hwaddr: "bc:24:11:e9:65:b8", descr: Media stack LXC 114 on pve}
   - {host: jellyfin, ip: 192.168.30.71, hwaddr: "bc:24:11:b3:05:a9", descr: Jellyfin LXC 115 on pve}
+  - {host: netbox, ip: 192.168.30.73, hwaddr: "bc:24:11:57:68:09", descr: NetBox LXC 117 on pve}
   - {host: turingpi, ip: 192.168.30.102, hwaddr: "02:00:4f:df:d1:81", descr: TuringPi2 BMC}
   - {host: turingpi-1, ip: 192.168.30.103, hwaddr: "aa:b2:46:d5:be:e7", descr: "Node #1"}
   - {host: turingpi-3, ip: 192.168.30.104, hwaddr: "86:7c:01:bc:03:e2", descr: "Node #3"}
