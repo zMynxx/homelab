@@ -3,8 +3,10 @@
 # TLS: every route gets an explicit per-site `tls { issuer acme … }` block pointing at
 # TinyCA ACME (roles/caddy_route/templates/site.conf.j2). A global issuer is not enough —
 # auto-HTTPS sends *.internal names to Caddy's own internal CA. DNS: each present route gets
-# per-VLAN AdGuard answers (playbooks/adguard.yaml, run by `just ansible-routes`). Delete an
-# entry with `state: absent` — dropping the entry here leaves the file in place.
+# per-VLAN AdGuard answers (playbooks/adguard.yaml, run by `just ansible-routes`). This list
+# is the source of truth: dropping an entry removes its site and DNS answers on the next run
+# (roles/caddy_route/tasks/prune.yaml; more than 3 at once needs -e caddy_route_prune_force=true).
+# `state: absent` still works. Semaphore applies main automatically (playbooks/reconcile-opnsense.yaml).
 #
 # Fields: host, upstream, state (present|absent)
 #   sso: true            oauth2-proxy forward_auth with cookie pre-check

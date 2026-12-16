@@ -41,3 +41,8 @@
       loop_control:
         loop_var: route
         label: "{{ route.host }}"
+
+    - name: Remove routes that are no longer listed
+      ansible.builtin.include_role:
+        name: caddy_route
+        tasks_from: prune

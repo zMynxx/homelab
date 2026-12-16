@@ -1,0 +1,67 @@
+---
+# Remove Ansible-managed route files whose host is no longer in caddy_routes, so dropping an
+# entry from vars/routes.yaml removes the site (git is the source of truth). Leaves alone:
+# hand-written files (no "Ansible managed" header), homelab.global (not *.conf) and sites made
+# in the caddy-os GUI (they live in config.xml). Input: caddy_routes.
+- name: Find Ansible-managed route files
+  ansible.builtin.find:
+    paths: "{{ caddy_route_conf_dir }}"
+    patterns: "*.conf"
+    contains: ".*Ansible managed"   # matched from the start of each line
+  register: caddy_route_managed
+
+- name: Pick the route files no longer in caddy_routes
+  ansible.builtin.set_fact:
+    caddy_route_stale: >-
+      {{ caddy_route_managed.files | map(attribute='path')
+         | reject('in', caddy_routes | map(attribute='host')
+                        | map('regex_replace', '^(.*)$', caddy_route_conf_dir ~ '/\1.conf') | list)
+         | list }}
+
+# With unattended apply, a broken vars file or a bad merge would otherwise remove every site
+- name: Refuse to prune more than a few sites at once
+  ansible.builtin.assert:
+    that: caddy_route_stale | length <= caddy_route_prune_max or caddy_route_prune_force | bool
+    fail_msg: >-
+      {{ caddy_route_stale | length }} route files would be removed ({{ caddy_route_stale | map('basename') | join(', ') }}),
+      more than caddy_route_prune_max={{ caddy_route_prune_max }}. If that's intended, re-run with
+      -e caddy_route_prune_force=true.
+    quiet: true
+
+- name: Prune stale routes
+  when: caddy_route_stale | length > 0
+  block:
+    # Renamed out of the *.conf import first, so a failed validation can put them back
+    - name: Take the stale route files out of the config
+      ansible.builtin.command: mv {{ item | quote }} {{ (item ~ '.pruned') | quote }}
+      args:
+        removes: "{{ item }}"
+      loop: "{{ caddy_route_stale }}"
+      loop_control:
+        label: "{{ item | basename }}"
+      notify: Reload Caddy
+
+    - name: Validate full Caddy config
+      ansible.builtin.command: caddy validate --config {{ caddy_route_caddyfile }} --adapter caddyfile
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Delete the pruned route files
+      ansible.builtin.file:
+        path: "{{ item }}.pruned"
+        state: absent
+      loop: "{{ caddy_route_stale }}"
+      loop_control:
+        label: "{{ item | basename }}"
+  rescue:
+    - name: Restore the route files
+      ansible.builtin.command: mv {{ (item ~ '.pruned') | quote }} {{ item | quote }}
+      args:
+        removes: "{{ item }}.pruned"
+      loop: "{{ caddy_route_stale }}"
+      loop_control:
+        label: "{{ item | basename }}"
+
+    - name: Fail after restoring
+      ansible.builtin.fail:
+        msg: "Caddy rejected the config without {{ caddy_route_stale | map('basename') | join(', ') }} — files restored."
