@@ -15,6 +15,9 @@ SOCIAL_AUTH_OIDC_KEY = '{{ netbox_oidc_client_id }}'
 SOCIAL_AUTH_OIDC_SECRET = '{{ netbox_oidc_client_secret }}'
 SOCIAL_AUTH_BACKEND_ATTRS = {'oidc': ('Keycloak', 'login')}
 
+# Hashes v2 API tokens (host_vars/netbox/secrets.sops.yaml); changing it invalidates every v2 token
+API_TOKEN_PEPPERS = {1: r'{{ netbox_api_token_pepper }}'}
+
 # Every signed-in user may view everything; changes need a superuser (netbox-admins)
 EXEMPT_VIEW_PERMISSIONS = ['*']
 
@@ -30,7 +33,7 @@ SOCIAL_AUTH_PIPELINE = (
     'netbox.authentication.user_default_groups_handler',
     'social_core.pipeline.social_auth.load_extra_data',
     'social_core.pipeline.user.user_details',
-    'homelab_oidc.sync_admin',
+    'homelab_settings.sync_admin',
 )
 
 

@@ -3,7 +3,7 @@
 # config /opt/netbox/netbox/netbox/configuration.py), systemd units netbox (gunicorn on
 # 127.0.0.1:8001) and netbox-rq, Apache on :80/:443 in front, PostgreSQL 16 and Redis local.
 # The script writes SECRET_KEY and the DB password into configuration.py; this role leaves them
-# alone and only appends an import of netbox_settings_dir/homelab_oidc.py. That file lives
+# alone and only appends an import of netbox_settings_dir/homelab_settings.py. That file lives
 # outside /opt/netbox because the script's update moves /opt/netbox aside and restores only
 # configuration.py.
 netbox_port: 80
@@ -19,3 +19,9 @@ netbox_oidc_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secre
 # The `groups` claim carries plain group names. Admins become superusers on every login (and lose
 # it when removed from the group); netbox-users get read-only access (EXEMPT_VIEW_PERMISSIONS).
 netbox_admins_group: netbox-admins
+# API: v2 tokens need a pepper. The `ansible` superuser (no password, API only) owns the token
+# that roles/netbox_sync and, later, the inventory plugin use (Authorization: Bearer nbt_<key>.<token>).
+netbox_api_token_pepper: "{{ netbox_secret_api_token_pepper }}"
+netbox_api_user: ansible
+netbox_api_token_key: "{{ netbox_secret_sync_token_key }}"
+netbox_api_token: "{{ netbox_secret_sync_token }}"

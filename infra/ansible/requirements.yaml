@@ -4,3 +4,5 @@ collections:
   - name: community.sops
   - name: ansible.posix
   - name: community.proxmox
+  - name: netbox.netbox    # roles/netbox_sync; needs pynetbox in Ansible's Python
+    version: 3.24.0
