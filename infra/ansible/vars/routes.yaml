@@ -141,6 +141,12 @@ caddy_routes:
     upstream: http://192.168.30.71:8096
     vpn: true
 
+  # NetBox in LXC 117 with native Keycloak OIDC (roles/netbox). The upstream is the community
+  # script's Apache, which serves the static files and proxies to gunicorn on 127.0.0.1:8001.
+  - host: netbox
+    upstream: http://192.168.30.73:80
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true

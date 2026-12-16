@@ -29,6 +29,12 @@ keycloak_clients:
     # `oidc` is the provider key in roles/zot/templates/config.json.j2
     redirect_uris: [https://zot.opnsense.internal/zot/auth/callback/oidc]
     access_groups: [zot-users, zot-admins]
+  # NetBox: python-social-auth's generic OIDC backend (name `oidc`) owns the callback path
+  - client_id: netbox
+    name: NetBox
+    root_url: https://netbox.opnsense.internal
+    redirect_uris: [https://netbox.opnsense.internal/oauth/complete/oidc/]
+    access_groups: [netbox-users, netbox-admins]
   # Shared oauth2-proxy (LXC 102): forward_auth for argocd and the media UIs (Caddy sso: true)
   # and Istio ext-authz for grafana, longhorn, hubble, kiali. Any of those apps' groups may sign in.
   - client_id: oauth2-proxy

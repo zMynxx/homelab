@@ -1,0 +1,21 @@
+---
+# Config for the community-scripts install: NetBox in /opt/netbox (venv /opt/netbox/venv,
+# config /opt/netbox/netbox/netbox/configuration.py), systemd units netbox (gunicorn on
+# 127.0.0.1:8001) and netbox-rq, Apache on :80/:443 in front, PostgreSQL 16 and Redis local.
+# The script writes SECRET_KEY and the DB password into configuration.py; this role leaves them
+# alone and only appends an import of netbox_settings_dir/homelab_oidc.py. That file lives
+# outside /opt/netbox because the script's update moves /opt/netbox aside and restores only
+# configuration.py.
+netbox_port: 80
+netbox_settings_dir: /etc/netbox
+netbox_configuration: /opt/netbox/netbox/netbox/configuration.py
+# Native OIDC via Keycloak (realm homelab, users/groups from LLDAP) with python-social-auth's
+# generic OIDC backend. Keycloak only admits netbox-users/netbox-admins (vars/keycloak.yaml).
+netbox_external_url: "https://netbox.{{ homelab_domain }}"
+netbox_oidc_issuer: "https://keycloak.{{ homelab_domain }}/realms/homelab"
+netbox_oidc_client_id: netbox
+# Client secret from Keycloak's SOPS vars (pushed to the client by roles/keycloak)
+netbox_oidc_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[netbox_oidc_client_id] }}"
+# The `groups` claim carries plain group names. Admins become superusers on every login (and lose
+# it when removed from the group); netbox-users get read-only access (EXEMPT_VIEW_PERMISSIONS).
+netbox_admins_group: netbox-admins

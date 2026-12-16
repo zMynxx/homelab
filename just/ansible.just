@@ -59,6 +59,10 @@ ansible-media *ARGS:
 ansible-jellyfin *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/jellyfin.yaml --diff {{ARGS}}
 
+# Configure NetBox (LXC 117, community-scripts install): IPAM/DCIM with Keycloak OIDC
+ansible-netbox *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox.yaml --diff {{ARGS}}
+
 # Configure LLDAP (LXC 109, community-scripts install): config, admin from SOPS, users/groups from vars/identities.yaml (--check previews)
 ansible-lldap *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lldap.yaml --diff {{ARGS}}
