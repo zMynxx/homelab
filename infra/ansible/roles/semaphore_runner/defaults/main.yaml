@@ -33,6 +33,13 @@ semaphore_runner_packages:
 semaphore_runner_collections_requirements: "{{ playbook_dir }}/../requirements.yaml"
 semaphore_runner_collections_dir: /usr/share/ansible/collections
 
+# sops for the community.sops vars plugin. Same version as the workstations: the repo's age
+# key is post-quantum (ML-KEM hybrid), which older sops can't use. Templates that need
+# secrets get the key from a Semaphore variable-group secret (SOPS_AGE_KEY); the others
+# keep ANSIBLE_VARS_ENABLED=host_group_vars so the plugin stays off.
+semaphore_runner_sops_version: "3.13.3"
+semaphore_runner_sops_release_url: "https://github.com/getsops/sops/releases/download/v{{ semaphore_runner_sops_version }}"
+
 semaphore_runner_user: semaphore
 semaphore_runner_config_dir: /etc/semaphore-runner
 semaphore_runner_data_dir: /var/lib/semaphore-runner

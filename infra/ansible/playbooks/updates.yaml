@@ -1,0 +1,22 @@
+---
+# Package updates only (roles/updates): the weekly Semaphore schedule. Unlike
+# playbooks/maintenance.yaml it doesn't re-apply base config, so an unattended run can only
+# upgrade packages. No reboots unless -e updates_allow_reboot=true; hosts that need one are
+# listed in the "Reboot is required but not allowed" task.
+#
+# The Semaphore runner is left out: upgrading ansible under a running task can break it.
+# Update it from a workstation (just ansible-update --limit semaphore-runner).
+- name: Update guests and servers
+  hosts: linux:!proxmox:!semaphore-runner
+  serial: "50%"
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - updates
+
+# Last and one at a time: the LXCs above are reached through it
+- name: Update Proxmox hosts
+  hosts: proxmox
+  serial: 1
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - updates
