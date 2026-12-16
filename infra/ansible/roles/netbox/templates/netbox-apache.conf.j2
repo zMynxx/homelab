@@ -1,0 +1,24 @@
+# {{ ansible_managed }}
+# Replaces the community script's vhosts. Caddy terminates TLS, so there is no :443 site.
+<VirtualHost *:{{ netbox_port }}>
+    ProxyPreserveHost On
+    # Pass Caddy's X-Forwarded-* through untouched. Apache's own would turn X-Forwarded-Host
+    # into "host, host" (Django answers 400) and the script's RequestHeader set
+    # X-Forwarded-Proto to http.
+    ProxyAddHeaders Off
+
+    Alias /static /opt/netbox/netbox/static
+
+    <Directory /opt/netbox/netbox/static>
+        Options FollowSymLinks MultiViews
+        AllowOverride None
+        Require all granted
+    </Directory>
+
+    <Location /static>
+        ProxyPass !
+    </Location>
+
+    ProxyPass / http://127.0.0.1:8001/
+    ProxyPassReverse / http://127.0.0.1:8001/
+</VirtualHost>

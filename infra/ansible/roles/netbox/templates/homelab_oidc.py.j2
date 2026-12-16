@@ -2,8 +2,8 @@
 # Imported at the end of configuration.py, so these override the example config the
 # community script installed.
 
-# Caddy terminates TLS and Apache rewrites X-Forwarded-Proto to http, so NetBox can't tell the
-# request was HTTPS: build the OIDC redirect URI with https and trust the public origin for CSRF.
+# Caddy terminates TLS and passes X-Forwarded-Proto through Apache (templates/netbox-apache.conf.j2).
+# Pin https and the public origin anyway, so a missing header can't break the OIDC redirect or CSRF.
 CSRF_TRUSTED_ORIGINS = ['{{ netbox_external_url }}']
 SOCIAL_AUTH_REDIRECT_IS_HTTPS = True
 

@@ -57,6 +57,21 @@
   diff: false
   notify: Restart netbox
 
+# The script enables its netbox vhost next to Debian's 000-default; both are *:80 without a
+# ServerName, so the default site wins and every NetBox path returns 404
+- name: Disable the default Apache site
+  ansible.builtin.file:
+    path: /etc/apache2/sites-enabled/000-default.conf
+    state: absent
+  notify: Reload apache2
+
+- name: Write the NetBox Apache site
+  ansible.builtin.template:
+    src: netbox-apache.conf.j2
+    dest: /etc/apache2/sites-available/netbox.conf
+    mode: "0644"
+  notify: Reload apache2
+
 - name: Start NetBox
   ansible.builtin.systemd_service:
     name: "{{ item }}"
