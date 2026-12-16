@@ -99,6 +99,17 @@ ansible-semaphore *ARGS:
 ansible-semaphore-runner *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/semaphore-runner.yaml --diff {{ARGS}}
 
+# Print a Semaphore task's log, read-only from the server's SQLite DB (latest task if no id;
+# e.g. just semaphore-log 4, or just semaphore-log 4 'fatal|FAILED' to filter lines)
+semaphore-log id="" filter="":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	cd "{{INFRA_ANSIBLE_DIR}}"
+	SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ANSIBLE_LOAD_CALLBACK_PLUGINS=1 ANSIBLE_STDOUT_CALLBACK=ansible.builtin.json \
+	  ansible semaphore -m ansible.builtin.script \
+	  -a "roles/semaphore/files/semaphore-log.py '{{id}}' '{{filter}}'" \
+	  | jq -r '.plays[0].tasks[0].hosts.semaphore | (.stdout // .msg | gsub("\r"; "")), (.stderr // "" | gsub("\r"; "") | select(. != ""))'
+
 # Deploy/update Defguard Core (2.2.1) in LXC 104 (see roles/defguard for the manual UI steps)
 ansible-defguard *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard.yaml --diff {{ARGS}}
