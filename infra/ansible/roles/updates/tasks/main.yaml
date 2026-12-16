@@ -2,11 +2,31 @@
 - name: Package updates (Debian family only)
   when: ansible_os_family == "Debian"
   block:
+    # Some Ubuntu CT templates (community-scripts) fetch noble-security from archive.ubuntu.com.
+    # Its index can list a security update before the archive has the .deb, so dist-upgrade
+    # 404s; security.ubuntu.com always has it, and is Ubuntu's default for -security.
+    - name: Check for a classic sources.list (Ubuntu)
+      ansible.builtin.stat:
+        path: /etc/apt/sources.list
+      register: updates_sources_list
+      when: ansible_distribution == "Ubuntu"
+
+    - name: Fetch the -security pocket from security.ubuntu.com (Ubuntu)
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list
+        regexp: '^(deb(?:-src)?\s+(?:\[[^\]]*\]\s+)?)https?://archive\.ubuntu\.com/ubuntu/?(\s+\S+-security\s)'
+        replace: '\1http://security.ubuntu.com/ubuntu\2'
+      register: updates_security_source
+      when:
+        - ansible_distribution == "Ubuntu"
+        - updates_sources_list.stat.exists
+
     - name: Upgrade all packages
       ansible.builtin.apt:
         upgrade: dist
         update_cache: true
-        cache_valid_time: 3600
+        # A changed source needs fresh lists, whatever the cache age
+        cache_valid_time: "{{ 0 if updates_security_source is changed else 3600 }}"
       register: updates_result
 
     - name: Remove unused packages and clean cache
