@@ -43,14 +43,18 @@
     group: "{{ semaphore_runner_user }}"
     mode: "0640"
 
-# ansible-galaxy skips collections already in dest; unpinned ones aren't upgraded (rerun with
-# -e semaphore_runner_collections_force=true to refresh them)
+# ansible-galaxy skips collections already installed; unpinned ones aren't upgraded (rerun
+# with -e semaphore_runner_collections_force=true to refresh them). It only looks in dest:
+# otherwise Debian's bundled copies count as installed and nothing newer lands here.
 - name: Install the repo's collections
   community.general.ansible_galaxy_install:
     type: collection
     requirements_file: "{{ semaphore_runner_config_dir }}/requirements.yaml"
     dest: "{{ semaphore_runner_collections_dir }}"
     force: "{{ semaphore_runner_collections_force | default(false) | bool }}"
+  environment:
+    ANSIBLE_COLLECTIONS_PATH: "{{ semaphore_runner_collections_dir }}"
+    ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: "false"
 
 # The runner writes its token here (0644 by the binary), so the directory keeps it private
 - name: Create the data directories
