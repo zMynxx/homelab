@@ -1,0 +1,56 @@
+---
+# Input: `netbox_sync_range` (start_address, end_address, role, description). The collection has no
+# IP range module, so this compares with the API and writes only on a difference.
+- name: Look up the IP range {{ netbox_sync_range.start_address }}
+  ansible.builtin.uri:
+    url: "{{ netbox_sync_url }}/api/ipam/ip-ranges/?start_address={{ netbox_sync_range.start_address | urlencode }}"
+    ca_path: "{{ netbox_sync_ca }}"
+    headers:
+      Authorization: "Bearer {{ netbox_sync_token }}"
+  register: netbox_sync_range_found
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Compare the IP range with the desired state
+  ansible.builtin.set_fact:
+    netbox_sync_range_current: "{{ netbox_sync_range_found.json.results | first | default({}) }}"
+    netbox_sync_range_stale: >-
+      {{ netbox_sync_range_found.json.count == 0
+         or netbox_sync_range_found.json.results[0].end_address != netbox_sync_range.end_address
+         or netbox_sync_range_found.json.results[0].description != netbox_sync_range.description
+         or (netbox_sync_range_found.json.results[0].role.name | default('')) != netbox_sync_range.role
+         or netbox_sync_range_found.json.results[0].status.value != 'active'
+         or netbox_sync_tag not in (netbox_sync_range_found.json.results[0].tags | map(attribute='name')) }}
+
+# uri does not run in check mode, so say what a real run would do
+- name: Preview the IP range change
+  ansible.builtin.debug:
+    msg: "Would {{ 'update' if netbox_sync_range_current else 'create' }} IP range {{ netbox_sync_range.start_address }} - {{ netbox_sync_range.end_address }}"
+  when:
+    - ansible_check_mode
+    - netbox_sync_range_stale
+
+- name: Create or update the IP range {{ netbox_sync_range.start_address }}
+  ansible.builtin.uri:
+    url: "{{ netbox_sync_url }}/api/ipam/ip-ranges/{{ (netbox_sync_range_current.id | string ~ '/') if netbox_sync_range_current else '' }}"
+    method: "{{ 'PATCH' if netbox_sync_range_current else 'POST' }}"
+    ca_path: "{{ netbox_sync_ca }}"
+    headers:
+      Authorization: "Bearer {{ netbox_sync_token }}"
+    body_format: json
+    body:
+      start_address: "{{ netbox_sync_range.start_address }}"
+      end_address: "{{ netbox_sync_range.end_address }}"
+      status: active
+      role:
+        name: "{{ netbox_sync_range.role }}"
+      description: "{{ netbox_sync_range.description }}"
+      tags:
+        - name: "{{ netbox_sync_tag }}"
+    status_code: [200, 201]
+  changed_when: true
+  no_log: true
+  when:
+    - not ansible_check_mode
+    - netbox_sync_range_stale

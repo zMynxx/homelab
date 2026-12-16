@@ -1,0 +1,203 @@
+---
+# NetBox facts that exist nowhere in structured form (playbooks/netbox-sync.yaml → roles/netbox_sync).
+# Hardware, cabling and Kubernetes addressing live in docs and GitOps manifests; everything with a
+# structured source is derived by the role instead: VLANs (vars/vlans.yaml), OPNsense interfaces and
+# subnets (vars/interfaces.yaml), DHCP ranges + static leases (vars/dhcp.yaml), LXCs (vars/lxc.yaml),
+# VMs (vars/vm.yaml), Caddy routes → services (vars/routes.yaml), VPN subnet (vars/defguard_config.yaml).
+# The sync only creates and updates (never deletes); every object gets the netbox_sync_tag tag.
+
+netbox_sync_tag: ansible-managed
+
+netbox_sync_site:
+  name: homelab
+  description: Homelab (OPNsense + UniFi + Proxmox + Turing Pi 2)
+
+# Extra tags on top of netbox_sync_tag (community-script on LXCs created by community-scripts,
+# talos on the Talos control-plane VMs)
+netbox_sync_extra_tags:
+  - {name: community-script, color: 2196f3, description: LXC created by a community-scripts installer}
+  - {name: talos, color: ff9800, description: Talos Linux node}
+
+netbox_sync_manufacturers:
+  - Protectli
+  - Ubiquiti
+  - Ruckus
+  - Raspberry Pi
+  - Turing Machines
+  - Generic
+
+# Device types (model unknown → generic entry, refine when known)
+netbox_sync_device_types:
+  # network/NETWORK_SETUP.md only says "4x 2.5GbE ports" (igc0-3); the exact Vault model is unknown
+  - {manufacturer: Protectli, model: Vault, comments: Exact Protectli Vault model unknown (4x 2.5GbE igc ports)}
+  - {manufacturer: Generic, model: x86 server, comments: Proxmox host hardware model unknown}
+  - {manufacturer: Ubiquiti, model: USW-Flex-2.5G-5, comments: "5x 2.5GbE, powered via PoE in (network/UNIFI_MAIN_SWITCH_MIGRATION.md)"}
+  - {manufacturer: Ruckus, model: R720, comments: "802.11ac Wave 2 AP, Ruckus Unleashed (network/NETWORK_SETUP.md)"}
+  - {manufacturer: Raspberry Pi, model: Raspberry Pi, comments: Exact Raspberry Pi model unknown (TinyCA / Step-CA)}
+  - {manufacturer: Turing Machines, model: Turing Pi 2, comments: 4-slot cluster board with a BMC and an onboard switch}
+  - {manufacturer: Turing Machines, model: Turing RK1, comments: Rockchip RK3588 compute module (8 or 16 GB)}
+
+netbox_sync_device_roles:
+  - {name: firewall, color: f44336}
+  - {name: hypervisor, color: 9c27b0}
+  - {name: switch, color: 2196f3}
+  - {name: access-point, color: 00bcd4}
+  - {name: ca, color: 795548}
+  - {name: bmc, color: 607d8b}
+  - {name: k8s-worker, color: 4caf50}
+  # VM roles (vm_role: true), used by vars/lxc.yaml and vars/vm.yaml entries
+  - {name: lxc, color: ffc107, vm_role: true}
+  - {name: vm, color: ff5722, vm_role: true}
+
+netbox_sync_platforms:
+  - {name: opnsense}
+  - {name: proxmox-ve}
+  - {name: talos}
+
+netbox_sync_cluster_types:
+  - {name: proxmox-ve}
+  - {name: kubernetes}
+
+netbox_sync_clusters:
+  - {name: pve, type: proxmox-ve, description: Proxmox VE host pve (LXCs + Talos control-plane VMs)}
+  - {name: turingpi, type: kubernetes, description: Talos Kubernetes cluster (infra/talos/talconfig.yaml clusterName)}
+
+# IPAM roles for IP ranges
+netbox_sync_ipam_roles:
+  - {name: DHCP, description: dnsmasq DHCP pool}
+
+# Hardware + cabling: network/UNIFI_MAIN_SWITCH_MIGRATION.md (authoritative, 2026-11-30) and
+# network/NETWORK_SETUP.md. Device names equal the dnsmasq lease host, so `lease:` on an interface
+# pulls its MAC and IP from vars/dhcp.yaml (`mac_index` picks one of several MACs, default 0;
+# `ip: false` keeps the lease IP off this interface). The first interface with an IP is the primary.
+# OPNsense interfaces are not listed: they come from vars/interfaces.yaml + vars/vlans.yaml.
+# VLAN numbers refer to vars/vlans.yaml; untagged on an access port, tagged on a trunk.
+netbox_sync_devices:
+  - name: opnsense
+    type: Vault
+    role: firewall
+    platform: opnsense
+    description: OPNsense firewall/router (igc1 = VLAN trunk to the UniFi switch)
+
+  - name: pve
+    type: x86 server
+    role: hypervisor
+    platform: proxmox-ve
+    cluster: pve
+    description: Proxmox VE host; NIC enp3s0 is enslaved to vmbr0, which carries the LXCs/VMs
+    interfaces:
+      # The lease lists two MACs: the bridge's (fe:b9…) first, the physical NIC's (30:9c…) second
+      - {name: vmbr0, type: bridge, lease: pve, mac_index: 0, description: Bridge for LXCs and VMs}
+      - {name: enp3s0, type: other, lease: pve, mac_index: 1, ip: false, bridge: vmbr0, description: "NIC speed unknown; UniFi Port 5 (access VLAN 30)"}
+
+  # Port modes mirror the UniFi controller (Port Manager). Port 1 and 4 are trunks with the legacy
+  # untagged LAN as native VLAN ("Default"), which has no NetBox VLAN object.
+  - name: unifi-switch
+    type: USW-Flex-2.5G-5
+    role: switch
+    description: UniFi main switch (sole switch since the CUDY removal), managed by the controller on 192.168.1.14
+    comments: >-
+      Management IP via Network Override VLAN 10 (DHCP static lease). network/NETWORK_SETUP.md
+      still calls Port 5 "PoE IN (not a data port)"; UNIFI_MAIN_SWITCH_MIGRATION.md (newer,
+      authoritative) uses it as the Proxmox access port, confirm the switch's power source.
+    interfaces:
+      - {name: Port 1, type: 2.5gbase-t, mode: Tagged, tagged: [10, 20, 30], description: Uplink to OPNsense igc1}
+      - {name: Port 2, type: 2.5gbase-t, mode: Access, untagged: 30, description: TuringPi 2 (Talos cluster)}
+      - {name: Port 3, type: 2.5gbase-t, mode: Access, untagged: 10, description: RPi TinyCA}
+      - {name: Port 4, type: 2.5gbase-t, mode: Tagged, tagged: [10, 20, 30], description: PoE injector to Ruckus R720}
+      - {name: Port 5, type: 2.5gbase-t, mode: Access, untagged: 30, description: Proxmox}
+      - {name: mgmt, type: virtual, lease: unifi-switch, mode: Access, untagged: 10, description: "Switch management (Network Override, VLAN 10)"}
+
+  - name: ruckus
+    type: R720
+    role: access-point
+    description: Ruckus R720 Unleashed AP, powered by a PoE injector; SSIDs map to VLANs 10/20/30
+    interfaces:
+      - {name: eth0, type: 2.5gbase-t, lease: ruckus, mode: Tagged, tagged: [10, 20, 30], description: Trunk to UniFi Port 4 via PoE injector}
+
+  - name: tinyca
+    type: Raspberry Pi
+    role: ca
+    description: Raspberry Pi running Step-CA (Homelab Root CA). Inventory name is rpi (group offline, SSH disabled)
+    interfaces:
+      - {name: eth0, type: 1000base-t, lease: tinyca, mode: Access, untagged: 10}
+
+  - name: turingpi
+    type: Turing Pi 2
+    role: bmc
+    description: Turing Pi 2 board BMC (turingpi.local); hosts the three RK1 Talos workers
+    interfaces:
+      - {name: eth0, type: 1000base-t, lease: turingpi, mode: Access, untagged: 30, description: BMC and onboard switch uplink}
+
+  # Slot labels follow infra/talos/talconfig.yaml (zone slot-1/slot-3/slot-4), which is authoritative;
+  # CLAUDE.md (turingpi-3 = slot 4, turingpi-4 = slot 3) is stale. RAM from
+  # infra/docs/2026-07-12-talos-cluster-design.md.
+  - name: turingpi-1
+    type: Turing RK1
+    role: k8s-worker
+    platform: talos
+    cluster: turingpi
+    description: Talos worker, Turing Pi 2 slot 1 (8 GB, node-role standard)
+    interfaces:
+      - {name: eth0, type: 1000base-t, lease: turingpi-1, mode: Access, untagged: 30}
+  - name: turingpi-3
+    type: Turing RK1
+    role: k8s-worker
+    platform: talos
+    cluster: turingpi
+    description: Talos worker, Turing Pi 2 slot 3 per talconfig.yaml (8 GB, node-role standard)
+    comments: Slot per talconfig.yaml (authoritative); CLAUDE.md lists the slots of turingpi-3/4 swapped and is stale.
+    interfaces:
+      - {name: eth0, type: 1000base-t, lease: turingpi-3, mode: Access, untagged: 30}
+  - name: turingpi-4
+    type: Turing RK1
+    role: k8s-worker
+    platform: talos
+    cluster: turingpi
+    description: Talos worker, Turing Pi 2 slot 4 per talconfig.yaml (16 GB, node-role heavy)
+    comments: Slot per talconfig.yaml (authoritative); CLAUDE.md lists the slots of turingpi-3/4 swapped and is stale.
+    interfaces:
+      - {name: eth0, type: 1000base-t, lease: turingpi-4, mode: Access, untagged: 30}
+
+# Switch cabling (UNIFI_MAIN_SWITCH_MIGRATION.md "UniFi Switch Port Map"); cable type is not recorded
+netbox_sync_cables:
+  - a: {device: unifi-switch, name: Port 1}
+    b: {device: opnsense, name: igc1}
+    description: VLAN trunk 10/20/30 + untagged legacy LAN
+  - a: {device: unifi-switch, name: Port 2}
+    b: {device: turingpi, name: eth0}
+  - a: {device: unifi-switch, name: Port 3}
+    b: {device: tinyca, name: eth0}
+  - a: {device: unifi-switch, name: Port 4}
+    b: {device: ruckus, name: eth0}
+    label: PoE injector
+    description: Via the PoE injector (802.3af/at); CUDY switch removed 2026-09-07
+  - a: {device: unifi-switch, name: Port 5}
+    b: {device: pve, name: enp3s0}
+
+# Prefixes without a structured source. The interface subnets (vars/interfaces.yaml) and the VPN
+# subnet (vars/defguard_config.yaml) are derived; WAN (DHCP) is skipped.
+netbox_sync_prefixes:
+  # Talos defaults (infra/talos/_out/*.yaml podSubnets/serviceSubnets; Cilium ipv4NativeRoutingCIDR)
+  - {prefix: 10.244.0.0/16, status: container, description: Kubernetes pod CIDR (Talos default)}
+  - {prefix: 10.96.0.0/12, status: container, description: Kubernetes service CIDR (Talos default)}
+  # Cilium LB-IPAM pool homelab-pool (gitops/infrastructure/cilium/lb-ipam-pool.yaml). The repo says
+  # 192.168.30.200/28, which is not a network address: the /28 containing .200 is 192.168.30.192/28
+  # (.192-.207), so the pool is .192-.207, not .200-.215. That overlaps the end of the VLAN30 DHCP
+  # range (.130-.200) at .192-.200; both are recorded as they are in the repo (tracked as a TODO).
+  # It holds the VIPs .201 (Istio ingress) and .202 (Argo CD).
+  - prefix: 192.168.30.192/28
+    status: reserved
+    description: "Cilium LB-IPAM pool homelab-pool, repo CIDR 192.168.30.200/28 normalises to this (overlaps the VLAN30 DHCP range)"
+
+# IP ranges without a structured source (the dnsmasq DHCP ranges are derived from vars/dhcp.yaml).
+# Empty on purpose: NetBox rejects overlapping ranges, and the Cilium LB pool overlaps the VLAN30
+# DHCP range (.130-.200), so it is recorded as a prefix above. Entries here take
+# {start, end, role, description}.
+netbox_sync_ip_ranges: []
+
+# Floating addresses with no interface (role VIP)
+netbox_sync_vips:
+  - {address: 192.168.30.99, description: "Kubernetes API VIP (infra/talos/talconfig.yaml), floats between the talos-cp nodes"}
+  - {address: 192.168.30.201, description: "Istio ingress gateway LoadBalancer (gitops/infrastructure/wave-0/istio-ingress/values.yaml)"}
+  - {address: 192.168.30.202, description: "Argo CD LoadBalancer (gitops/bootstrap/argocd/values.yaml)"}

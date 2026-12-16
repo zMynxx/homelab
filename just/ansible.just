@@ -63,6 +63,10 @@ ansible-jellyfin *ARGS:
 ansible-netbox *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox.yaml --diff {{ARGS}}
 
+# Sync NetBox from the repo (sites, devices, cables, VLANs, prefixes, IPs, LXCs/VMs): repo vars are the source of truth (use --check to preview)
+ansible-netbox-sync *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox-sync.yaml --diff {{ARGS}}
+
 # Configure LLDAP (LXC 109, community-scripts install): config, admin from SOPS, users/groups from vars/identities.yaml (--check previews)
 ansible-lldap *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/lldap.yaml --diff {{ARGS}}

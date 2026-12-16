@@ -6,3 +6,4 @@ collections:
   - name: community.proxmox
   - name: netbox.netbox    # roles/netbox_sync; needs pynetbox in Ansible's Python
     version: 3.24.0
+  - name: ansible.utils    # roles/netbox_sync (ipaddr filters; needs netaddr in Ansible's Python)

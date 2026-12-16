@@ -18,6 +18,10 @@ SOCIAL_AUTH_BACKEND_ATTRS = {'oidc': ('Keycloak', 'login')}
 # Hashes v2 API tokens (host_vars/netbox/secrets.sops.yaml); changing it invalidates every v2 token
 API_TOKEN_PEPPERS = {1: r'{{ netbox_api_token_pepper }}'}
 
+# VM memory/disk are stored in MiB (roles/netbox_sync); show them as GiB, not 1000-based GB
+RAM_BASE_UNIT = 1024
+DISK_BASE_UNIT = 1024
+
 # Every signed-in user may view everything; changes need a superuser (netbox-admins)
 EXEMPT_VIEW_PERMISSIONS = ['*']
 
