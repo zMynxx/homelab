@@ -13,6 +13,13 @@
     checksum: "sha256:{{ semaphore_runner_release_url }}/semaphore_{{ semaphore_runner_version }}_checksums.txt"
     mode: "0644"
 
+- name: Install sops (checked against the release checksums)
+  ansible.builtin.get_url:
+    url: "{{ semaphore_runner_sops_release_url }}/sops-v{{ semaphore_runner_sops_version }}.linux.amd64"
+    dest: /usr/local/bin/sops
+    checksum: "sha256:{{ semaphore_runner_sops_release_url }}/sops-v{{ semaphore_runner_sops_version }}.checksums.txt"
+    mode: "0755"
+
 # apt skips the install when this version is already present
 - name: Install Semaphore
   ansible.builtin.apt:
