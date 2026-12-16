@@ -14,7 +14,7 @@
 
 ## DNS / Networking
 9. Finish setting up AdGuard provider for ExternalDNS
-17. Resolve the VLAN30 overlap between the dnsmasq DHCP range (`infra/ansible/vars/dhcp.yaml`, .130–.200) and the Cilium LB IPAM pool `homelab-pool` 192.168.30.200/28 (`gitops/infrastructure/cilium/lb-ipam-pool.yaml`, .200–.215): .200 can be leased and announced at once. Worse, 192.168.30.200/28 is not a network address: the /28 that contains .200 is 192.168.30.192/28 (.192–.207), so if Cilium normalises it the overlap is .192–.200 (NetBox rejected the CIDR as written and records .192/28). Live (2026-12-16): no PoolConflict, IPsTotal 16, IPsUsed 2 (.201, .202): that doesn't tell which /28 Cilium uses, so make it explicit. Fix the pool CIDR (e.g. `start/stop` blocks or an aligned CIDR) and/or end the DHCP range below the pool, then re-run `just ansible-dhcp` and `just ansible-netbox-sync` (update `vars/netbox.yaml` netbox_sync_prefixes).
+17. ~~Resolve the VLAN30 overlap between the dnsmasq DHCP range and the Cilium LB IPAM pool~~ Fixed in `fix/lb-pool-kanidm-cleanup`: pool is an explicit `start: .200 / stop: .215` block (the old `192.168.30.200/28` was not a network address), VLAN30 DHCP ends at .199.
 
 ## Resilience / Ops
 10. Make sure we have all the crucial stuff in HA using DaemonSets / multiple pods

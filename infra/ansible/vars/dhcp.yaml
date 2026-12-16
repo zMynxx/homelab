@@ -24,7 +24,7 @@ dnsmasq_ranges:
   - {interface: lan, start_addr: 192.168.1.10, end_addr: 192.168.1.245, description: LAN}
   - {interface: opt6, start_addr: 192.168.10.100, end_addr: 192.168.10.200, description: VLAN10 Management}
   - {interface: opt4, start_addr: 192.168.20.100, end_addr: 192.168.20.200, description: VLAN20 DMZ}
-  - {interface: opt5, start_addr: 192.168.30.130, end_addr: 192.168.30.200, description: VLAN30 Internal}
+  - {interface: opt5, start_addr: 192.168.30.130, end_addr: 192.168.30.199, description: VLAN30 Internal}  # .200-.215: Cilium LB-IPAM pool
 
 # Static leases (former ISC static mappings). hwaddr may list several MACs.
 dnsmasq_hosts:
