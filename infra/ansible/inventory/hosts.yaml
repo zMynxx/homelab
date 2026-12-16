@@ -40,6 +40,8 @@ all:
               proxmox_vmid: 115
             netbox:
               proxmox_vmid: 117
+            semaphore-runner:
+              proxmox_vmid: 116
     # Hosts adopted into Teleport as SSH nodes (playbooks/teleport-agent.yaml). Add pve,
     # LXCs or Debian servers here; k8s clusters use teleport-kube-agent via GitOps instead.
     teleport_agents:

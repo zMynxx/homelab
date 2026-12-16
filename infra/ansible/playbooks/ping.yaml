@@ -1,0 +1,10 @@
+---
+# Connectivity check for every managed host: the Semaphore smoke test. The ad-hoc equivalent
+# from a workstation is `just ansible-ping`.
+# LXCs answer through pve (pct exec), so pve failing fails them all.
+- name: Ping the managed hosts
+  hosts: all:!offline
+  gather_facts: false
+  tasks:
+    - name: Ping
+      ansible.builtin.ping:

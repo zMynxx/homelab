@@ -1,0 +1,11 @@
+{{ {
+  'web_host': semaphore_runner_server_url,
+  'tmp_path': semaphore_runner_data_dir ~ '/tmp',
+  'runner': {
+    'name': semaphore_runner_name,
+    'enabled': true,
+    'max_parallel_tasks': semaphore_runner_max_parallel_tasks,
+    'token_file': semaphore_runner_token_file,
+    'registration_token_file': semaphore_runner_registration_token_file,
+  },
+} | to_nice_json(indent=2) }}

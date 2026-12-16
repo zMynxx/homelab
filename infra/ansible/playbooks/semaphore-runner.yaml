@@ -1,0 +1,8 @@
+---
+# Semaphore global runner in LXC 116 (plain Debian CT created by just ansible-lxc).
+# Run just ansible-semaphore first: it puts the registration token into the server config.
+- name: Semaphore runner
+  hosts: semaphore-runner
+  gather_facts: false
+  roles:
+    - semaphore_runner

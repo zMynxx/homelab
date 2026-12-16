@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Semaphore UI runner
+Documentation=https://docs.semaphoreui.com/administration-guide/runners/
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User={{ semaphore_runner_user }}
+Group={{ semaphore_runner_user }}
+WorkingDirectory={{ semaphore_runner_data_dir }}
+Environment=HOME={{ semaphore_runner_data_dir }}
+# Registers with the shared token on the first start, then runs with the saved token
+ExecStart=/usr/bin/semaphore runner start --register --config {{ semaphore_runner_config_dir }}/config.json
+Restart=always
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

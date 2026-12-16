@@ -15,9 +15,18 @@ semaphore_oidc_client_id: semaphore
 # Client secret from Keycloak's SOPS vars (pushed to the client by roles/keycloak)
 semaphore_oidc_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[semaphore_oidc_client_id] }}"
 semaphore_oidc_client_secret_file: "{{ semaphore_dir }}/oidc-client-secret"
+# Remote runners (roles/semaphore_runner, LXC 116). The shared registration token lets a
+# runner register itself (host_vars/semaphore/secrets.sops.yaml). `require` sends every task
+# to a runner: untagged tasks only go to runners marked Default in the UI, and fail with
+# "no runners available" when none is, so mark the runner Default right after it registers.
+# `prefer` behaves the same in 2.20 (no fallback to the server); `disable` runs tasks here.
+semaphore_runners_mode: require
 
 semaphore_config_overrides:
   web_host: "{{ semaphore_external_url }}"
+  runners:
+    registration_token: "{{ semaphore_runner_registration_token }}"
+    default_global_runners_mode: "{{ semaphore_runners_mode }}"
   # Replaces the whole oidc_providers map (tasks/main.yaml), so removed providers disappear
   oidc_providers:
     keycloak:   # provider ID, in the callback URL and identity records: keep stable

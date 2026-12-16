@@ -1,0 +1,46 @@
+---
+# Semaphore global runner on a plain Debian CT (LXC 116). It polls the server for tasks and
+# runs them locally with this CT's ansible/git; the server sends the access keys (SSH, vault)
+# with each task. Binary /usr/bin/semaphore from the release .deb, config in
+# /etc/semaphore-runner, runner token and task tmp in /var/lib/semaphore-runner, systemd unit
+# semaphore-runner.
+#
+# Keep the version and build equal to the server (LXC 107). The community script installs
+# the semaphore_<v> .deb (the proprietary build; Pro features stay off without a licence),
+# not semaphore_community_<v>, so the runner uses the same package.
+semaphore_runner_version: "2.20.23"
+semaphore_runner_deb: "semaphore_{{ semaphore_runner_version }}_linux_amd64.deb"
+semaphore_runner_release_url: "https://github.com/semaphoreui/semaphore/releases/download/v{{ semaphore_runner_version }}"
+
+# Tools the tasks need, plus the Python libraries the repo's playbooks use on the controller:
+# paramiko (community.proxmox.proxmox_pct_remote, the LXC connection), netaddr/pynetbox
+# (netbox.netbox, ansible.utils), jmespath (json_query)
+semaphore_runner_packages:
+  - ansible
+  - git
+  - python3
+  - sshpass
+  - openssh-client
+  - ca-certificates
+  - python3-paramiko
+  - python3-netaddr
+  - python3-pynetbox
+  - python3-jmespath
+
+# The repo's collections (infra/ansible/requirements.yaml), installed system-wide so every
+# task finds them through ansible.cfg's collections_path. Debian's ansible bundles older
+# versions; these take precedence. Semaphore's own galaxy step only reads requirements.yml.
+semaphore_runner_collections_requirements: "{{ playbook_dir }}/../requirements.yaml"
+semaphore_runner_collections_dir: /usr/share/ansible/collections
+
+semaphore_runner_user: semaphore
+semaphore_runner_config_dir: /etc/semaphore-runner
+semaphore_runner_data_dir: /var/lib/semaphore-runner
+semaphore_runner_token_file: "{{ semaphore_runner_data_dir }}/runner-token"
+semaphore_runner_registration_token_file: "{{ semaphore_runner_config_dir }}/registration-token"
+
+semaphore_runner_server_url: "https://semaphore.{{ homelab_domain }}"
+semaphore_runner_name: "{{ inventory_hostname }}"
+semaphore_runner_max_parallel_tasks: 2
+# Shared token from the server's SOPS vars (roles/semaphore writes it into config.json)
+semaphore_runner_registration_token: "{{ hostvars['semaphore'].semaphore_runner_registration_token }}"
