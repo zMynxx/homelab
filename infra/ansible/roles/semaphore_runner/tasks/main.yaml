@@ -35,6 +35,23 @@
     group: "{{ semaphore_runner_user }}"
     mode: "0750"
 
+- name: Copy the collection requirements
+  ansible.builtin.copy:
+    src: "{{ semaphore_runner_collections_requirements }}"
+    dest: "{{ semaphore_runner_config_dir }}/requirements.yaml"
+    owner: root
+    group: "{{ semaphore_runner_user }}"
+    mode: "0640"
+
+# ansible-galaxy skips collections already in dest; unpinned ones aren't upgraded (rerun with
+# -e semaphore_runner_collections_force=true to refresh them)
+- name: Install the repo's collections
+  community.general.ansible_galaxy_install:
+    type: collection
+    requirements_file: "{{ semaphore_runner_config_dir }}/requirements.yaml"
+    dest: "{{ semaphore_runner_collections_dir }}"
+    force: "{{ semaphore_runner_collections_force | default(false) | bool }}"
+
 # The runner writes its token here (0644 by the binary), so the directory keeps it private
 - name: Create the data directories
   ansible.builtin.file:

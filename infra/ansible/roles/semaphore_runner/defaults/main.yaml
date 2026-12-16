@@ -12,8 +12,26 @@ semaphore_runner_version: "2.20.23"
 semaphore_runner_deb: "semaphore_{{ semaphore_runner_version }}_linux_amd64.deb"
 semaphore_runner_release_url: "https://github.com/semaphoreui/semaphore/releases/download/v{{ semaphore_runner_version }}"
 
-# Tools the tasks need; collections come from each repo's requirements.yml at run time
-semaphore_runner_packages: [ansible, git, python3, sshpass, openssh-client, ca-certificates]
+# Tools the tasks need, plus the Python libraries the repo's playbooks use on the controller:
+# paramiko (community.proxmox.proxmox_pct_remote, the LXC connection), netaddr/pynetbox
+# (netbox.netbox, ansible.utils), jmespath (json_query)
+semaphore_runner_packages:
+  - ansible
+  - git
+  - python3
+  - sshpass
+  - openssh-client
+  - ca-certificates
+  - python3-paramiko
+  - python3-netaddr
+  - python3-pynetbox
+  - python3-jmespath
+
+# The repo's collections (infra/ansible/requirements.yaml), installed system-wide so every
+# task finds them through ansible.cfg's collections_path. Debian's ansible bundles older
+# versions; these take precedence. Semaphore's own galaxy step only reads requirements.yml.
+semaphore_runner_collections_requirements: "{{ playbook_dir }}/../requirements.yaml"
+semaphore_runner_collections_dir: /usr/share/ansible/collections
 
 semaphore_runner_user: semaphore
 semaphore_runner_config_dir: /etc/semaphore-runner
