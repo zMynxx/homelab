@@ -28,8 +28,8 @@
         set -u
         {% for host in reconcile_hc_hosts %}
         {% for vlan in reconcile_hc_vlans %}
-        got=$(dig +short +time=2 +tries=2 -b {{ vlan.answer }} @{{ vlan.answer }} {{ host }}.{{ homelab_domain }} A | tr '\n' ' ')
-        [ "$got" = "{{ vlan.answer }} " ] || echo "{{ host }} ({{ vlan.name }}): expected {{ vlan.answer }}, got '${got% }'"
+        got=$(dig +short +time=2 +tries=2 -b {{ vlan.answer }} @{{ vlan.answer }} {{ host }}.{{ homelab_domain }} A)
+        [ "$got" = "{{ vlan.answer }}" ] || echo "{{ host }} ({{ vlan.name }}): expected {{ vlan.answer }}, got '$got'"
         {% endfor %}
         {% endfor %}
         true
