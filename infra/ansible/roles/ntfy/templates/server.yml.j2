@@ -1,0 +1,16 @@
+# {{ ansible_managed }}
+# ntfy server config: https://docs.ntfy.sh/config/
+base-url: "{{ ntfy_external_url }}"
+listen-http: ":{{ ntfy_port }}"
+
+# Behind Caddy on OPNsense (TLS terminated there)
+behind-proxy: true
+proxy-trusted-hosts: "{{ ntfy_proxy_trusted_hosts }}"
+
+# Persist messages across restarts so subscribers can catch up
+cache-file: "{{ ntfy_cache_dir }}/cache.db"
+cache-duration: "{{ ntfy_cache_duration }}"
+
+attachment-cache-dir: "{{ ntfy_attachment_dir }}"
+attachment-total-size-limit: "{{ ntfy_attachment_total_size_limit }}"
+attachment-file-size-limit: "{{ ntfy_attachment_file_size_limit }}"
