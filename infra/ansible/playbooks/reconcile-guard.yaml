@@ -1,0 +1,41 @@
+---
+# First step of playbooks/reconcile-opnsense.yaml: refuse to change anything when the SOPS
+# secrets aren't decrypted. With the community.sops vars plugin off (e.g. a Semaphore variable
+# group that sets ANSIBLE_VARS_ENABLED=host_group_vars), host_group_vars still loads
+# *.sops.yaml as plain YAML, so every secret becomes a literal "ENC[AES256_GCM,…]" string and
+# the roles would write those into live configs. Runs on the controller only.
+- name: Guard against undecrypted secrets
+  hosts: firewalls
+  gather_facts: false
+  vars:
+    reconcile_guard_sops_files: >-
+      {{ (group_names + ['all'])
+         | map('regex_replace', '^(.*)$', inventory_dir ~ '/group_vars/\1/*.sops.yaml')
+         | map('ansible.builtin.fileglob') | flatten
+         + query('ansible.builtin.fileglob', inventory_dir ~ '/host_vars/' ~ inventory_hostname ~ '/*.sops.yaml') }}
+  tasks:
+    - name: Check the SOPS vars plugin is enabled
+      ansible.builtin.assert:
+        that: "'community.sops.sops' in lookup('ansible.builtin.config', 'VARIABLE_PLUGINS_ENABLED')"
+        fail_msg: >-
+          The community.sops vars plugin is disabled (ANSIBLE_VARS_ENABLED={{ lookup('ansible.builtin.env', 'ANSIBLE_VARS_ENABLED') }}).
+          In Semaphore, use a variable group with SOPS_AGE_KEY and without ANSIBLE_VARS_ENABLED.
+        quiet: true
+
+    # SOPS keeps the top-level keys in plain text, so they name the variables to check
+    - name: List the SOPS-backed variables
+      ansible.builtin.set_fact:
+        reconcile_guard_keys: >-
+          {{ reconcile_guard_keys | default([])
+             + (lookup('ansible.builtin.file', item) | from_yaml).keys() | reject('eq', 'sops') | list }}
+      loop: "{{ reconcile_guard_sops_files }}"
+
+    - name: Check every SOPS-backed variable is decrypted
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.vars', item) | to_json is not search('ENC\\[AES256_GCM,')
+        fail_msg: "{{ item }} is still SOPS-encrypted: check SOPS_AGE_KEY and the vars plugin."
+        quiet: true
+      loop: "{{ reconcile_guard_keys | default([]) | unique }}"
+      # assert prints only the item (a variable name) and fail_msg, never the values
+      loop_control:
+        label: "{{ item }}"

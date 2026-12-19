@@ -7,9 +7,20 @@
 # Needs the SOPS age key (Semaphore variable-group secret SOPS_AGE_KEY), so its variable group
 # must not set ANSIBLE_VARS_ENABLED. Add a step only after checking it's safe unattended.
 
+# Steps: guard -> AdGuard -> Caddy (validates, reloads and rolls back itself) -> healthcheck.
+# Each is its own playbook, so it could also be a Semaphore workflow node.
+
+# Nothing changes when the SOPS secrets aren't decrypted
+- name: Guard
+  ansible.builtin.import_playbook: reconcile-guard.yaml
+
 # DNS first: Caddy requests the certificate right away and TinyCA must resolve the name
 - name: AdGuard (DNS answers for the routes)
   ansible.builtin.import_playbook: adguard.yaml
 
 - name: Caddy routes
   ansible.builtin.import_playbook: routes.yaml
+
+# Read-only: every route resolves per VLAN and is served over verified HTTPS
+- name: Healthcheck
+  ansible.builtin.import_playbook: reconcile-healthcheck.yaml

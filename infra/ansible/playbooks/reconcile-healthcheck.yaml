@@ -1,0 +1,70 @@
+---
+# Last step of playbooks/reconcile-opnsense.yaml (read-only; also fine to run on its own).
+# For every present route in vars/routes.yaml, on OPNsense itself:
+#   DNS:   AdGuard answers <host>.<domain> with each VLAN's OPNsense address, queried from that
+#          address (the per-VLAN rewrites match on the client IP), like roles/adguard's probe.
+#   HTTPS: Caddy at 192.168.30.1 serves the site with a certificate that verifies against the
+#          TinyCA root. Requests come from 192.168.30.1, inside every route's allowed_cidrs.
+# DNS or TLS failures fail the play. An unreachable upstream (502/503/504) only warns: the app
+# being down isn't something the reconcile broke.
+- name: Health-check the routes
+  hosts: firewalls
+  gather_facts: false
+  vars_files:
+    - ../vars/routes.yaml
+    - ../vars/adguard.yaml
+  vars:
+    reconcile_hc_hosts: >-
+      {{ caddy_routes | rejectattr('state', 'defined') | map(attribute='host') | list
+         + caddy_routes | selectattr('state', 'defined') | selectattr('state', 'eq', 'present')
+           | map(attribute='host') | list }}
+    reconcile_hc_vlans: "{{ adguard_vlans | rejectattr('vpn_only', 'defined') | list }}"
+    reconcile_hc_caddy_ip: 192.168.30.1
+    reconcile_hc_ca: /usr/local/share/certs/tinyca-root.crt
+  tasks:
+    # One command for all hosts x VLANs: prints only the mismatches
+    - name: Check the DNS answers
+      ansible.builtin.shell: |
+        set -u
+        {% for host in reconcile_hc_hosts %}
+        {% for vlan in reconcile_hc_vlans %}
+        got=$(dig +short +time=2 +tries=2 -b {{ vlan.answer }} @{{ vlan.answer }} {{ host }}.{{ homelab_domain }} A | tr '\n' ' ')
+        [ "$got" = "{{ vlan.answer }} " ] || echo "{{ host }} ({{ vlan.name }}): expected {{ vlan.answer }}, got '${got% }'"
+        {% endfor %}
+        {% endfor %}
+        true
+      register: reconcile_hc_dns
+      changed_when: false
+      failed_when: reconcile_hc_dns.stdout | length > 0
+      check_mode: false
+
+    # Prints host, HTTP code and curl's exit code (0 = connected and the cert verified)
+    - name: Check HTTPS through Caddy
+      ansible.builtin.shell: |
+        {% for host in reconcile_hc_hosts %}
+        {% set fqdn = host ~ '.' ~ homelab_domain %}
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert {{ reconcile_hc_ca }} \
+          --resolve {{ fqdn }}:443:{{ reconcile_hc_caddy_ip }} https://{{ fqdn }}/)
+        echo "{{ host }} $code $?"
+        {% endfor %}
+      register: reconcile_hc_https
+      changed_when: false
+      check_mode: false
+
+    - name: Sort the HTTPS results
+      ansible.builtin.set_fact:
+        reconcile_hc_broken: "{{ reconcile_hc_https.stdout_lines | reject('search', ' 0$') | list }}"
+        reconcile_hc_upstream_down: >-
+          {{ reconcile_hc_https.stdout_lines | select('search', ' 0$')
+             | select('search', ' 50[234] ') | list }}
+
+    - name: Report sites whose app is down
+      ansible.builtin.debug:
+        msg: "Upstream down (Caddy fine): {{ reconcile_hc_upstream_down | map('split', ' ') | map('first') | join(', ') }}"
+      when: reconcile_hc_upstream_down | length > 0
+
+    - name: Fail on sites Caddy doesn't serve correctly
+      ansible.builtin.assert:
+        that: reconcile_hc_broken | length == 0
+        fail_msg: "Not served over verified HTTPS (host, HTTP code, curl exit): {{ reconcile_hc_broken | join('; ') }}"
+        success_msg: "{{ reconcile_hc_hosts | length }} routes: DNS and HTTPS OK"
