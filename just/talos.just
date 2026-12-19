@@ -240,4 +240,37 @@ talos-kyverno:
 	kubectl apply -f infra/k8s/kyverno/policies/baseline.yaml
 	echo "Kyverno installed. Verify: kubectl -n kyverno get pods"
 
+# istio-cni can fail to re-enroll ambient pods after a node reboot ("failed to reconcile inpod rules"); their
+# traffic then bypasses ztunnel and the deny-all AuthorizationPolicies reject it (e.g. Argo CD login EOF to Dex).
+# `apply` deletes them so their controllers recreate them enrolled.
+# List ambient pods istio-cni failed to re-enroll (`just istio-ambient-heal apply` restarts them)
+istio-ambient-heal mode="list" since="24h":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	PODS=$(python3 -I - "{{KUBE_CONTEXT}}" "{{since}}" <<-'PY'
+	import json, re, subprocess, sys
+	from datetime import datetime, timedelta
+	k = ["kubectl", "--context", sys.argv[1]]
+	run = lambda *a: subprocess.run(k + list(a), check=True, capture_output=True, text=True).stdout
+	ts = lambda s: datetime.fromisoformat(s[:19])  # UTC; drop fraction/zone (py3.10 parses neither form)
+	failed = {}
+	for cni in run("-n", "istio-system", "get", "pod", "-l", "k8s-app=istio-cni-node", "-o", "name").split():
+	    for line in run("-n", "istio-system", "logs", cni, f"--since={sys.argv[2]}").splitlines():
+	        m = re.search(r"failed to reconcile inpod rules.*\bns=(\S+) name=(\S+)", line)
+	        if m:
+	            failed[m.groups()] = ts(line.split()[0])
+	for p in json.loads(run("get", "pod", "-A", "-o", "json"))["items"]:
+	    key = (p["metadata"]["namespace"], p["metadata"]["name"])
+	    # istio-cni also logs this, harmlessly, for pods it is still setting up: only pods older than the error are stale
+	    if key in failed and ts(p["metadata"]["creationTimestamp"]) < failed[key] - timedelta(minutes=2):
+	        print(*key)
+	PY
+	)
+	if [ -z "$PODS" ]; then echo "No stale ambient pods."; exit 0; fi
+	echo "Pods istio-cni failed to re-enroll:"; echo "$PODS" | sed 's/^/  /'
+	if [ "{{mode}}" != "apply" ]; then echo "Run 'just istio-ambient-heal apply' to delete them."; exit 0; fi
+	echo "$PODS" | while read -r NS NAME; do
+	  kubectl --context "{{KUBE_CONTEXT}}" -n "$NS" delete pod "$NAME"
+	done
+
 
