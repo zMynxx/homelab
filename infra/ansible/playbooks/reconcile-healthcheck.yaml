@@ -22,20 +22,38 @@
     reconcile_hc_caddy_ip: 192.168.30.1
     reconcile_hc_ca: /usr/local/share/certs/tinyca-root.crt
   tasks:
-    # One command for all hosts x VLANs: prints only the mismatches
+    # One command for all hosts x VLANs: prints only the mismatches. AdGuard's per-client rate
+    # limit (adguard_ratelimit) drops the odd query of this burst, so dig retries and a
+    # mismatch is probed once more. dig prints ";; communications error" lines even with
+    # +short: only answer lines count.
     - name: Check the DNS answers
       ansible.builtin.shell: |
         set -u
+        probe() {
+          out=$(dig +short +time=2 +tries=3 -b "$1" @"$1" "$2" A)
+          ans=""
+          while IFS= read -r line; do
+            case $line in ';;'*) ;; '') ;; *) ans="$ans$line " ;; esac
+        done <<EOF
+        $out
+        EOF
+          echo "${ans% }"
+        }
+        check() {
+          got=$(probe "$1" "$2")
+          [ "$got" = "$1" ] && return
+          sleep 1
+          got=$(probe "$1" "$2")
+          [ "$got" = "$1" ] || echo "$2 ($3): expected $1, got '$got'"
+        }
         {% for host in reconcile_hc_hosts %}
         {% for vlan in reconcile_hc_vlans %}
-        got=$(dig +short +time=2 +tries=2 -b {{ vlan.answer }} @{{ vlan.answer }} {{ host }}.{{ homelab_domain }} A)
-        [ "$got" = "{{ vlan.answer }}" ] || echo "{{ host }} ({{ vlan.name }}): expected {{ vlan.answer }}, got '$got'"
+        check {{ vlan.answer }} {{ host }}.{{ homelab_domain }} {{ vlan.name }}
         {% endfor %}
         {% endfor %}
         true
       register: reconcile_hc_dns
       changed_when: false
-      failed_when: reconcile_hc_dns.stdout | length > 0
       check_mode: false
 
     # Prints host, HTTP code and curl's exit code (0 = connected and the cert verified)
@@ -63,8 +81,13 @@
         msg: "Upstream down (Caddy fine): {{ reconcile_hc_upstream_down | map('split', ' ') | map('first') | join(', ') }}"
       when: reconcile_hc_upstream_down | length > 0
 
-    - name: Fail on sites Caddy doesn't serve correctly
+    # One verdict at the end, so a DNS problem doesn't hide the HTTPS results
+    - name: Fail on wrong DNS answers or sites Caddy doesn't serve correctly
       ansible.builtin.assert:
-        that: reconcile_hc_broken | length == 0
-        fail_msg: "Not served over verified HTTPS (host, HTTP code, curl exit): {{ reconcile_hc_broken | join('; ') }}"
+        that:
+          - reconcile_hc_dns.stdout_lines | length == 0
+          - reconcile_hc_broken | length == 0
+        fail_msg: >-
+          {% if reconcile_hc_dns.stdout_lines %}Wrong DNS answers: {{ reconcile_hc_dns.stdout_lines | join('; ') }}. {% endif %}
+          {% if reconcile_hc_broken %}Not served over verified HTTPS (host, HTTP code, curl exit): {{ reconcile_hc_broken | join('; ') }}{% endif %}
         success_msg: "{{ reconcile_hc_hosts | length }} routes: DNS and HTTPS OK"
