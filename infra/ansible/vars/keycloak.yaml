@@ -35,14 +35,15 @@ keycloak_clients:
     root_url: https://netbox.opnsense.internal
     redirect_uris: [https://netbox.opnsense.internal/oauth/complete/oidc/]
     access_groups: [netbox-users, netbox-admins]
-  # Shared oauth2-proxy (LXC 102): forward_auth for argocd and the media UIs (Caddy sso: true)
+  # Shared oauth2-proxy (LXC 102): forward_auth for argocd, ntfy and the media UIs (Caddy sso: true)
   # and Istio ext-authz for grafana, longhorn, hubble, kiali. Any of those apps' groups may sign in.
   - client_id: oauth2-proxy
     name: OAuth2 Proxy
     root_url: https://oauth2proxy.opnsense.internal
     redirect_uris: [https://oauth2proxy.opnsense.internal/oauth2/callback]
     access_groups: [argocd-users, argocd-admins, grafana-users, grafana-admins, longhorn-users, longhorn-admins,
-                    hubble-users, hubble-admins, kiali-users, kiali-admins, media-admins]
+                    hubble-users, hubble-admins, kiali-users, kiali-admins, media-admins,
+                    ntfy-users, ntfy-admins]
   # Argo CD's Dex OIDC connector (gitops/bootstrap/argocd)
   - client_id: argocd
     name: Argo CD

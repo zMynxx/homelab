@@ -63,6 +63,10 @@ ansible-jellyfin *ARGS:
 ansible-netbox *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox.yaml --diff {{ARGS}}
 
+# Configure ntfy (LXC 118, community-scripts install): push notifications, web UI behind oauth2-proxy
+ansible-ntfy *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ntfy.yaml --diff {{ARGS}}
+
 # Sync NetBox from the repo (sites, devices, cables, VLANs, prefixes, IPs, LXCs/VMs): repo vars are the source of truth (use --check to preview)
 ansible-netbox-sync *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox-sync.yaml --diff {{ARGS}}

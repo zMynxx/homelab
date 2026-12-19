@@ -137,3 +137,12 @@ lxc_containers:
     disk: 8             # repo clones, Galaxy collections and task tmp live in /var/lib/semaphore-runner
     hwaddr: BC:24:11:BC:FF:91
     features: nesting=1    # systemd in an unprivileged container
+
+  - ctid: 118
+    hostname: ntfy
+    description: ntfy — push notifications (web UI behind oauth2-proxy) — community-scripts
+    community_script: ntfy
+    cores: 1
+    memory: 512
+    disk: 4             # script default 2 GB; leaves room for the message cache and attachments
+    hwaddr: BC:24:11:5E:B2:7C
