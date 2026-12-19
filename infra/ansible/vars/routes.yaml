@@ -154,6 +154,14 @@ caddy_routes:
     upstream: http://192.168.30.73:80
     vpn: true
 
+  # ntfy in LXC 118 (roles/ntfy). ntfy has no OIDC: oauth2-proxy forward_auth is the only
+  # gate. Publishers and the phone apps can't follow the Keycloak redirect (see roles/ntfy).
+  - host: ntfy
+    upstream: http://192.168.30.74:80
+    sso: true
+    sso_groups: [ntfy-users, ntfy-admins]
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
