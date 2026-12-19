@@ -177,7 +177,7 @@
     netbox_sync_service_list: >-
       {%- set ns = namespace(out=[]) -%}
       {%- for r in caddy_routes if r.state | default('present') == 'present' -%}
-      {%- set m = r.upstream | regex_search('^(?:https?://)?([0-9.]+):([0-9]+)$', '\\1', '\\2') -%}
+      {%- set m = r.upstream | default('') | regex_search('^(?:https?://)?([0-9.]+):([0-9]+)$', '\\1', '\\2') -%}
       {%- if m and m[0] in netbox_sync_ip_owner -%}
       {%- set ns.out = ns.out + [{'name': r.host, 'port': m[1] | int, 'owner': netbox_sync_ip_owner[m[0]],
                                   'description': 'https://' ~ r.host ~ '.' ~ homelab_domain}] -%}

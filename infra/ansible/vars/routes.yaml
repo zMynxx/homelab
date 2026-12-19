@@ -9,6 +9,7 @@
 # `state: absent` still works. Semaphore applies main automatically (playbooks/reconcile-opnsense.yaml).
 #
 # Fields: host, upstream, state (present|absent)
+#   respond              answer 200 with this body from Caddy itself instead of proxying (no upstream)
 #   sso: true            oauth2-proxy forward_auth with cookie pre-check
 #   sso_groups           (needs sso: true) non-empty list of Keycloak groups; forward_auth calls
 #                        /oauth2/auth?allowed_groups=<g1,g2>, so oauth2-proxy answers 403 unless the
@@ -25,6 +26,10 @@
 #   vpn: true            also allow Defguard VPN clients (192.168.40.0/24) and give them a
 #                        DNS answer (vars/adguard.yaml adguard_vlans `hosts: vpn`)
 caddy_routes:
+  # Caddy's own liveness check (Homarr status ping): 200 "OK" on any path, no upstream.
+  - host: caddy
+    respond: OK
+
   # OPNsense web GUI (lighttpd on 127.0.0.1:8443, self-signed). Requires
   # firewall.opnsense.internal in System → Settings → Administration → Alternate Hostnames.
   - host: firewall

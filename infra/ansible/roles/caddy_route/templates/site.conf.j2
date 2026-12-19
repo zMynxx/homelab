@@ -41,7 +41,9 @@
             copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
         }
 {% endif %}
-{% if route.tls_skip_verify | default(false) or route.tls_server_name is defined %}
+{% if route.respond is defined %}
+        respond "{{ route.respond }}" 200
+{% elif route.tls_skip_verify | default(false) or route.tls_server_name is defined %}
         reverse_proxy {{ route.upstream }} {
 {% if route.preserve_host | default(false) %}
             # Caddy rewrites Host to the upstream address for HTTPS upstreams
