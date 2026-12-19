@@ -1,0 +1,7 @@
+---
+# ntfy push notifications in LXC 118 (created by the community script via just ansible-lxc)
+- name: Ntfy
+  hosts: ntfy
+  gather_facts: false
+  roles:
+    - ntfy

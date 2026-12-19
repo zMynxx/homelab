@@ -1,0 +1,17 @@
+---
+# Config for the community-scripts install (ntfy .deb from archive.ntfy.sh: /usr/bin/ntfy,
+# /etc/ntfy/server.yml, systemd unit ntfy running as user ntfy)
+ntfy_port: 80
+ntfy_config_file: /etc/ntfy/server.yml
+ntfy_cache_dir: /var/cache/ntfy
+ntfy_attachment_dir: "{{ ntfy_cache_dir }}/attachments"
+ntfy_external_url: "https://ntfy.{{ homelab_domain }}"
+# No OIDC in ntfy: Caddy's oauth2-proxy forward_auth (vars/routes.yaml sso_groups ntfy-users,
+# ntfy-admins) is the only gate, so ntfy runs without its own auth. Anything that can't follow
+# the Keycloak redirect (curl publishers, Alertmanager, the phone apps) is blocked at Caddy.
+ntfy_cache_duration: 12h
+ntfy_attachment_total_size_limit: 1G
+ntfy_attachment_file_size_limit: 15M
+# Caddy on OPNsense (192.168.30.1) sets X-Forwarded-For; trust it so rate limiting sees the
+# real client
+ntfy_proxy_trusted_hosts: 192.168.30.1

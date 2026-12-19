@@ -52,6 +52,7 @@ dnsmasq_hosts:
   - {host: jellyfin, ip: 192.168.30.71, hwaddr: "bc:24:11:b3:05:a9", descr: Jellyfin LXC 115 on pve}
   - {host: netbox, ip: 192.168.30.73, hwaddr: "bc:24:11:57:68:09", descr: NetBox LXC 117 on pve}
   - {host: semaphore-runner, ip: 192.168.30.72, hwaddr: "bc:24:11:bc:ff:91", descr: Semaphore runner LXC 116 on pve}
+  - {host: ntfy, ip: 192.168.30.74, hwaddr: "bc:24:11:5e:b2:7c", descr: ntfy LXC 118 on pve}
   - {host: turingpi, ip: 192.168.30.102, hwaddr: "02:00:4f:df:d1:81", descr: TuringPi2 BMC}
   - {host: turingpi-1, ip: 192.168.30.103, hwaddr: "aa:b2:46:d5:be:e7", descr: "Node #1"}
   - {host: turingpi-3, ip: 192.168.30.104, hwaddr: "86:7c:01:bc:03:e2", descr: "Node #3"}
