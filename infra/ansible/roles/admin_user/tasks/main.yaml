@@ -4,12 +4,19 @@
     that: admin_authorized_keys | length > 0
     fail_msg: Set admin_authorized_keys in inventory/group_vars/all/main.yaml first.
 
+# Skips apt when sudo is already there, so hosts without internet (the TinyCA Pi) bootstrap too
+- name: Check for sudo
+  ansible.builtin.stat:
+    path: /usr/bin/sudo
+  register: admin_user_sudo
+
 - name: Install sudo (missing on Proxmox by default)
   ansible.builtin.apt:
     name: sudo
     state: present
     update_cache: true
     cache_valid_time: 3600
+  when: not admin_user_sudo.stat.exists
 
 - name: Create admin user
   ansible.builtin.user:
