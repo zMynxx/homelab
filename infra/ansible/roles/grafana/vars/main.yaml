@@ -158,8 +158,10 @@ grafana_alert_rules:
     # (resource_to_telemetry_conversion). Without them every container collapses into one series
     # (increase() of interleaved counters = garbage), so grafana_alert_k8s_labels: false pauses it.
     paused: "{{ not grafana_alert_k8s_labels }}"
+    # increase_prometheus, not increase: VictoriaMetrics' increase() counts a new series' whole value
+    # (a new pod, or a collector restart) as the increase, so lifetime restart counts fired as "Nx in 15m"
     expr: >-
-      max by (k8s_namespace_name, k8s_pod_name, k8s_container_name) (increase(k8s_container_restarts[15m]))
+      max by (k8s_namespace_name, k8s_pod_name, k8s_container_name) (increase_prometheus(k8s_container_restarts[15m]))
     condition: {type: gt, params: [3]}
     for: 0s
     summary: "[[ $labels.k8s_namespace_name ]]/[[ $labels.k8s_pod_name ]] restarted [[ printf \"%.0f\" $values.B.Value ]]x in 15m"
