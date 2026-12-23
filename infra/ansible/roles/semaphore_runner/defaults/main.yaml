@@ -14,7 +14,8 @@ semaphore_runner_release_url: "https://github.com/semaphoreui/semaphore/releases
 
 # Tools the tasks need, plus the Python libraries the repo's playbooks use on the controller:
 # paramiko (community.proxmox.proxmox_pct_remote, the LXC connection), netaddr/pynetbox
-# (netbox.netbox, ansible.utils), jmespath (json_query)
+# (netbox.netbox, ansible.utils), jmespath (json_query), cryptography + openssl
+# (community.crypto and the roles/ca_trust fingerprint check in playbooks/certs-*.yaml)
 semaphore_runner_packages:
   - ansible
   - git
@@ -26,6 +27,8 @@ semaphore_runner_packages:
   - python3-netaddr
   - python3-pynetbox
   - python3-jmespath
+  - python3-cryptography
+  - openssl
 
 # The repo's collections (infra/ansible/requirements.yaml), installed system-wide so every
 # task finds them through ansible.cfg's collections_path. Debian's ansible bundles older

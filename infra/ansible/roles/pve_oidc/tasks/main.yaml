@@ -12,8 +12,8 @@
     quiet: true
 
 # PVE fetches the issuer's discovery document and JWKS itself. Keycloak is behind Caddy, whose
-# certificates come from the Homelab Root CA; roles/step_cli (playbooks/bootstrap.yaml) puts it
-# in the system trust store, which PVE uses.
+# certificates come from the Homelab Root CA; roles/ca_trust (playbooks/bootstrap.yaml via
+# roles/step_cli, or playbooks/certs-trust.yaml) puts it in the system trust store, which PVE uses.
 - name: Check the Homelab Root CA is installed on this host
   ansible.builtin.stat:
     path: /usr/local/share/ca-certificates/homelab-root-ca.crt
@@ -23,8 +23,8 @@
   ansible.builtin.assert:
     that: pve_oidc_root_ca.stat.exists
     fail_msg: >-
-      /usr/local/share/ca-certificates/homelab-root-ca.crt is missing (installed by roles/step_cli via
-      playbooks/bootstrap.yaml); PVE can't verify the Keycloak issuer without it
+      /usr/local/share/ca-certificates/homelab-root-ca.crt is missing (installed by roles/ca_trust via
+      playbooks/bootstrap.yaml or playbooks/certs-trust.yaml); PVE can't verify the Keycloak issuer without it
     quiet: true
 
 - name: Read the realms

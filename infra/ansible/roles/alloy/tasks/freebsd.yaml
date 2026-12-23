@@ -49,7 +49,7 @@
 
 - name: Install the Homelab Root CA for the Caddy endpoints
   ansible.builtin.copy:
-    src: homelab-root-ca.crt
+    content: "{{ ca_trust_root_pem }}"
     dest: "{{ alloy_ca_file }}"
     mode: "0644"
   notify: Restart alloy

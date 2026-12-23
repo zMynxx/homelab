@@ -10,11 +10,8 @@
 # Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); trust it so NetBox
 # can reach the Keycloak issuer behind Caddy (OIDC discovery, token, JWKS, userinfo).
 - name: Trust the Homelab Root CA for the Keycloak issuer
-  ansible.builtin.copy:
-    src: homelab-root-ca.crt
-    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
-    mode: "0644"
-  notify: Update CA certificates
+  ansible.builtin.include_role:
+    name: ca_trust
 
 # python-social-auth uses requests, which trusts the venv's certifi bundle, not the system store
 - name: Create the netbox unit drop-in directory

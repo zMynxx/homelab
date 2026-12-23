@@ -1,0 +1,229 @@
+---
+# Read-only TLS probe of every endpoint from the controller, plus the CA expiry check. Needs
+# caddy_routes (vars/routes.yaml) and the SOPS age key. Never fails on a bad endpoint; sets:
+#   certs_check_endpoint_report    per endpoint: name, kind, route, severity, problems, issuer, left, lifetime
+#   certs_check_endpoint_findings  [{sev, msg}] for the problems above
+#   certs_check_failed_routes      short names of routes with any problem (playbooks/certs-renew.yaml)
+#   certs_check_stepca_failing     true when the step-ca endpoint has a problem (false when not probed)
+#   certs_check_ca_report          per CA certificate: name, left, sev, msg
+#   certs_check_ca_findings        [{sev, msg}] for the CA expiry (and an unreadable served chain)
+- name: Wait before probing
+  ansible.builtin.wait_for:
+    timeout: "{{ certs_check_pre_delay | int }}"
+  when: certs_check_pre_delay | int > 0
+
+- name: Read the pinned CA certificates
+  community.crypto.x509_certificate_info:
+    content: "{{ item.pem }}"
+  loop:
+    - {name: root, pem: "{{ certs_check_root_ca }}"}
+    - {name: intermediate, pem: "{{ certs_check_intermediate_ca }}"}
+  loop_control:
+    label: "{{ item.name }}"
+  register: certs_check_pinned
+
+# Everything below verifies against this root: refuse a root that isn't the pinned one
+- name: Check the root from the PKI export is the pinned one
+  ansible.builtin.assert:
+    that: certs_check_pinned.results[0].fingerprints.sha256 | replace(':', '') | lower == stepca_fingerprint
+    fail_msg: The root_ca_crt in the PKI export does not match stepca_fingerprint
+    quiet: true
+
+- name: Work out the accepted issuers
+  ansible.builtin.set_fact:
+    certs_check_accepted_cns: >-
+      {{ certs_check_issuer_cns if certs_check_issuer_cns | length > 0
+         else [certs_check_pinned.results[1].subject.get('commonName', certs_check_pinned.results[1].subject.get('CN', ''))] }}
+
+- name: Probe the endpoints
+  block:
+    - name: Create a work directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: certs-check-
+      register: certs_check_work
+      changed_when: false
+
+    - name: Stage the root CA
+      ansible.builtin.copy:
+        content: "{{ certs_check_root_ca | trim }}\n"
+        dest: "{{ certs_check_work.path }}/root.pem"
+        mode: "0600"
+      changed_when: false
+
+    # Two handshakes per homelab endpoint: the first reads whatever certificate is served (also
+    # when it doesn't verify), the second verifies the chain against the pinned root only.
+    - name: Fetch the served certificates
+      community.crypto.get_certificate:
+        host: "{{ item.host }}"
+        port: "{{ item.port | int }}"
+        server_name: "{{ item.server_name | default(item.host) }}"
+        timeout: "{{ certs_check_timeout | int }}"
+      loop: "{{ certs_check_endpoints }}"
+      loop_control:
+        label: "{{ item.name }}:{{ item.port }}"
+      register: certs_check_probe
+      failed_when: false
+      changed_when: false
+
+    - name: Verify the chains against the homelab root
+      community.crypto.get_certificate:
+        host: "{{ item.host }}"
+        port: "{{ item.port | int }}"
+        server_name: "{{ item.server_name | default(item.host) }}"
+        timeout: "{{ certs_check_timeout | int }}"
+        ca_cert: "{{ certs_check_work.path }}/root.pem"
+      loop: "{{ certs_check_endpoints }}"
+      loop_control:
+        label: "{{ item.name }}:{{ item.port }}"
+      register: certs_check_verify
+      failed_when: false
+      changed_when: false
+      when: item.expect_homelab | bool
+
+    - name: Evaluate the endpoints
+      ansible.builtin.set_fact:
+        certs_check_endpoint_report: >-
+          {%- macro human(s) -%}
+          {{ ((s / 86400) | round(1) ~ 'd') if s | abs >= 172800 else ((s / 3600) | round(1) ~ 'h') }}
+          {%- endmacro -%}
+          {%- set out = [] -%}
+          {%- set now_dt = now(utc=true).replace(tzinfo=none) -%}
+          {%- set fmt = '%Y%m%d%H%M%SZ' -%}
+          {%- for e in certs_check_endpoints -%}
+          {%-   set p = certs_check_probe.results[loop.index0] -%}
+          {%-   set v = certs_check_verify.results[loop.index0] -%}
+          {%-   set probs = [] -%}
+          {%-   set row = {'name': e.name, 'kind': e.kind, 'route': e.route | default(''), 'severity': e.severity | default('fail'),
+                            'issuer': '', 'left': '', 'lifetime': ''} -%}
+          {%-   if p.not_after is not defined -%}
+          {%-     set _ = probs.append('no certificate served ('
+                                    ~ ((p.msg | default('unreachable')).split() | join(' ') | truncate(160, true, '...')) ~ ')') -%}
+          {%-   else -%}
+          {%-     set na = p.not_after | to_datetime(fmt) -%}
+          {%-     set total = (na - (p.not_before | to_datetime(fmt))).total_seconds() -%}
+          {%-     set left = (na - now_dt).total_seconds() -%}
+          {%-     set cn = p.issuer.get('CN', p.issuer.get('commonName', '')) -%}
+          {%-     set _ = row.update({'issuer': cn, 'left': human(left), 'lifetime': human(total)}) -%}
+          {%-     if e.expect_homelab | bool -%}
+          {%-       if cn not in certs_check_accepted_cns -%}
+          {%-         set _ = probs.append('issued by "' ~ cn ~ '", not ' ~ ('"' ~ (certs_check_accepted_cns | join('" / "')) ~ '"')) -%}
+          {%-       elif v.not_after is not defined -%}
+          {%-         set _ = probs.append('chain does not verify against the homelab root ('
+                                      ~ ((v.msg | default('unknown error')).split() | join(' ') | truncate(160, true, '...')) ~ ')') -%}
+          {%-       endif -%}
+          {%-       set ratio = e.min_remaining_ratio | default(certs_check_min_remaining_ratio) | float -%}
+          {%-       if left <= 0 -%}
+          {%-         set _ = probs.append('certificate EXPIRED ' ~ human(-left) ~ ' ago') -%}
+          {%-       elif total > 0 and left / total < ratio -%}
+          {%-         set _ = probs.append(human(left) ~ ' left of ' ~ human(total) ~ ' lifetime (below ' ~ ((ratio * 100) | round | int) ~ '%)') -%}
+          {%-       endif -%}
+          {%-     elif left < certs_check_foreign_min_days | int * 86400 -%}
+          {%-       set _ = probs.append('certificate by "' ~ cn ~ '" expires in ' ~ human(left)) -%}
+          {%-     endif -%}
+          {%-   endif -%}
+          {%-   set _ = row.update({'problems': probs}) -%}
+          {%-   set _ = out.append(row) -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: List the endpoint findings
+      ansible.builtin.set_fact:
+        certs_check_endpoint_findings: >-
+          {%- set out = [] -%}
+          {%- for r in certs_check_endpoint_report -%}
+          {%-   for pr in r.problems -%}
+          {%-     set _ = out.append({'sev': r.severity, 'msg': r.name ~ ': ' ~ pr}) -%}
+          {%-   endfor -%}
+          {%- endfor -%}
+          {{ out }}
+        certs_check_failed_routes: >-
+          {{ certs_check_endpoint_report | selectattr('kind', 'eq', 'route') | selectattr('problems')
+             | map(attribute='route') | list }}
+        certs_check_stepca_failing: >-
+          {{ certs_check_endpoint_report | selectattr('kind', 'eq', 'stepca') | selectattr('problems') | list | length > 0 }}
+
+    # ---- CA expiry (full runs only) ----
+    - name: Fetch the chain step-ca serves
+      community.crypto.get_certificate:
+        host: "{{ item.host }}"
+        port: "{{ item.port | int }}"
+        server_name: "{{ item.server_name | default(item.host) }}"
+        timeout: "{{ certs_check_timeout | int }}"
+        get_certificate_chain: true
+      loop: "{{ certs_check_endpoints | selectattr('chain', 'defined') | selectattr('chain') | list }}"
+      loop_control:
+        label: "{{ item.name }}:{{ item.port }}"
+      register: certs_check_chain
+      failed_when: false
+      changed_when: false
+
+    # unverified_chain = what the server sent: leaf first, then its CA certificates
+    - name: Read the CA certificates step-ca serves
+      community.crypto.x509_certificate_info:
+        content: "{{ item }}"
+      loop: >-
+        {{ (certs_check_chain.results | selectattr('unverified_chain', 'defined')
+            | map(attribute='unverified_chain') | first | default([]))[1:] }}
+      loop_control:
+        label: "{{ (item.splitlines() | length) }} lines"
+      register: certs_check_served
+
+    - name: Evaluate the CA certificates
+      ansible.builtin.set_fact:
+        certs_check_ca_report: >-
+          {%- macro human(s) -%}
+          {{ ((s / 86400) | round(1) ~ 'd') if s | abs >= 172800 else ((s / 3600) | round(1) ~ 'h') }}
+          {%- endmacro -%}
+          {%- set out = [] -%}
+          {%- set now_dt = now(utc=true).replace(tzinfo=none) -%}
+          {%- set cas = [{'name': 'root CA ' ~ certs_check_pinned.results[0].subject.get('commonName', ''), 'info': certs_check_pinned.results[0]}] -%}
+          {%- if certs_check_served.results | length > 0 -%}
+          {%-   for s in certs_check_served.results -%}
+          {%-     set _ = cas.append({'name': 'CA ' ~ s.subject.get('commonName', '') ~ ' (served by step-ca)', 'info': s}) -%}
+          {%-   endfor -%}
+          {%- else -%}
+          {%-   set pinned_cn = certs_check_pinned.results[1].subject.get('commonName', '') -%}
+          {%-   set _ = cas.append({'name': 'intermediate CA ' ~ pinned_cn ~ ' (pinned; the served chain is unavailable)',
+                                    'info': certs_check_pinned.results[1]}) -%}
+          {%- endif -%}
+          {%- for c in cas -%}
+          {%-   set left = (c.info.not_after | to_datetime('%Y%m%d%H%M%SZ') - now_dt).total_seconds() -%}
+          {%-   set sev = 'fail' if left <= 0 else ('warn' if left < certs_check_ca_min_days | int * 86400 else '') -%}
+          {%-   set msg = '' if sev == '' else (c.name ~ (' EXPIRED' if left <= 0 else ' expires in ' ~ human(left))) -%}
+          {%-   set _ = out.append({'name': c.name, 'left': human(left), 'sev': sev, 'msg': msg}) -%}
+          {%- endfor -%}
+          {{ out }}
+      when: certs_check_only_routes | length == 0
+
+    - name: List the CA findings
+      ansible.builtin.set_fact:
+        certs_check_ca_findings: >-
+          {%- set out = [] -%}
+          {%- if certs_check_served.results | length == 0 -%}
+          {%-   set why = (certs_check_chain.results | map(attribute='msg') | select('defined')
+                           | first | default('no intermediate sent')).split() | join(' ') -%}
+          {%-   set _ = out.append({'sev': 'warn',
+                                    'msg': 'step-ca: could not read the served chain, so the intermediate was checked from the PKI export ('
+                                           ~ why | truncate(120, true, '...') ~ ')'}) -%}
+          {%- endif -%}
+          {%- for c in certs_check_ca_report | selectattr('sev') -%}
+          {%-   set _ = out.append({'sev': c.sev, 'msg': c.msg}) -%}
+          {%- endfor -%}
+          {{ out }}
+      when: certs_check_only_routes | length == 0
+
+    # A re-probe of a few routes (certs-renew.yaml) has no CA part: drop the previous run's
+    - name: Reset the CA results
+      ansible.builtin.set_fact:
+        certs_check_ca_report: []
+        certs_check_ca_findings: []
+      when: certs_check_only_routes | length > 0
+
+  always:
+    - name: Remove the work directory
+      ansible.builtin.file:
+        path: "{{ certs_check_work.path }}"
+        state: absent
+      changed_when: false
+      when: certs_check_work.path is defined

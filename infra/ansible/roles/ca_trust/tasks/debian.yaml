@@ -1,0 +1,21 @@
+---
+- name: Trust the Homelab Root CA
+  ansible.builtin.copy:
+    content: "{{ ca_trust_root_pem }}"
+    dest: "{{ ca_trust_debian_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update CA certificates
+
+# Caddy's old local CA no longer signs anything; drop it from the trust store
+- name: Remove the retired Caddy local CA
+  ansible.builtin.file:
+    path: "{{ ca_trust_legacy_caddy_path }}"
+    state: absent
+  notify: Update CA certificates
+
+# Rebuild the bundle now: a later failure would otherwise drop the pending handler and the
+# rerun would see no change, and roles after this one need the trust already
+- name: Apply the CA bundle update
+  ansible.builtin.meta: flush_handlers

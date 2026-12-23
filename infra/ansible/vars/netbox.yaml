@@ -119,7 +119,7 @@ netbox_sync_devices:
   - name: tinyca
     type: Raspberry Pi
     role: ca
-    description: Raspberry Pi running Step-CA (Homelab Root CA). Inventory name is rpi (group offline, SSH disabled)
+    description: Raspberry Pi running Step-CA (Homelab Root CA). Inventory name is rpi (group stepca)
     interfaces:
       - {name: eth0, type: 1000base-t, lease: tinyca, mode: Access, untagged: 10}
 

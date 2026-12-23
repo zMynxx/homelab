@@ -1,0 +1,92 @@
+---
+# Read-only checks on one host (no become: the files are world-readable; stepca.yaml adds the CA host checks). Never fails the host:
+# sets certs_check_host_findings = [{sev, msg}], an unreachable host being a finding itself.
+# Facts are gathered here (not by the play) so ignore_unreachable covers the first connection.
+- name: Gather minimal facts
+  ansible.builtin.setup:
+    gather_subset: [min]
+  register: certs_check_facts
+  ignore_unreachable: true
+  ignore_errors: true
+
+- name: Record an unreachable host
+  ansible.builtin.set_fact:
+    certs_check_host_findings:
+      - sev: fail
+        msg: >-
+          {{ inventory_hostname }}: {{ 'unreachable' if certs_check_facts.unreachable | default(false) else 'fact gathering failed' }}
+          ({{ (certs_check_facts.msg | default('no detail')).split() | join(' ') | truncate(160, true, '...') }})
+  when: certs_check_facts.unreachable | default(false) or certs_check_facts.failed | default(false)
+
+- name: Check the trust anchor and the SSH host certificates
+  when: not (certs_check_facts.unreachable | default(false) or certs_check_facts.failed | default(false))
+  vars:
+    certs_check_anchor_path: "{{ certs_check_anchor_paths[ansible_facts.os_family] | default('') }}"
+  block:
+    - name: Read the trust anchor's fingerprint
+      ansible.builtin.command:
+        argv: [openssl, x509, -in, "{{ certs_check_anchor_path }}", -noout, -fingerprint, -sha256]
+      register: certs_check_anchor
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: certs_check_anchor_path | length > 0
+
+    - name: Find SSH host certificates
+      ansible.builtin.find:
+        paths: /etc/ssh
+        patterns: ssh_host_*-cert.pub
+      register: certs_check_ssh_certs
+      failed_when: false
+
+    # UTC, so the expiry compares with the controller's clock
+    - name: Read the SSH host certificates
+      ansible.builtin.command:
+        argv: [ssh-keygen, -L, -f, "{{ item.path }}"]
+      environment:
+        TZ: UTC
+      loop: "{{ certs_check_ssh_certs.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: certs_check_ssh_info
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Evaluate the host
+      ansible.builtin.set_fact:
+        certs_check_host_findings: >-
+          {%- set out = [] -%}
+          {%- set now_dt = now(utc=true).replace(tzinfo=none) -%}
+          {%- if certs_check_anchor_path | length == 0 -%}
+          {%-   set _ = out.append({'sev': 'fail', 'msg': inventory_hostname ~ ': no trust anchor path known for OS family ' ~ ansible_facts.os_family}) -%}
+          {%- elif certs_check_anchor.rc != 0 -%}
+          {%-   set _ = out.append({'sev': 'fail',
+                                    'msg': inventory_hostname ~ ': trust anchor ' ~ certs_check_anchor_path ~ ' missing or not a certificate'}) -%}
+          {%- else -%}
+          {%-   set fp = certs_check_anchor.stdout.split('=')[-1] | trim | replace(':', '') | lower -%}
+          {%-   if fp != stepca_fingerprint -%}
+          {%-     set _ = out.append({'sev': 'fail',
+                                      'msg': inventory_hostname ~ ': trust anchor ' ~ certs_check_anchor_path ~ ' has fingerprint '
+                                             ~ (fp or 'unreadable') ~ ', expected ' ~ stepca_fingerprint}) -%}
+          {%-   endif -%}
+          {%- endif -%}
+          {%- for r in certs_check_ssh_info.results | default([]) -%}
+          {%-   set vline = r.stdout_lines | default([]) | select('search', 'Valid:') | list | first | default('') -%}
+          {%-   set until = vline.split(' to ')[-1] | trim if ' to ' in vline else '' -%}
+          {%-   if r.rc | default(1) != 0 -%}
+          {%-     set _ = out.append({'sev': 'fail', 'msg': inventory_hostname ~ ': cannot read SSH host certificate ' ~ r.item.path}) -%}
+          {%-   elif until | length > 0 -%}
+          {%-     set left = (until | to_datetime('%Y-%m-%dT%H:%M:%S') - now_dt).total_seconds() -%}
+          {%-     if left < certs_check_ssh_min_days | int * 86400 -%}
+          {%-       set _ = out.append({'sev': 'fail',
+                                        'msg': inventory_hostname ~ ': SSH host certificate ' ~ r.item.path
+                                               ~ (' EXPIRED' if left <= 0 else ' expires in ' ~ ((left / 3600) | round(1)) ~ 'h')}) -%}
+          {%-     endif -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Check step-ca on the CA host
+      ansible.builtin.include_tasks: stepca.yaml
+      when: "'stepca' in group_names"

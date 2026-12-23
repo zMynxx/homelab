@@ -1,0 +1,24 @@
+---
+# Homelab Root CA (TinyCA / step-ca) trust: scheduled in Semaphore weekly (cron `30 3 * * 0`).
+# Installs the one canonical PEM (SOPS: tinyca/pki/pki-export) through roles/ca_trust, after
+# checking its SHA-256 fingerprint against stepca_fingerprint:
+#   - Linux guests and servers (Debian family): /usr/local/share/ca-certificates/homelab-root-ca.crt,
+#     then update-ca-certificates when it changed. App services are not restarted here (their
+#     restart handlers only load with their own roles); re-run the app playbook after a root change
+#   - OPNsense (FreeBSD): /usr/local/share/certs/tinyca-root.crt for Caddy and curl --cacert; the
+#     GUI-managed trust store is not touched
+# Re-runs on a converged fleet report no changes. The TinyCA Pi (group stepca) is included.
+# Unlike playbooks/updates.yaml this includes the Semaphore runner: re-installing
+# a CA file can't break a running task.
+- name: Trust the Homelab Root CA on guests and servers
+  hosts: linux:!offline
+  serial: "50%"
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - ca_trust
+
+- name: Trust the Homelab Root CA on the firewall
+  hosts: firewalls
+  become: true
+  roles:
+    - ca_trust

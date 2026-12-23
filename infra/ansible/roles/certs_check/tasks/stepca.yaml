@@ -1,0 +1,80 @@
+---
+# Read-only checks on the CA host (group stepca), run from hosts.yaml after the generic ones. Appends
+# to certs_check_host_findings. No become: systemctl/timedatectl/date need no privileges and the root
+# certificate is world-readable.
+- name: Read the state of the step-ca units
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ item }}"]
+  loop: "{{ certs_check_stepca_units }}"
+  register: certs_check_stepca_unit_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# The Pi has no RTC: NTP (192.168.10.1 via timesyncd) is the only source of a correct clock
+- name: Read the NTP state
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: certs_check_stepca_ntp
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read the clock
+  ansible.builtin.command: date -u +%s
+  register: certs_check_stepca_clock
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Verified against the host's own trust anchor, like any client; the unverified retry tells a
+# stopped step-ca from one serving a certificate that doesn't verify (expired, bad clock)
+- name: Check step-ca's health from the CA host
+  ansible.builtin.uri:
+    url: "{{ stepca_url }}/health"
+    ca_path: "{{ certs_check_anchor_paths.Debian }}"
+    timeout: "{{ certs_check_timeout | int * 2 }}"
+  register: certs_check_stepca_health
+  failed_when: false
+  check_mode: false
+
+- name: Check whether step-ca answers when its certificate isn't verified
+  ansible.builtin.uri:
+    url: "{{ stepca_url }}/health"
+    validate_certs: false
+    timeout: "{{ certs_check_timeout | int * 2 }}"
+  register: certs_check_stepca_health_raw
+  failed_when: false
+  check_mode: false
+  when: certs_check_stepca_health.status | default(-1) != 200
+
+- name: Evaluate step-ca on the CA host
+  ansible.builtin.set_fact:
+    certs_check_host_findings: >-
+      {%- set out = certs_check_host_findings | default([]) -%}
+      {%- for r in certs_check_stepca_unit_state.results -%}
+      {%-   if r.stdout | default('') | trim != 'active' -%}
+      {%-     set _ = out.append({'sev': 'fail',
+                                  'msg': inventory_hostname ~ ': ' ~ r.item ~ ' is ' ~ (r.stdout | default('') | trim or 'not running')}) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {%- if certs_check_stepca_ntp.stdout | default('') | trim != 'yes' -%}
+      {%-   set _ = out.append({'sev': 'fail',
+                                'msg': inventory_hostname ~ ': clock is not NTP-synchronized (no RTC; check systemd-timesyncd and NTP=192.168.10.1)'}) -%}
+      {%- endif -%}
+      {%- if certs_check_stepca_clock.stdout | default('') | trim | length > 0 -%}
+      {%-   set skew = (certs_check_stepca_clock.stdout | trim | int) - (lookup('pipe', 'date -u +%s') | int) -%}
+      {%-   if skew | abs > certs_check_stepca_max_skew_seconds | int -%}
+      {%-     set _ = out.append({'sev': 'fail',
+                                  'msg': inventory_hostname ~ ': clock differs from the controller by ' ~ skew ~ ' s (limit '
+                                         ~ certs_check_stepca_max_skew_seconds ~ ' s); step-ca would sign certificates with the wrong validity'}) -%}
+      {%-   endif -%}
+      {%- endif -%}
+      {%- if certs_check_stepca_health.status | default(-1) != 200 -%}
+      {%-   set raw = certs_check_stepca_health_raw.status | default(-1) -%}
+      {%-   set _ = out.append({'sev': 'fail',
+                                'msg': inventory_hostname ~ ': step-ca /health failed from the host itself ('
+                                       ~ ((certs_check_stepca_health.msg | default('no detail')).split() | join(' ') | truncate(140, true, '...'))
+                                       ~ '); ' ~ ('it answers without certificate verification, so its certificate is the problem'
+                                                   if raw == 200 else 'it does not answer at all')}) -%}
+      {%- endif -%}
+      {{ out }}

@@ -7,9 +7,17 @@
     state: directory
     mode: "0755"
 
+# Homarr reads its own directory, not the system store: only the fingerprint-checked PEM is
+# needed from ca_trust (public: exposes ca_trust_root_pem)
+- name: Load the verified Homelab Root CA
+  ansible.builtin.include_role:
+    name: ca_trust
+    tasks_from: verify
+    public: true
+
 - name: Trust the Homelab Root CA for the Keycloak issuer
   ansible.builtin.copy:
-    src: homelab-root-ca.crt
+    content: "{{ ca_trust_root_pem }}"
     dest: "{{ homarr_trusted_certificates_dir }}/homelab-root-ca.crt"
     mode: "0644"
   notify: Restart homarr

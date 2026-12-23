@@ -112,9 +112,9 @@ from `vars/identities.yaml`. Each client only admits members of its `access_grou
     ```
   - `tasks/main.yaml`: follow `roles/zot/tasks/main.yaml`. Each task should:
     - Create the data dirs.
-    - Trust the Homelab Root CA (`files/homelab-root-ca.crt`, copied from
-      `roles/zot/files/`) so the app can verify Caddy's certificate on the Keycloak issuer.
-      Do not use Caddy's old local CA.
+    - Trust the Homelab Root CA with `ansible.builtin.include_role: {name: ca_trust}` (as
+      `roles/zot/tasks/main.yaml` does) so the app can verify Caddy's certificate on the
+      Keycloak issuer. Do not ship a per-role copy of the PEM or use Caddy's old local CA.
     - Template the config and secrets. Use `mode: "0600"` and `no_log: true` for anything
       that holds a secret, and `validate:` if the app has a config checker.
     - Start and enable the systemd unit.
@@ -122,8 +122,9 @@ from `vars/identities.yaml`. Each client only admits members of its `access_grou
     - Poll a local health URL with `ansible.builtin.uri` until it returns 200.
   - **Do not reinstall the app.** The community script installs it once. The role only
     configures it.
-  - `templates/`, plus `handlers/main.yaml` with `Restart <app>` (systemd) and, if the CA
-    is copied, `Update CA certificates`.
+  - `templates/`, plus `handlers/main.yaml` with `Restart <app>` (systemd); add
+    `listen: Homelab Root CA changed` to it when the app reads the trust store only at
+    startup (ca_trust owns `Update CA certificates`).
 - `playbooks/<app>.yaml`:
   ```yaml
   ---

@@ -46,6 +46,11 @@ all:
               proxmox_vmid: 118
             grafana:
               proxmox_vmid: 120
+        # Raspberry Pi running TinyCA (step-ca + YubiKey). Kept out of updates/maintenance: patch it by hand.
+        stepca:
+          hosts:
+            rpi:
+              ansible_host: 192.168.10.37
     # Hosts adopted into Teleport as SSH nodes (playbooks/teleport-agent.yaml). Add pve,
     # LXCs or Debian servers here; k8s clusters use teleport-kube-agent via GitOps instead.
     teleport_agents:
@@ -55,8 +60,6 @@ all:
         opnsense:
           ansible_host: 192.168.30.1
           ansible_python_interpreter: /usr/local/bin/python3
-    # Not targeted by any playbook. SSH is disabled on purpose — maintain from the console.
+    # Not targeted by any playbook.
     offline:
-      hosts:
-        rpi:
-          ansible_host: 192.168.10.37  # Raspberry Pi — TinyCA (Step-CA)
+      hosts: {}

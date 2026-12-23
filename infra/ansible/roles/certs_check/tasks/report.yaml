@@ -1,0 +1,97 @@
+---
+# Last step, on localhost: one summary of the endpoint, CA and host findings, one ntfy message
+# when something failed, then a failed run so Semaphore marks the task. Needs the facts set by
+# tasks/endpoints.yaml (localhost) and tasks/hosts.yaml (the hosts).
+- name: Collect the findings
+  ansible.builtin.set_fact:
+    certs_check_host_findings_all: >-
+      {{ groups['all'] | map('extract', hostvars, 'certs_check_host_findings') | select('defined') | list | flatten }}
+    certs_check_hosts_checked: >-
+      {{ groups['all'] | map('extract', hostvars, 'certs_check_host_findings') | select('defined') | list | length }}
+
+- name: Sort the findings
+  ansible.builtin.set_fact:
+    certs_check_findings: "{{ certs_check_endpoint_findings + certs_check_ca_findings + certs_check_host_findings_all }}"
+
+- name: Sort the failures and warnings
+  ansible.builtin.set_fact:
+    certs_check_failures: "{{ certs_check_findings | selectattr('sev', 'eq', 'fail') | map(attribute='msg') | list }}"
+    certs_check_warnings: "{{ certs_check_findings | selectattr('sev', 'eq', 'warn') | map(attribute='msg') | list }}"
+
+- name: Build the summary
+  ansible.builtin.set_fact:
+    certs_check_summary: >-
+      {%- set out = [] -%}
+      {%- set _ = out.append('Certificate check: ' ~ certs_check_endpoint_report | length ~ ' endpoints, '
+                             ~ certs_check_hosts_checked ~ ' hosts, ' ~ certs_check_failures | length ~ ' failures, '
+                             ~ certs_check_warnings | length ~ ' warnings') -%}
+      {%- for r in certs_check_endpoint_report -%}
+      {%-   set st = ('FAIL' if r.severity == 'fail' else 'WARN') if r.problems else 'ok' -%}
+      {%-   set _ = out.append('%-4s %-36s %s' | format(st, r.name,
+                               ('issuer "' ~ r.issuer ~ '", ' ~ r.left ~ ' left of ' ~ r.lifetime) if r.issuer else 'no certificate')) -%}
+      {%- endfor -%}
+      {%- for c in certs_check_ca_report -%}
+      {%-   set _ = out.append('%-4s %-36s %s' | format(('FAIL' if c.sev == 'fail' else 'WARN') if c.sev else 'ok', 'CA', c.name ~ ', ' ~ c.left ~ ' left')) -%}
+      {%- endfor -%}
+      {%- if certs_check_failures | length > 0 -%}
+      {%-   set _ = out.append('FAILURES:') -%}
+      {%-   for m in certs_check_failures -%}{%- set _ = out.append('  - ' ~ m) -%}{%- endfor -%}
+      {%- endif -%}
+      {%- if certs_check_warnings | length > 0 -%}
+      {%-   set _ = out.append('WARNINGS:') -%}
+      {%-   for m in certs_check_warnings -%}{%- set _ = out.append('  - ' ~ m) -%}{%- endfor -%}
+      {%- endif -%}
+      {{ out }}
+    # Only a notification-worthy run reaches ntfy; a token that is still SOPS-encrypted (vars plugin off) is no token
+    certs_check_notify: "{{ certs_check_ntfy_token | default('') | length > 0 and 'ENC[AES256_GCM,' not in certs_check_ntfy_token }}"
+    certs_check_failing: >-
+      {{ certs_check_failures | length > 0
+         or (certs_check_fail_on_warnings | bool and certs_check_warnings | length > 0) }}
+
+- name: Summary
+  ansible.builtin.debug:
+    msg: "{{ certs_check_summary }}"
+
+- name: Notify via ntfy
+  ansible.builtin.uri:
+    url: "{{ certs_check_ntfy_url }}"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ certs_check_ntfy_token }}"
+    body_format: json
+    body:
+      topic: "{{ certs_check_ntfy_topic }}"
+      title: "Certificate check: {{ certs_check_failures | length + (certs_check_warnings | length if certs_check_fail_on_warnings | bool else 0) }} failing"
+      message: >-
+        {{ (certs_check_failures + (certs_check_warnings | map('regex_replace', '^', 'warning: ') | list))
+           | join('\n') | truncate(3500, true, '...') }}
+      priority: 4
+      tags: [rotating_light, lock]
+    timeout: 15
+  register: certs_check_ntfy_result
+  failed_when: false
+  changed_when: false
+  no_log: true   # the Authorization header
+  when:
+    - certs_check_failing | bool
+    - certs_check_notify | bool
+
+- name: Report the notification result
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'ntfy notification skipped: no certs_check_ntfy_token (grafana_secret_ntfy_token is not decrypted)'
+         if not certs_check_notify | bool
+         else ('ntfy notification sent to topic ' ~ certs_check_ntfy_topic)
+         if certs_check_ntfy_result.status | default(0) == 200
+         else ('ntfy notification FAILED (HTTP ' ~ certs_check_ntfy_result.status | default('none') ~ ': '
+               ~ certs_check_ntfy_result.msg | default('no detail') ~ ')') }}
+  when: certs_check_failing | bool
+
+- name: Fail the run on certificate failures
+  ansible.builtin.fail:
+    msg: >-
+      {{ certs_check_failures | length }} certificate failure(s)
+      {{- (' and ' ~ certs_check_warnings | length ~ ' warning(s)')
+          if certs_check_fail_on_warnings | bool and certs_check_warnings | length > 0 else '' }}:
+      {{ (certs_check_failures + (certs_check_warnings if certs_check_fail_on_warnings | bool else [])) | join('; ') }}
+  when: certs_check_failing | bool

@@ -2,6 +2,7 @@
 collections:
   - name: community.general
   - name: community.sops
+  - name: community.crypto   # roles/certs_check (get_certificate, x509_certificate_info; needs python3-cryptography)
   - name: ansible.posix
   - name: community.proxmox
   - name: netbox.netbox    # roles/netbox_sync; needs pynetbox in Ansible's Python

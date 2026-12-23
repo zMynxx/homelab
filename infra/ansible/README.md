@@ -48,7 +48,8 @@ vars/
   unbound.yaml           # Unbound general settings, DoT forwarders, host overrides
 roles/
   admin_user/            # ansible user, authorized keys, NOPASSWD sudo
-  step_cli/              # step CLI + trust TinyCA root (pinned fingerprint)
+  ca_trust/              # the one Homelab Root CA copy: fingerprint-checked, into Debian/FreeBSD trust (playbooks/certs-trust.yaml)
+  step_cli/              # step CLI + bootstrap (trust comes from ca_trust)
   ssh_hardening/         # no password login, no root login (prohibit-password on Proxmox)
   base/                  # timezone, base packages, unattended security upgrades
   updates/               # apt dist-upgrade, autoremove, optional reboot

@@ -1,0 +1,25 @@
+---
+# Runs on the controller, once per batch, before any file is written
+- name: Compute the SHA-256 fingerprint of the Homelab Root CA
+  ansible.builtin.command: openssl x509 -noout -fingerprint -sha256
+  args:
+    stdin: "{{ ca_trust_root_pem }}"
+  register: ca_trust_fp
+  changed_when: false
+  check_mode: false
+  delegate_to: localhost
+  run_once: true
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+- name: Check the Homelab Root CA matches the pinned fingerprint
+  ansible.builtin.assert:
+    that: >-
+      ca_trust_fp.stdout | trim | regex_replace('^.*=', '') | replace(':', '') | lower
+      == ca_trust_fingerprint | lower
+    fail_msg: >-
+      The Homelab Root CA PEM ({{ ca_trust_fp.stdout | trim }}) does not match the pinned
+      fingerprint {{ ca_trust_fingerprint }} (stepca_fingerprint); refusing to install it
+    quiet: true
+  run_once: true

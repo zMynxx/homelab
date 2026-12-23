@@ -1,0 +1,76 @@
+---
+# On OPNsense (become): make Caddy issue new certificates for `certs_renew_targets` (short route
+# hosts, already validated against vars/routes.yaml by playbooks/certs-renew.yaml): delete each
+# one's stored certificate, then restart Caddy ONCE. Only a restart works: a reload keeps the
+# certificate in Caddy's in-memory cache.
+- name: Check TinyCA's ACME directory from OPNsense
+  ansible.builtin.uri:
+    url: "{{ stepca_url }}/acme/acme/directory"
+    ca_path: "{{ certs_check_anchor_paths.FreeBSD }}"
+    timeout: 10
+  register: certs_check_renew_acme
+  failed_when: false
+  check_mode: false
+
+# Without a working issuer the deleted sites would have no certificate at all
+- name: Refuse to delete certificates while TinyCA can't issue new ones
+  ansible.builtin.assert:
+    that: certs_check_renew_acme.status | default(0) == 200 or certs_renew_force | default(false) | bool
+    fail_msg: >-
+      TinyCA ACME is not usable from OPNsense ({{ certs_check_renew_acme.msg | default('unknown error') }}). Deleting the
+      stored certificates now would leave {{ certs_renew_targets | join(', ') }} without one. Fix step-ca first
+      (it re-signs its own certificate only at startup), or force with -e certs_renew_force=true.
+    quiet: true
+
+- name: Check Caddy's certificate store exists
+  ansible.builtin.stat:
+    path: "{{ certs_check_caddy_data_dir }}/caddy/certificates"
+  register: certs_check_renew_store
+
+- name: Require Caddy's certificate store
+  ansible.builtin.assert:
+    that: certs_check_renew_store.stat.isdir | default(false)
+    fail_msg: >-
+      {{ certs_check_caddy_data_dir }}/caddy/certificates does not exist; set certs_check_caddy_data_dir
+      to Caddy's data directory (XDG_DATA_HOME) on OPNsense.
+    quiet: true
+
+# <store>/<issuer dir>/<fqdn>/: the exact name, two levels down
+- name: Find the stored certificates of the targets
+  ansible.builtin.find:
+    paths: "{{ certs_check_caddy_data_dir }}/caddy/certificates"
+    file_type: directory
+    recurse: true
+    depth: 2
+    patterns: "{{ certs_renew_targets | map('regex_replace', '$', '.' ~ homelab_domain) | list }}"
+  register: certs_check_renew_found
+
+- name: Delete the stored certificates
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ certs_check_renew_found.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  # Belt and braces: nothing but <store>/<one issuer dir>/<target>.<domain>
+  when: >-
+    item.path is match('^' ~ (certs_check_caddy_data_dir ~ '/caddy/certificates') | regex_escape ~ '/[^/]+/'
+    ~ ('(' ~ certs_renew_targets | map('regex_escape') | join('|') ~ ')') ~ '[.]' ~ homelab_domain | regex_escape ~ '$')
+
+- name: Say what was deleted
+  ansible.builtin.debug:
+    msg: >-
+      Deleted {{ certs_check_renew_found.files | length }} stored certificate(s) for {{ certs_renew_targets | join(', ') }}
+      (a target with none had no certificate at all).
+
+# A restart, not a reload: the one restart for all targets
+- name: Restart Caddy
+  ansible.builtin.command: configctl caddy restart
+  changed_when: true
+
+- name: Wait for Caddy to listen again
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 443
+    delay: 2
+    timeout: 60

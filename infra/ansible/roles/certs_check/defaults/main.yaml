@@ -1,0 +1,113 @@
+---
+# Read-only certificate health check (playbooks/certs-check.yaml; tasks/endpoints.yaml is also
+# reused by playbooks/certs-renew.yaml). Grafana already alerts on the blackbox probes' expiry
+# for the Caddy routes; this covers what blackbox can't: who issued the certificate, the CAs
+# themselves, step-ca and the trust anchors on the hosts.
+
+# ---- Endpoint probes (controller) ----
+# Fail when less than this share of the certificate's total lifetime is left. TinyCA leaves live
+# hours to days, so a ratio (not a fixed number of days) is what tells "renewal stalled".
+certs_check_min_remaining_ratio: 0.33
+# Seconds to wait for each TLS handshake
+certs_check_timeout: 5
+# Endpoints that don't serve a homelab certificate (pve): only warn this many days before expiry
+certs_check_foreign_min_days: 14
+# Accepted issuer CNs of the leaves. Empty = the CN of the intermediate pinned in the PKI export
+# (certs_check_intermediate_ca), which is "Homelab Intermediate CA". Besides the CN, every
+# homelab leaf must verify against the pinned root (certs_check_root_ca).
+certs_check_issuer_cns: []
+# Seconds to wait before probing (certs-renew.yaml: Caddy needs a moment to issue)
+certs_check_pre_delay: 0
+# Restrict the probe to these route hosts (short names) and skip step-ca/pve and the CA checks.
+# Used by certs-renew.yaml to re-probe the routes it fixed.
+certs_check_only_routes: []
+# Probe only step-ca (certs-renew.yaml: decide on / verify a step-ca restart)
+certs_check_only_stepca: false
+
+# Public CA certificates from the TinyCA PKI export in SOPS (needs the age key on the controller)
+certs_check_pki_export: "{{ playbook_dir }}/../../tinyca/pki/pki-export/pki-export.sops.yaml"
+certs_check_root_ca: >-
+  {{ lookup('community.sops.sops', certs_check_pki_export, extract='["root_ca_crt"]') }}
+certs_check_intermediate_ca: >-
+  {{ lookup('community.sops.sops', certs_check_pki_export, extract='["intermediate_ca_crt"]') }}
+
+# Endpoints beyond the Caddy routes (vars/routes.yaml; every present route is probed on :443).
+#   chain: true   also fetch the served chain, to check the intermediate's expiry
+#   severity      warn = reported but never fails the run
+# step-ca's own :8443 leaf is short (24 h, "Step Online CA") and is re-issued by step-ca itself, at
+# least at startup (docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md). Whether it also renews while
+# running is not established in the repo, and a stalled leaf has expired before (2026-10-04, Pi
+# clock 59 days slow). So the threshold is conservative: with a renewal at about two thirds of
+# its life, a healthy leaf sits between 100% and a third, which would flap with the global 0.33;
+# min_remaining_ratio 0.1 (about 2.4 h of 24 h) only trips when it is clearly about to expire. If step-ca turns out to
+# renew only at restart, this fails daily: then raise the Pi's restart cadence or lower the ratio.
+certs_check_extra_endpoints:
+  - name: step-ca
+    kind: stepca
+    host: "{{ stepca_url | urlsplit('hostname') }}"
+    port: "{{ stepca_url | urlsplit('port') | default(443, true) | int }}"
+    expect_homelab: true
+    chain: true
+    min_remaining_ratio: 0.1
+    severity: fail
+  # Not behind Caddy: pveproxy serves Proxmox's own certificate, not a homelab one
+  - name: pve
+    kind: pve
+    host: "{{ hostvars['pve'].ansible_host }}"
+    port: 8006
+    expect_homelab: false
+    severity: warn
+
+# Everything probed: the present routes (the caller loads vars/routes.yaml) + the extras above
+certs_check_routes: >-
+  {{ caddy_routes | rejectattr('state', 'defined') | list
+     + caddy_routes | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list }}
+certs_check_endpoints: >-
+  {%- set out = [] -%}
+  {%- if not certs_check_only_stepca | bool -%}
+  {%-   for r in certs_check_routes -%}
+  {%-     if certs_check_only_routes | length == 0 or r.host in certs_check_only_routes -%}
+  {%-       set _ = out.append({'name': r.host ~ '.' ~ homelab_domain, 'kind': 'route', 'route': r.host,
+                                'host': r.host ~ '.' ~ homelab_domain, 'port': 443,
+                                'expect_homelab': true, 'severity': 'fail'}) -%}
+  {%-     endif -%}
+  {%-   endfor -%}
+  {%- endif -%}
+  {%- if certs_check_only_routes | length == 0 -%}
+  {%-   for e in certs_check_extra_endpoints -%}
+  {%-     if not certs_check_only_stepca | bool or e.kind == 'stepca' -%}{%- set _ = out.append(e) -%}{%- endif -%}
+  {%-   endfor -%}
+  {%- endif -%}
+  {{ out }}
+
+# ---- CA expiry ----
+# Warn when the root or the intermediate expires within this many days
+certs_check_ca_min_days: 365
+
+# ---- Hosts (linux + firewalls) ----
+# Trust anchor files by ansible_facts.os_family (roles/ca_trust); checked against stepca_fingerprint
+certs_check_anchor_paths:
+  Debian: /usr/local/share/ca-certificates/homelab-root-ca.crt
+  FreeBSD: /usr/local/share/certs/tinyca-root.crt
+# Fail when an SSH host certificate (roles/ssh_ca) expires within this many days
+certs_check_ssh_min_days: 3
+# The Pi (group stepca): its clock may differ from the controller's by at most this many seconds
+# (no RTC: a wrong clock makes step-ca sign certificates that are invalid from the start)
+certs_check_stepca_max_skew_seconds: 300
+certs_check_stepca_units: [step-ca, pcscd]
+certs_check_stepca_config_path: /etc/step-ca/config/ca.json
+
+# ---- Notification ----
+# Warnings alone neither notify nor fail the run unless this is true
+certs_check_fail_on_warnings: false
+certs_check_ntfy_url: "https://ntfy.{{ homelab_domain }}/"
+certs_check_ntfy_topic: homelab-alerts
+# Reuses Grafana's write-only publish token (SOPS host var of the grafana host); without it the
+# notification is skipped and only the failed task shows the problem
+certs_check_ntfy_token: "{{ hostvars['grafana'].grafana_secret_ntfy_token | default('') }}"
+
+# ---- certs-renew.yaml ----
+# Caddy's data dir on OPNsense (os-caddy sets XDG_DATA_HOME); certificates are stored in
+# <dir>/caddy/certificates/<issuer>/<fqdn>/. The play refuses to delete anything when
+# <dir>/caddy/certificates doesn't exist, so a wrong guess here is harmless.
+certs_check_caddy_data_dir: /var/db/caddy/data

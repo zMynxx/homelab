@@ -2,6 +2,31 @@
 - name: Derive the lookups
   ansible.builtin.import_tasks: prepare.yaml
 
+# requests wants a CA file path: write the PEM from roles/ca_trust to a temp file (removed at the end)
+- name: Load the verified Homelab Root CA
+  ansible.builtin.include_role:
+    name: ca_trust
+    tasks_from: verify
+    public: true
+
+- name: Create a temporary CA file
+  ansible.builtin.tempfile:
+    state: file
+    suffix: -homelab-root-ca.crt
+  register: netbox_sync_ca_tmp
+  check_mode: false
+
+- name: Write the Homelab Root CA to the temporary file
+  ansible.builtin.copy:
+    content: "{{ ca_trust_root_pem }}"
+    dest: "{{ netbox_sync_ca_tmp.path }}"
+    mode: "0644"
+  check_mode: false
+
+- name: Use the temporary file as the API CA
+  ansible.builtin.set_fact:
+    netbox_sync_ca: "{{ netbox_sync_ca_tmp.path }}"
+
 # Check mode: on a NetBox that doesn't have the parents yet, a module that looks up an object the
 # previous task would have created fails. That is expected, so errors are ignored in check mode
 # (a populated NetBox previews cleanly). Real runs stop at the first error.
@@ -374,3 +399,9 @@
       loop: "{{ netbox_sync_service_list }}"
       loop_control:
         label: "{{ item.name }} → {{ item.owner.device | default(item.owner.virtual_machine) }}:{{ item.port }}"
+  always:
+    - name: Remove the temporary CA file
+      ansible.builtin.file:
+        path: "{{ netbox_sync_ca }}"
+        state: absent
+      check_mode: false
