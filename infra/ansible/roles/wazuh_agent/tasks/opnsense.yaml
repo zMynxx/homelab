@@ -1,0 +1,91 @@
+---
+# os-wazuh-agent installs the wazuh-agent package and renders /var/ossec/etc/ossec.conf from
+# its model (Services → Wazuh Agent). Its rc script writes /var/ossec/etc/authd.pass from the
+# model's password on every start, so the settings below are the whole configuration.
+- name: Check for the os-wazuh-agent plugin
+  ansible.builtin.command: pkg info -e os-wazuh-agent
+  register: wazuh_agent_plugin
+  changed_when: false
+  failed_when: wazuh_agent_plugin.rc not in [0, 1]
+  check_mode: false
+
+# Same as System → Firmware → Plugins → install: pkg install + register. The script exits 0
+# even when pkg fails, hence the check afterwards.
+- name: Install the os-wazuh-agent plugin
+  when: wazuh_agent_plugin.rc != 0
+  block:
+    - name: Install the plugin
+      ansible.builtin.command: /usr/local/opnsense/scripts/firmware/install.sh os-wazuh-agent
+      changed_when: true
+
+    - name: Confirm the plugin is installed
+      ansible.builtin.command: pkg info -e os-wazuh-agent
+      changed_when: false
+      check_mode: false
+
+    # The plugin ships configd actions (wazuh_agent start/stop/status/restart); configd only
+    # reads them at startup
+    - name: Restart configd to load the plugin's actions
+      ansible.builtin.command: /usr/local/etc/rc.d/configd restart
+      changed_when: true
+
+# Agent > manager is refused; OPNsense's package comes from OPNsense's repo, not ours
+- name: Read the installed agent version
+  ansible.builtin.command: /var/ossec/bin/wazuh-control info -v
+  register: wazuh_agent_installed
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or wazuh_agent_plugin.rc == 0
+
+- name: Check the agent is not newer than the manager
+  ansible.builtin.assert:
+    that: wazuh_agent_installed.stdout | regex_search('[0-9]+\.[0-9]+\.[0-9]+') is version(wazuh_agent_target_version, '<=')
+    fail_msg: >-
+      OPNsense's wazuh-agent ({{ wazuh_agent_installed.stdout | trim }}) is newer than the manager
+      ({{ wazuh_agent_target_version }}); upgrade the manager first
+    quiet: true
+  when: wazuh_agent_installed is not skipped
+
+- name: Wazuh agent settings
+  ansible.builtin.include_role:
+    name: opnsense_model
+  vars:
+    opnsense_model_spec:
+      class: OPNsense\WazuhAgent\WazuhAgent
+      fields:
+        general.enabled: "1"
+        general.server_address: "{{ wazuh_agent_manager_address }}"
+        general.agent_name: "{{ wazuh_agent_name }}"
+        general.protocol: tcp
+        general.port: "{{ wazuh_agent_manager_port }}"
+        auth.password: "{{ hostvars[wazuh_agent_manager_host].wazuh_secret_authd_password }}"
+        auth.port: "{{ wazuh_agent_enrollment_port }}"
+      secret: [auth.password]
+    # Same as the GUI "Apply": render the templates, then restart (the plugin has no reconfigure)
+    opnsense_model_reload:
+      - template reload OPNsense/WazuhAgent
+      - wazuh_agent restart
+    # find prints the path only when client.keys exists and is non-empty (enrolled)
+    opnsense_model_verify: find /var/ossec/etc/client.keys -size +0c
+  no_log: "{{ wazuh_agent_no_log }}"
+
+# A model that is already correct is never reloaded, so also cover an agent that stopped
+- name: Read the agent status
+  ansible.builtin.command: configctl wazuh_agent status
+  register: wazuh_agent_status
+  changed_when: false
+  check_mode: false
+
+- name: Restart a stopped agent
+  ansible.builtin.command: configctl wazuh_agent restart
+  changed_when: true
+  when: "'not running' in wazuh_agent_status.stdout"
+
+- name: Wait for the agent to enroll
+  ansible.builtin.stat:
+    path: /var/ossec/etc/client.keys
+  register: wazuh_agent_keys
+  until: wazuh_agent_keys.stat.exists and wazuh_agent_keys.stat.size > 0
+  retries: "{{ wazuh_agent_enroll_retries }}"
+  delay: "{{ wazuh_agent_enroll_delay }}"
+  changed_when: false

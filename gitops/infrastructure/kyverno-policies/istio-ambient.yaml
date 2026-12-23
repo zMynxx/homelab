@@ -1,8 +1,9 @@
 ---
 # Enroll new namespaces in Istio Ambient mesh (mTLS via ztunnel).
 # Excluded: Kubernetes internals, Istio control plane, Cilium, Kyverno (webhook timing),
-# Longhorn (iSCSI/gRPC internal networking), and the Kiali / Hubble UIs (they talk to
-# non-mesh control-plane components and stay out of the mesh, as before their move).
+# Longhorn (iSCSI/gRPC internal networking), the Wazuh agent (plain TCP to the external
+# manager), and the Kiali / Hubble UIs (they talk to non-mesh control-plane components and
+# stay out of the mesh, as before their move).
 # Only acts on CREATE: existing namespaces keep their current enrolment.
 apiVersion: policies.kyverno.io/v1
 kind: MutatingPolicy
@@ -21,7 +22,7 @@ spec:
         !(object.metadata.name in [
           'kube-system', 'kube-public', 'kube-node-lease', 'istio-system',
           'istio-ingress', 'cilium-secrets', 'kyverno', 'longhorn-system',
-          'longhorn-mount', 'kiali', 'hubble'])
+          'longhorn-mount', 'kiali', 'hubble', 'wazuh-agent'])
   mutations:
     - patchType: ApplyConfiguration
       applyConfiguration:

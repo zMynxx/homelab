@@ -146,3 +146,12 @@ lxc_containers:
     memory: 512
     disk: 4             # script default 2 GB; leaves room for the message cache and attachments
     hwaddr: BC:24:11:5E:B2:7C
+
+  - ctid: 119
+    hostname: wazuh
+    description: Wazuh — SIEM/XDR (manager + indexer + dashboard, all-in-one) — community-scripts
+    community_script: wazuh
+    cores: 4
+    memory: 8192        # script default; the indexer (OpenSearch JVM) alone takes ~half
+    disk: 35            # script default; alerts and indices live in /var/lib/wazuh-indexer
+    hwaddr: BC:24:11:01:F8:03

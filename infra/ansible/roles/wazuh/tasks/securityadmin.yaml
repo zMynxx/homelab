@@ -1,0 +1,45 @@
+---
+# Loads one security file into the running indexer (never -cd, so internal_users stay
+# untouched). Inputs: wazuh_sa_type (config|rolesmapping), wazuh_sa_file, wazuh_sa_stamp
+# (changes whenever the file or what it depends on changes).
+- name: "Read the applied-state marker for {{ wazuh_sa_type }}"
+  ansible.builtin.command: "cat {{ wazuh_state_dir }}/securityadmin-{{ wazuh_sa_type }}"
+  register: wazuh_sa_marker
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "Load into the indexer with securityadmin: {{ wazuh_sa_file }}"
+  ansible.builtin.command:
+    argv:
+      - bash
+      - "{{ wazuh_indexer_home }}/plugins/opensearch-security/tools/securityadmin.sh"
+      - -f
+      - "{{ wazuh_indexer_security_dir }}/{{ wazuh_sa_file }}"
+      - -t
+      - "{{ wazuh_sa_type }}"
+      - -icl
+      - -nhnv
+      - -p
+      - "{{ wazuh_indexer_port }}"
+      - -h
+      - "{{ wazuh_indexer_host }}"
+      - -cacert
+      - "{{ wazuh_indexer_certs_dir }}/root-ca.pem"
+      - -cert
+      - "{{ wazuh_indexer_certs_dir }}/admin.pem"
+      - -key
+      - "{{ wazuh_indexer_certs_dir }}/admin-key.pem"
+  environment:
+    JAVA_HOME: "{{ wazuh_indexer_home }}/jdk"
+    OPENSEARCH_CONF_DIR: "{{ wazuh_indexer_conf_dir }}"
+  when: wazuh_sa_marker.stdout | default('') | trim != wazuh_sa_stamp
+  register: wazuh_sa_result
+  changed_when: true
+
+- name: "Record the applied state for {{ wazuh_sa_type }}"
+  ansible.builtin.copy:
+    content: "{{ wazuh_sa_stamp }}"
+    dest: "{{ wazuh_state_dir }}/securityadmin-{{ wazuh_sa_type }}"
+    mode: "0600"
+  when: wazuh_sa_result is changed  # noqa: no-handler

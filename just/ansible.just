@@ -67,6 +67,14 @@ ansible-netbox *ARGS:
 ansible-ntfy *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ntfy.yaml --diff {{ARGS}}
 
+# Configure Wazuh (LXC 119, community-scripts install): SIEM dashboard with Keycloak OIDC, agent enrollment password
+ansible-wazuh *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/wazuh.yaml --diff {{ARGS}}
+
+# Install + enroll the Wazuh agent on pve, every LXC and OPNsense (e.g. just ansible-wazuh-agent --limit zot)
+ansible-wazuh-agent *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/wazuh-agent.yaml --diff {{ARGS}}
+
 # Sync NetBox from the repo (sites, devices, cables, VLANs, prefixes, IPs, LXCs/VMs): repo vars are the source of truth (use --check to preview)
 ansible-netbox-sync *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox-sync.yaml --diff {{ARGS}}

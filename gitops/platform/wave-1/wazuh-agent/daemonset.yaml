@@ -1,0 +1,128 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wazuh-agent
+  labels:
+    app.kubernetes.io/name: wazuh-agent
+    app.kubernetes.io/part-of: wazuh
+    app.kubernetes.io/managed-by: argocd
+automountServiceAccountToken: false
+---
+# Host agent on every node (workers and, via the toleration, the control planes).
+# Follows the Wazuh 4.14 Kubernetes DaemonSet guide: /var/ossec lives on a hostPath so
+# client.keys (enrollment) survives pod restarts, and an init container seeds it from the image.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: wazuh-agent
+  labels:
+    app.kubernetes.io/name: wazuh-agent
+    app.kubernetes.io/part-of: wazuh
+    app.kubernetes.io/managed-by: argocd
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wazuh-agent
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wazuh-agent
+        app.kubernetes.io/part-of: wazuh
+        app.kubernetes.io/managed-by: argocd
+    spec:
+      serviceAccountName: wazuh-agent
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      initContainers:
+        # Copy the image's /var/ossec into the hostPath on every start. It refreshes bin/lib on
+        # image upgrades and restores ossec.conf with its CHANGE_* placeholders (the image's
+        # cont-init substitutes them from the env vars below, so env changes take effect on
+        # restart). Enrollment state (client.keys, rids) is excluded so it survives.
+        - name: seed-ossec-tree
+          image: wazuh/wazuh-agent:4.14.12
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              tar -C /var/ossec -cf - . \
+                | tar -C /agent -xpf - --exclude=./etc/client.keys --exclude='./queue/rids/*'
+              mkdir -p /agent/var/run
+              rm -f /agent/var/run/*.pid /agent/queue/ossec/*.lock
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: ossec-data
+              mountPath: /agent
+      containers:
+        - name: wazuh-agent
+          image: wazuh/wazuh-agent:4.14.12
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WAZUH_MANAGER_SERVER
+              value: "192.168.30.75"
+            - name: WAZUH_MANAGER_PORT
+              value: "1514"
+            - name: WAZUH_REGISTRATION_SERVER
+              value: "192.168.30.75"
+            - name: WAZUH_REGISTRATION_PORT
+              value: "1515"
+            - name: WAZUH_REGISTRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-agent-authd
+                  key: password
+            # Node name keeps the agent name stable, so re-enrollment never duplicates it.
+            - name: WAZUH_AGENT_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # Created by roles/wazuh; its agent.conf adds the pod and audit logs
+            - name: WAZUH_AGENT_GROUP
+              value: "kubernetes"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: true
+            capabilities:
+              add: ["SETGID", "SETUID"]
+          volumeMounts:
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: ossec-data
+              mountPath: /var/ossec
+      volumes:
+        # Talos: pod logs (/var/log/pods, /var/log/containers) and, on control planes, the
+        # kube-apiserver audit log (/var/log/audit/kube/kube-apiserver.log).
+        - name: varlog
+          hostPath:
+            path: /var/log
+            type: Directory
+        # Talos /var is the writable EPHEMERAL partition; it survives reboots, not wipes.
+        - name: ossec-data
+          hostPath:
+            path: /var/lib/wazuh-agent
+            type: DirectoryOrCreate

@@ -32,6 +32,7 @@ spec:
             - kyverno
             - longhorn-system
             - longhorn-mount
+            - wazuh-agent
             - monitoring
             - argocd
             - dragonfly-operator-system
@@ -82,6 +83,7 @@ spec:
             - kyverno
             - longhorn-system
             - longhorn-mount
+            - wazuh-agent
             - monitoring
             - argocd
             - dragonfly-operator-system
@@ -158,6 +160,7 @@ spec:
             - kyverno
             - longhorn-system
             - longhorn-mount
+            - wazuh-agent
             - monitoring
             - argocd
             - dragonfly-operator-system

@@ -1,0 +1,97 @@
+---
+# Wazuh server API RBAC for SSO users. Credentials come from the installer's password file;
+# nothing here is printed.
+- name: Check the installer's password archive exists
+  ansible.builtin.stat:
+    path: "{{ wazuh_install_files_tar }}"
+  register: wazuh_tar_stat
+
+- name: Fail clearly if the password archive is missing
+  ansible.builtin.assert:
+    that: wazuh_tar_stat.stat.exists
+    fail_msg: >-
+      {{ wazuh_install_files_tar }} not found. It is left by `wazuh-install.sh -a` and holds
+      the Wazuh API passwords ({{ wazuh_passwords_member }}); without it the API RBAC rules
+      can't be managed. Restore the file or set wazuh_install_files_tar.
+
+- name: Read the Wazuh API passwords from the installer archive
+  ansible.builtin.command:
+    argv: [tar, -xOf, "{{ wazuh_install_files_tar }}", "{{ wazuh_passwords_member }}"]
+  register: wazuh_passwords_file
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Parse the API users
+  ansible.builtin.set_fact:
+    wazuh_api_credentials: >-
+      {{ dict(wazuh_passwords_file.stdout | regex_findall("api_username:\s*'?([\w.*+?-]+)")
+         | zip(wazuh_passwords_file.stdout | regex_findall("api_password:\s*'?([\w.*+?-]+)"))) }}
+  no_log: true
+
+- name: Check the API admin user was found
+  ansible.builtin.assert:
+    that: wazuh_api_admin_user in wazuh_api_credentials
+    fail_msg: "API user '{{ wazuh_api_admin_user }}' is not in {{ wazuh_passwords_member }}"
+  no_log: true
+
+# The API answers "Wazuh Internal Error" for a while after a (re)start
+- name: Get an API token
+  ansible.builtin.uri:
+    url: "{{ wazuh_api_url }}/security/user/authenticate?raw=true"
+    method: POST
+    url_username: "{{ wazuh_api_admin_user }}"
+    url_password: "{{ wazuh_api_credentials[wazuh_api_admin_user] }}"
+    force_basic_auth: true
+    validate_certs: false
+    return_content: true
+  register: wazuh_api_token
+  until: wazuh_api_token.status == 200 and (wazuh_api_token.content | default('') | length) > 0
+  retries: 20
+  delay: 5
+  check_mode: false
+  no_log: true
+
+- name: Build the API auth header
+  ansible.builtin.set_fact:
+    wazuh_api_headers:
+      Authorization: "Bearer {{ wazuh_api_token.content | trim }}"
+  no_log: true
+
+- name: List API roles, rules and users
+  ansible.builtin.uri:
+    url: "{{ wazuh_api_url }}/security/{{ item }}?limit=500"
+    headers: "{{ wazuh_api_headers }}"
+    validate_certs: false
+    return_content: true
+  loop: [roles, rules, users]
+  register: wazuh_api_lists
+  check_mode: false
+  no_log: true
+
+- name: Index the API lists
+  ansible.builtin.set_fact:
+    wazuh_api_roles: "{{ wazuh_api_lists.results[0].json.data.affected_items }}"
+    wazuh_api_rules: "{{ wazuh_api_lists.results[1].json.data.affected_items }}"
+    wazuh_api_users: "{{ wazuh_api_lists.results[2].json.data.affected_items }}"
+  no_log: true
+
+- name: Ensure the backend-role rules and their role links
+  ansible.builtin.include_tasks: api_rule.yaml
+  loop: "{{ wazuh_api_rbac_rules }}"
+  loop_control:
+    loop_var: wazuh_rule
+    label: "{{ wazuh_rule.name }}"
+
+# The dashboard logs in as wazuh-wui and acts as the SSO user via run_as
+- name: Allow wazuh-wui to run as other users
+  ansible.builtin.uri:
+    url: "{{ wazuh_api_url }}/security/users/{{ (wazuh_api_users | selectattr('username', 'equalto', 'wazuh-wui') | first).id }}/run_as?allow_run_as=true"
+    method: PUT
+    headers: "{{ wazuh_api_headers }}"
+    validate_certs: false
+  changed_when: true
+  no_log: true
+  when:
+    - not ansible_check_mode
+    - wazuh_api_users | selectattr('username', 'equalto', 'wazuh-wui') | selectattr('allow_run_as', 'equalto', false) | list | length > 0

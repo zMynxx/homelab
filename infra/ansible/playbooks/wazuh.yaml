@@ -1,0 +1,7 @@
+---
+# Wazuh in LXC 119 (created by the community script via just ansible-lxc)
+- name: Wazuh SIEM (manager, indexer, dashboard)
+  hosts: wazuh
+  gather_facts: false
+  roles:
+    - wazuh

@@ -1,0 +1,38 @@
+---
+# Wazuh agent for Debian hosts (the Proxmox host and the LXCs) and OPNsense (FreeBSD, via the
+# os-wazuh-agent plugin). Enrolls against the manager in LXC 119 with the shared authd
+# password (inventory/host_vars/wazuh/secrets.sops.yaml). Talos/k8s nodes run the agent as a
+# DaemonSet through GitOps (gitops/platform/wave-1/wazuh-agent) and are not covered here.
+
+# Inventory host of the manager: queried for its version and for the enrollment password
+wazuh_agent_manager_host: wazuh
+# Static address of the manager (DHCP reservation, vars/dhcp.yaml): the agents' `server` address
+wazuh_agent_manager_address: 192.168.30.75
+wazuh_agent_manager_port: 1514      # event channel (tcp)
+wazuh_agent_enrollment_port: 1515   # wazuh-authd
+
+# Agent version to install. Empty = the manager's version: an agent newer than its manager is
+# rejected, so the manager is always upgraded first, then this role re-run to follow it.
+wazuh_agent_version: ""
+# Hold the package so a routine `apt upgrade` (roles/updates) can't move it past the manager
+wazuh_agent_hold: true
+# Debian package revision suffix (wazuh-agent_4.14.1-1_amd64.deb)
+wazuh_agent_package_revision: "1"
+
+# Name shown in the Wazuh dashboard (2-128 chars: alphanumerics, "-", "_", ".")
+wazuh_agent_name: "{{ inventory_hostname }}"
+
+wazuh_agent_repo_uri: https://packages.wazuh.com/4.x/apt/
+wazuh_agent_repo_key: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+
+# LXCs expose their runtime state under /dev/.lxc, which rootcheck flags as a hidden file
+wazuh_agent_rootcheck_ignore:
+  - /dev/.lxc
+
+# How long to wait for the first enrollment (client.keys is written by wazuh-authd's reply)
+wazuh_agent_enroll_retries: 12
+wazuh_agent_enroll_delay: 5
+
+# OPNsense: hide the enrollment password and model values from task output. Set false only
+# to debug a failing plugin configuration.
+wazuh_agent_no_log: true

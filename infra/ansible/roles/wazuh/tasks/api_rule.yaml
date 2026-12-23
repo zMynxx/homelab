@@ -1,0 +1,66 @@
+---
+# Ensures one Wazuh API security rule exists with the wanted body and is linked to its role.
+# Input: wazuh_rule (name, rule, role); wazuh_api_roles / wazuh_api_rules / wazuh_api_headers
+# come from api_rbac.yaml.
+- name: "Look up the rule and role {{ wazuh_rule.name }}"
+  ansible.builtin.set_fact:
+    wazuh_rule_existing: "{{ wazuh_api_rules | selectattr('name', 'equalto', wazuh_rule.name) | list | first | default({}) }}"
+    wazuh_rule_role: "{{ wazuh_api_roles | selectattr('name', 'equalto', wazuh_rule.role) | list | first | default({}) }}"
+
+- name: "Check the API role exists for {{ wazuh_rule.name }}"
+  ansible.builtin.assert:
+    that: wazuh_rule_role.id is defined
+    fail_msg: "Wazuh API role '{{ wazuh_rule.role }}' not found (GET /security/roles)"
+
+- name: "Create rule {{ wazuh_rule.name }}"
+  ansible.builtin.uri:
+    url: "{{ wazuh_api_url }}/security/rules"
+    method: POST
+    headers: "{{ wazuh_api_headers }}"
+    body_format: json
+    body:
+      name: "{{ wazuh_rule.name }}"
+      rule: "{{ wazuh_rule.rule }}"
+    validate_certs: false
+    return_content: true
+  register: wazuh_rule_created
+  no_log: true
+  changed_when: true
+  when:
+    - wazuh_rule_existing.id is not defined
+    - not ansible_check_mode
+
+- name: "Update rule {{ wazuh_rule.name }}"
+  ansible.builtin.uri:
+    url: "{{ wazuh_api_url }}/security/rules/{{ wazuh_rule_existing.id }}"
+    method: PUT
+    headers: "{{ wazuh_api_headers }}"
+    body_format: json
+    body:
+      name: "{{ wazuh_rule.name }}"
+      rule: "{{ wazuh_rule.rule }}"
+    validate_certs: false
+  no_log: true
+  changed_when: true
+  when:
+    - wazuh_rule_existing.id is defined
+    - wazuh_rule_existing.rule != wazuh_rule.rule
+    - not ansible_check_mode
+
+- name: "Settle the id of rule {{ wazuh_rule.name }}"
+  ansible.builtin.set_fact:
+    wazuh_rule_id: "{{ wazuh_rule_existing.id if wazuh_rule_existing.id is defined else wazuh_rule_created.json.data.affected_items[0].id }}"
+    wazuh_rule_linked: "{{ wazuh_rule_role.id in (wazuh_rule_existing.roles | default([])) }}"
+  when: not ansible_check_mode
+
+- name: "Link the role to rule {{ wazuh_rule.name }}"
+  ansible.builtin.uri:
+    url: "{{ wazuh_api_url }}/security/roles/{{ wazuh_rule_role.id }}/rules?rule_ids={{ wazuh_rule_id }}"
+    method: POST
+    headers: "{{ wazuh_api_headers }}"
+    validate_certs: false
+  no_log: true
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - not wazuh_rule_linked
