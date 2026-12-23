@@ -48,8 +48,8 @@ identity_groups:
   # NetBox (native OIDC, roles/netbox): netbox-users get read-only access, netbox-admins superuser
   - {name: netbox-users, members: []}
   - {name: netbox-admins, members: [lior]}
-  # ntfy has no OIDC: oauth2-proxy forward_auth (Caddy sso: true) admits these groups to the web UI
-  # and Defguard gives them VPN access to it.
+  # ntfy has no OIDC and keeps its own users (roles/ntfy); these groups only gate Defguard VPN
+  # access to it (mirrored into Defguard by roles/defguard_config).
   - {name: ntfy-users, members: []}
   - {name: ntfy-admins, members: [lior]}
   # One group gates every media admin UI (Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent) behind

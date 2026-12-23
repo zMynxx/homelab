@@ -140,7 +140,7 @@ lxc_containers:
 
   - ctid: 118
     hostname: ntfy
-    description: ntfy — push notifications (web UI behind oauth2-proxy) — community-scripts
+    description: ntfy — push notifications (ntfy's own users) — community-scripts
     community_script: ntfy
     cores: 1
     memory: 512

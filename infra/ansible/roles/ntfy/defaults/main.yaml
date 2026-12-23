@@ -5,10 +5,13 @@ ntfy_port: 80
 ntfy_config_file: /etc/ntfy/server.yml
 ntfy_cache_dir: /var/cache/ntfy
 ntfy_attachment_dir: "{{ ntfy_cache_dir }}/attachments"
+ntfy_auth_file: /var/lib/ntfy/user.db
 ntfy_external_url: "https://ntfy.{{ homelab_domain }}"
-# No OIDC in ntfy: Caddy's oauth2-proxy forward_auth (vars/routes.yaml sso_groups ntfy-users,
-# ntfy-admins) is the only gate, so ntfy runs without its own auth. Anything that can't follow
-# the Keycloak redirect (curl publishers, Alertmanager, the phone apps) is blocked at Caddy.
+# No OIDC in ntfy and no SSO in front of it: ntfy's own users and access tokens, so the phone
+# apps and publishers (curl, Alertmanager) can authenticate. Anonymous access is denied. Users,
+# ACLs and tokens are managed in ntfy itself (`ntfy user|access|token` in the CT, or the web
+# app for admins), not by Ansible; they live in the auth database.
+ntfy_auth_default_access: deny-all
 ntfy_cache_duration: 12h
 ntfy_attachment_total_size_limit: 1G
 ntfy_attachment_file_size_limit: 15M
