@@ -19,6 +19,17 @@ wazuh_agent_hold: true
 # Debian package revision suffix (wazuh-agent_4.14.1-1_amd64.deb)
 wazuh_agent_package_revision: "1"
 
+# Offline install for hosts with no internet (the Raspberry Pi on VLAN10, which can reach the
+# manager but not packages.wazuh.com): the controller downloads the .deb into
+# wazuh_agent_cache_dir, copies it over and installs it locally, with no apt repository.
+# Set by the opt-in rpi play in playbooks/wazuh-agent.yaml.
+wazuh_agent_offline: false
+wazuh_agent_cache_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.cache/homelab/wazuh"
+# ansible_facts['architecture'] -> Debian architecture in the pool file name
+wazuh_agent_deb_arches:
+  aarch64: arm64
+  x86_64: amd64
+
 # Name shown in the Wazuh dashboard (2-128 chars: alphanumerics, "-", "_", ".")
 wazuh_agent_name: "{{ inventory_hostname }}"
 

@@ -75,6 +75,10 @@ ansible-wazuh *ARGS:
 ansible-wazuh-agent *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/wazuh-agent.yaml --diff {{ARGS}}
 
+# Install + enroll the Wazuh agent on the Raspberry Pi (TinyCA, offline VLAN10): open SSH on the Pi first, close it after
+ansible-wazuh-agent-rpi *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/wazuh-agent.yaml --limit rpi -e wazuh_agent_rpi=true --diff {{ARGS}}
+
 # Sync NetBox from the repo (sites, devices, cables, VLANs, prefixes, IPs, LXCs/VMs): repo vars are the source of truth (use --check to preview)
 ansible-netbox-sync *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox-sync.yaml --diff {{ARGS}}

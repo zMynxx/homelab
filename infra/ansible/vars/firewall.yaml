@@ -156,15 +156,6 @@ firewall_rules:
     destination_net: 192.168.10.37
     destination_port: '8443'
 
-  # Agents in the DMZ (Defguard Edge, LXC 105) report to the Wazuh manager (LXC 119) and enroll
-  # via authd; must precede the DMZ → internal block.
-  - description: Allow DMZ Wazuh agents to the manager
-    interface: opt4
-    protocol: TCP
-    source_net: opt4
-    destination_net: 192.168.30.75
-    destination_port: '1514-1515'
-
   - description: Block guest access to LAN and internal VLANs
     action: block
     interface: opt4

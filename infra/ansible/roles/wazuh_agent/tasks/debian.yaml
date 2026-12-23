@@ -6,41 +6,90 @@
     quiet: true
 
 # python3-debian is needed by deb822_repository, python3-lxml by the xml module below
-- name: Install prerequisites
-  ansible.builtin.apt:
-    name:
-      - ca-certificates
-      - python3-debian
-      - python3-lxml
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
+- name: Install from the Wazuh apt repository
+  when: not wazuh_agent_offline
+  block:
+    - name: Install prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - python3-debian
+          - python3-lxml
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
 
-- name: Add the Wazuh apt repository
-  ansible.builtin.deb822_repository:
-    name: wazuh
-    types: deb
-    uris: "{{ wazuh_agent_repo_uri }}"
-    suites: stable
-    components: main
-    signed_by: "{{ wazuh_agent_repo_key }}"
-    state: present
-  register: wazuh_agent_repo
+    - name: Add the Wazuh apt repository
+      ansible.builtin.deb822_repository:
+        name: wazuh
+        types: deb
+        uris: "{{ wazuh_agent_repo_uri }}"
+        suites: stable
+        components: main
+        signed_by: "{{ wazuh_agent_repo_key }}"
+        state: present
+      register: wazuh_agent_repo
 
-# Must happen before the install below, so a handler would run too late
-- name: Refresh the apt cache after a repository change  # noqa: no-handler
-  ansible.builtin.apt:
-    update_cache: true
-  when: wazuh_agent_repo is changed
+    # Must happen before the install below, so a handler would run too late
+    - name: Refresh the apt cache after a repository change  # noqa: no-handler
+      ansible.builtin.apt:
+        update_cache: true
+      when: wazuh_agent_repo is changed
 
-# Pinned to the manager's version. Held packages need the explicit allow flag to move, so
-# following a manager upgrade is just a re-run of this role.
-- name: Install the Wazuh agent
-  ansible.builtin.apt:
-    name: "wazuh-agent={{ wazuh_agent_target_version }}-{{ wazuh_agent_package_revision }}"
-    state: present
-    allow_change_held_packages: true
-    allow_downgrade: true
+    # Pinned to the manager's version. Held packages need the explicit allow flag to move, so
+    # following a manager upgrade is just a re-run of this role.
+    - name: Install the Wazuh agent
+      ansible.builtin.apt:
+        name: "wazuh-agent={{ wazuh_agent_target_version }}-{{ wazuh_agent_package_revision }}"
+        state: present
+        allow_change_held_packages: true
+        allow_downgrade: true
+
+# Hosts with no internet: the controller downloads the pinned .deb from the Wazuh pool and
+# the host installs it from a local file. The agent's dependencies (libc6, lsb-release,
+# debconf, adduser, procps) ship with Raspberry Pi OS / Debian, so apt needs no network.
+- name: Install from a package downloaded on the controller
+  when: wazuh_agent_offline
+  vars:
+    wazuh_agent_deb_arch: "{{ wazuh_agent_deb_arches[ansible_facts['architecture']] }}"
+    wazuh_agent_deb: >-
+      wazuh-agent_{{ wazuh_agent_target_version }}-{{ wazuh_agent_package_revision }}_{{ wazuh_agent_deb_arch }}.deb
+  block:
+    - name: Create the package cache on the controller
+      ansible.builtin.file:
+        path: "{{ wazuh_agent_cache_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    # Per host, not run_once: the package depends on the host's architecture
+    - name: Download the agent package on the controller
+      ansible.builtin.get_url:
+        url: "{{ wazuh_agent_repo_uri }}pool/main/w/wazuh-agent/{{ wazuh_agent_deb }}"
+        dest: "{{ wazuh_agent_cache_dir }}/{{ wazuh_agent_deb }}"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+
+    - name: Copy the agent package to the host
+      ansible.builtin.copy:
+        src: "{{ wazuh_agent_cache_dir }}/{{ wazuh_agent_deb }}"
+        dest: "/tmp/{{ wazuh_agent_deb }}"
+        mode: "0644"
+
+    - name: Install the Wazuh agent
+      ansible.builtin.apt:
+        deb: "/tmp/{{ wazuh_agent_deb }}"
+        state: present
+        allow_change_held_packages: true
+        allow_downgrade: true
+
+    - name: Remove the copied package
+      ansible.builtin.file:
+        path: "/tmp/{{ wazuh_agent_deb }}"
+        state: absent
 
 - name: Hold the Wazuh agent package
   ansible.builtin.dpkg_selections:
@@ -50,6 +99,7 @@
 # The package ships a placeholder address (MANAGER_IP). Nothing is started by the package, so
 # the config is complete before the first start and enrollment happens on it.
 - name: Configure the manager connection and enrollment
+  when: not wazuh_agent_offline
   community.general.xml:
     path: /var/ossec/etc/ossec.conf
     xpath: "/ossec_config/client/{{ item.xpath }}"
@@ -64,6 +114,31 @@
     - { xpath: enrollment/authorization_pass_path, value: /var/ossec/etc/authd.pass }
   loop_control:
     label: "{{ item.xpath }}"
+  notify: Restart wazuh-agent
+
+# Offline hosts can't install python3-lxml for the xml module, so edit the stock file as text.
+# The package defaults already match port 1514 and tcp.
+- name: Configure the manager connection (offline)
+  when: wazuh_agent_offline
+  ansible.builtin.replace:
+    path: /var/ossec/etc/ossec.conf
+    regexp: '<address>[^<]*</address>'
+    replace: "<address>{{ wazuh_agent_manager_address }}</address>"
+  notify: Restart wazuh-agent
+
+- name: Configure enrollment (offline)
+  when: wazuh_agent_offline
+  ansible.builtin.blockinfile:
+    path: /var/ossec/etc/ossec.conf
+    insertafter: '</server>'
+    marker: "    <!-- {mark} ANSIBLE MANAGED ENROLLMENT -->"
+    block: |2
+          <enrollment>
+            <enabled>yes</enabled>
+            <agent_name>{{ wazuh_agent_name }}</agent_name>
+            <port>{{ wazuh_agent_enrollment_port }}</port>
+            <authorization_pass_path>/var/ossec/etc/authd.pass</authorization_pass_path>
+          </enrollment>
   notify: Restart wazuh-agent
 
 - name: Look for existing rootcheck ignore entries
