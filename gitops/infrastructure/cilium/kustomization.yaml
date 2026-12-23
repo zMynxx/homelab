@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name cilium
     repo: oci://zot.opnsense.internal/quay.io/cilium/charts
-    version: 1.20.5
+    version: 1.20.6
     releaseName: *name
     namespace: kube-system
     valuesFile: values.yaml
