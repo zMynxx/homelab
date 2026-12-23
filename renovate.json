@@ -19,6 +19,15 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\w+: (?<currentValue>\\S+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Container images pinned in Ansible role defaults (e.g. media_images, rendered into compose.yaml.j2)",
+      "managerFilePatterns": ["/^infra/ansible/roles/[^/]+/defaults/[^/]+\\.yaml$/"],
+      "matchStrings": [
+        "(?m)^\\s+[\\w-]+: \"?(?<depName>[\\w.-]+(?:/[\\w.-]+)+):(?<currentValue>[\\w.-]+)\"?\\s*$"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

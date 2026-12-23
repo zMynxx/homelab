@@ -107,7 +107,7 @@ lxc_containers:
     description: Media stack — Docker Compose (gluetun, qBittorrent, *arr, Bazarr+, Seerr) — community-scripts
     community_script: docker
     cores: 2
-    memory: 4096        # qBittorrent + Sonarr/Radarr/Prowlarr + Bazarr+ + FlareSolverr's headless Chromium (~1 GB)
+    memory: 4096        # qBittorrent + Sonarr/Radarr/Prowlarr + Bazarr+ + GoAndBypassCloudflare's Camoufox pool (~800 MB peak)
     disk: 24            # script default 4 GB; images and app configs live here, media on the dpool/media mount
     hwaddr: BC:24:11:E9:65:B8
 

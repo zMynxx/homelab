@@ -34,7 +34,7 @@ media_images:
   prowlarr: lscr.io/linuxserver/prowlarr:3.1.0
   bazarr: ghcr.io/lavx/bazarr:2.8.0
   seerr: ghcr.io/seerr-team/seerr:v3.5.2
-  flaresolverr: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+  goandbypasscloudflare: ghcr.io/athuld/goandbypasscloudflare:3.0.0
 
 # Ports (the host publishes them on the CT's IP, Caddy fronts them: vars/routes.yaml).
 # qBittorrent's is published by gluetun, whose network namespace it shares.
