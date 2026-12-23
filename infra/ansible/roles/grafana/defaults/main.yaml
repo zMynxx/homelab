@@ -29,3 +29,87 @@ grafana_plugins: [victoriametrics-logs-datasource]
 # Both backends are in the cluster, behind Caddy + the Istio ingress (vars/routes.yaml).
 grafana_vm_url: "https://metrics.{{ homelab_domain }}"
 grafana_vl_url: "https://logs.{{ homelab_domain }}"
+# Tempo (traces, OTLP from Istio via the in-cluster otel-collector), behind Caddy + the Istio
+# ingress. Links to VictoriaLogs (logs by trace id) and VictoriaMetrics (service map / span metrics,
+# which need Tempo's metrics-generator: currently off, so those two links stay empty).
+grafana_tempo_url: "https://traces.{{ homelab_domain }}"
+
+# Dashboards: file provider over grafana_dashboards_dir, one Grafana folder per subdirectory,
+# read-only in the UI (allowUiUpdates: false). Edit in git, not in Grafana.
+grafana_dashboards_dir: /var/lib/grafana/dashboards
+# Custom dashboards: every files/dashboards/homelab/*.json lands in the "Homelab" folder
+grafana_dashboards_custom_folder: Homelab
+# Imported from grafana.com, pinned to a revision (immutable) and downloaded by the controller from
+# https://grafana.com/api/dashboards/<id>/revisions/<revision>/download. Per entry:
+#   id, revision  the grafana.com dashboard
+#   folder        Grafana folder (subdirectory of grafana_dashboards_dir)
+#   datasource_map  `${DS_<NAME>}` input placeholder -> provisioned datasource uid (inputs a
+#                 dashboard doesn't declare are ignored; ones it uses are replaced verbatim)
+#   replacements  optional [{from, to}] literal substitutions on the downloaded JSON text, to adapt
+#                 label names to ours (note quotes inside JSON strings appear escaped as \")
+# Verified against our metric names (VictoriaMetrics, 2026-12): 1860 (job integrations/unix, host
+# label), 10229 (job victoriametrics), 24585 (LogsQL only). Skipped: no good Alloy dashboard exists
+# on grafana.com (searched alloy/grafana alloy/agent), and Alloy's own metrics are covered by the
+# alert rules; VictoriaLogs 22084 needs vl_* metrics which nothing scrapes yet (VictoriaLogs is not
+# a scrape target): add a scrape job for victoria-logs :9428/metrics, then uncomment the entry.
+grafana_dashboards_import:
+  # Node Exporter Full: pve, the LXCs and OPNsense (node_exporter via Alloy, host label = name)
+  - id: 1860
+    revision: 46
+    folder: Infrastructure
+    datasource_map: {}
+  # VictoriaMetrics single-node: the in-cluster VictoriaMetrics' own metrics (job victoriametrics)
+  - id: 10229
+    revision: 65
+    folder: Observability
+    datasource_map: {}
+  # VictoriaLogs dataset explorer / ingestion overview (queries VictoriaLogs itself, no metrics)
+  - id: 24585
+    revision: 1
+    folder: Observability
+    datasource_map:
+      DS_VICTORIALOGS: victorialogs
+  # Cilium agent. The dashboard filters on a `pod` label our otel-collector scrape doesn't
+  # produce (cilium-agent series carry `instance`=<node ip>:9962 only), so filter on instance.
+  # Panels backed by metrics Cilium 1.20 doesn't export (L7 policy, kvstore) stay empty.
+  - id: 16611
+    revision: 1
+    folder: Kubernetes
+    datasource_map:
+      DS_PROMETHEUS: victoriametrics
+    replacements:
+      - {from: 'pod=~\"$pod\"', to: 'instance=~\"$pod\"'}
+      - {from: 'label_values(cilium_version, pod)', to: 'label_values(cilium_version, instance)'}
+      - {from: 'by (pod', to: 'by (instance'}
+      - {from: '"allValue": "cilium.*"', to: '"allValue": ".*"'}
+  # VictoriaLogs single-node server metrics (vl_*); not scraped yet, see above.
+  # - id: 22084
+  #   revision: 13
+  #   folder: Observability
+  #   datasource_map:
+  #     DS_PROMETHEUS: victoriametrics
+
+# Alerting -> ntfy. Everything below (contact point, template, policy, rules) is provisioned only
+# when the SOPS var grafana_secret_ntfy_token is set (inventory/host_vars/grafana/secrets.sops.yaml,
+# an ntfy access token with write-only access to grafana_ntfy_topic); otherwise it is skipped.
+# The token reaches Grafana as env NTFY_TOKEN (grafana_env_file) and is expanded in the contact point
+# via $__env{NTFY_TOKEN}, so no provisioning file holds it.
+grafana_ntfy_enabled: "{{ grafana_secret_ntfy_token is defined }}"
+grafana_ntfy_url: "https://ntfy.{{ homelab_domain }}/"
+grafana_ntfy_topic: homelab-alerts
+grafana_alerts_folder: Homelab alerts
+# Rule evaluation interval; the rules themselves live in vars/main.yaml (grafana_alert_rules)
+grafana_alerts_interval: 1m
+# Policy timing (default receiver ntfy, grouped by alertname + host)
+grafana_alerts_group_wait: 30s
+grafana_alerts_group_interval: 5m
+grafana_alerts_repeat_interval: 4h
+# Thresholds the rules in vars/main.yaml use
+grafana_alert_disk_warning_percent: 85
+grafana_alert_disk_critical_percent: 95
+# TinyCA certs are short-lived (hours): warn when a served cert has less than this left
+grafana_alert_cert_expiry_seconds: 21600
+# The in-cluster otel-collector keeps resource attributes as labels (k8s_namespace_name,
+# k8s_pod_name, ... via resource_to_telemetry_conversion). Set false to pause the
+# container-restart rule if they're ever lost: then all containers share one k8s_* series
+grafana_alert_k8s_labels: true

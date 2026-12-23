@@ -14,6 +14,7 @@
   ansible.builtin.set_fact:
     caddy_route_stale: >-
       {{ caddy_route_managed.files | map(attribute='path')
+         | reject('equalto', caddy_route_metrics_file)
          | reject('in', caddy_routes | map(attribute='host')
                         | map('regex_replace', '^(.*)$', caddy_route_conf_dir ~ '/\1.conf') | list)
          | list }}

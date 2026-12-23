@@ -1,0 +1,17 @@
+# {{ ansible_managed }} (roles/alloy)
+# blackbox_exporter modules for prometheus.exporter.blackbox (alloy_blackbox)
+modules:
+  # Up = Caddy answered with anything below 500. SSO routes answer 302/401/403 to a client
+  # without a session and the apps have their own 404s, so only 5xx (502/503/504 from Caddy
+  # when the upstream is down), TLS errors, timeouts and connection failures count as down.
+  http_not_5xx:
+    prober: http
+    timeout: {{ alloy_blackbox_timeout }}
+    http:
+      method: GET
+      no_follow_redirects: true
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      valid_status_codes: {{ range(100, 500) | list | to_json }}
+      tls_config:
+        ca_file: {{ alloy_ca_file }}

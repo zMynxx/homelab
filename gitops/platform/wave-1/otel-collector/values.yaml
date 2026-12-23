@@ -17,7 +17,8 @@ clusterRole:
   create: true
   rules:
     - apiGroups: [""]
-      resources: [nodes, nodes/metrics, nodes/proxy, nodes/spec, services, endpoints, pods, pods/status,
+      # nodes/stats: kubelet /stats/summary (kubeletstats receiver); nodes/metrics alone gets a 403
+      resources: [nodes, nodes/metrics, nodes/stats, nodes/proxy, nodes/spec, services, endpoints, pods, pods/status,
                   events, namespaces, namespaces/status, persistentvolumes, persistentvolumeclaims,
                   replicationcontrollers, replicationcontrollers/status, resourcequotas]
       verbs: [get, list, watch]
@@ -53,6 +54,13 @@ resources:
   limits:
     cpu: 1000m
     memory: 1Gi
+
+# Daemonset mode renders no Service by default. Istio's Envoy proxies (ingress gateway) send
+# spans to opentelemetry-collector.monitoring:4317 (istiod meshConfig otel-tracing provider).
+# The chart defaults internalTrafficPolicy to Local for daemonsets: spans go to the collector
+# on the sender's own node.
+service:
+  enabled: true
 
 # Expose OTLP ports for Istio traces
 ports:
@@ -257,11 +265,31 @@ config:
           value: turingpi
           action: upsert
 
+    # Runs after k8sattributes (which needs k8s.pod.uid). Drops resource attributes that would
+    # become high-churn or useless labels once promoted: uids, container.id, pod start time,
+    # host.*, os.*.
+    transform/drop_resource_noise:
+      metric_statements:
+        - context: resource
+          statements:
+            - 'delete_matching_keys(attributes, "^(host\\..*|os\\..*|container\\.id|k8s\\.pod\\.start_time|.*\\.uid)$")'
+
   exporters:
+    # Scraped metrics (prometheus receiver): job/instance labels are enough, no resource labels.
     prometheusremotewrite:
       endpoint: http://victoria-metrics-single-server.monitoring.svc.cluster.local:8428/api/v1/write
       tls:
         insecure: true
+
+    # OTLP/kubeletstats/k8s_cluster metrics carry their identity (k8s.namespace.name, k8s.pod.name,
+    # ...) in resource attributes, which PRW drops unless promoted to labels
+    # (k8s.node.name -> k8s_node_name, ...).
+    prometheusremotewrite/resource:
+      endpoint: http://victoria-metrics-single-server.monitoring.svc.cluster.local:8428/api/v1/write
+      tls:
+        insecure: true
+      resource_to_telemetry_conversion:
+        enabled: true
 
     otlphttp/victorialogs:
       endpoint: http://victoria-logs-single-server.monitoring.svc.cluster.local:9428/insert/opentelemetry
@@ -277,8 +305,14 @@ config:
     # The list replaces the chart's default, so health_check (the probes) stays listed
     extensions: [health_check, k8s_leader_elector]
     pipelines:
+      # Resource attributes promoted to labels
       metrics:
-        receivers: [otlp, kubeletstats, k8s_cluster, prometheus]
+        receivers: [otlp, kubeletstats, k8s_cluster]
+        processors: [memory_limiter, k8sattributes, resource, transform/drop_resource_noise, batch]
+        exporters: [prometheusremotewrite/resource]
+
+      metrics/scrape:
+        receivers: [prometheus]
         processors: [memory_limiter, k8sattributes, resource, batch]
         exporters: [prometheusremotewrite]
 

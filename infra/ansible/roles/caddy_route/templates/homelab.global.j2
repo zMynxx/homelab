@@ -12,3 +12,10 @@
 #   Net effect: every site is still issued by the internal CA.
 #
 # The ACME issuer is therefore set per site — see templates/site.conf.j2.
+
+# HTTP metrics (caddy_http_*): request/response duration histograms per site, labelled
+# host=<site>. The admin API (unix socket on OPNsense) is not reachable for Alloy, so the
+# series are scraped from the loopback site in templates/metrics.conf.j2.
+metrics {
+	per_host
+}

@@ -1,0 +1,57 @@
+---
+# Unified alerting provisioned from files: ntfy contact point + payload template, the root
+# notification policy and the rules (vars/main.yaml). All of it needs the ntfy token.
+- name: Explain why alerting is not provisioned
+  ansible.builtin.debug:
+    msg: >-
+      Skipping alerting (contact point, template, policy, rules): grafana_secret_ntfy_token is not
+      set. Create a write-only ntfy user + token for the topic {{ grafana_ntfy_topic }}, then store it with
+      `SOPS_AGE_KEY_FILE=../../key.txt.secret sops set inventory/host_vars/grafana/secrets.sops.yaml
+      '["grafana_secret_ntfy_token"]' '"tk_..."'` and re-run playbooks/grafana.yaml.
+  when: not (grafana_ntfy_enabled | bool)
+
+- name: Provision the alerting files
+  when: grafana_ntfy_enabled | bool
+  block:
+    - name: Create the alerting provisioning directory
+      ansible.builtin.file:
+        path: /etc/grafana/provisioning/alerting
+        state: directory
+        mode: "0755"
+
+    # No secrets in any of these: the token is expanded from the NTFY_TOKEN env var
+    - name: Provision the ntfy contact point
+      ansible.builtin.template:
+        src: alerting-contact-points.yaml.j2
+        dest: /etc/grafana/provisioning/alerting/contact-points.yaml
+        owner: root
+        group: grafana
+        mode: "0640"
+      notify: Restart grafana-server
+
+    - name: Provision the ntfy notification template
+      ansible.builtin.copy:
+        src: alerting/ntfy-template.yaml
+        dest: /etc/grafana/provisioning/alerting/ntfy-template.yaml
+        owner: root
+        group: grafana
+        mode: "0640"
+      notify: Restart grafana-server
+
+    - name: Provision the notification policy
+      ansible.builtin.template:
+        src: alerting-policies.yaml.j2
+        dest: /etc/grafana/provisioning/alerting/policies.yaml
+        owner: root
+        group: grafana
+        mode: "0640"
+      notify: Restart grafana-server
+
+    - name: Provision the alert rules
+      ansible.builtin.template:
+        src: alerting-rules.yaml.j2
+        dest: /etc/grafana/provisioning/alerting/rules.yaml
+        owner: root
+        group: grafana
+        mode: "0640"
+      notify: Restart grafana-server

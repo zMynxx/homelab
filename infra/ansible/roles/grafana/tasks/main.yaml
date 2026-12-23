@@ -8,6 +8,7 @@
     mode: "0644"
   notify: Update CA certificates
 
+# NTFY_TOKEN is referenced by the alerting contact point as $__env{NTFY_TOKEN}
 - name: Write the secrets env file
   ansible.builtin.copy:
     dest: "{{ grafana_env_file }}"
@@ -16,6 +17,9 @@
     mode: "0600"
     content: |
       GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET={{ grafana_oidc_client_secret }}
+      {% if grafana_ntfy_enabled | bool %}
+      NTFY_TOKEN={{ grafana_secret_ntfy_token }}
+      {% endif %}
   no_log: true
   diff: false
   notify: Restart grafana-server
@@ -62,6 +66,12 @@
     group: grafana
     mode: "0640"
   notify: Restart grafana-server
+
+- name: Provision the dashboards
+  ansible.builtin.import_tasks: dashboards.yaml
+
+- name: Provision alerting
+  ansible.builtin.import_tasks: alerting.yaml
 
 - name: Start grafana-server
   ansible.builtin.systemd_service:

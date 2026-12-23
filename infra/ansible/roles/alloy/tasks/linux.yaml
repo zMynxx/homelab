@@ -46,6 +46,16 @@
     mode: "0644"
   notify: Restart alloy
 
+- name: Write the blackbox_exporter modules
+  ansible.builtin.template:
+    src: blackbox.yaml.j2
+    dest: "{{ alloy_blackbox_config }}"
+    owner: root
+    group: alloy
+    mode: "0640"
+  when: alloy_blackbox
+  notify: Restart alloy
+
 - name: Write config.alloy
   ansible.builtin.template:
     src: config.alloy.j2

@@ -1,0 +1,9 @@
+{#- Downloaded grafana.com dashboard with its ${DS_*} inputs resolved to our datasource uids -#}
+{%- set ns = namespace(text=item.content) -%}
+{%- for input, uid in item.item.datasource_map.items() -%}
+{%- set ns.text = ns.text | replace('${' ~ input ~ '}', uid) -%}
+{%- endfor -%}
+{%- for r in item.item.replacements | default([]) -%}
+{%- set ns.text = ns.text | replace(r.from, r.to) -%}
+{%- endfor -%}
+{{ ns.text }}

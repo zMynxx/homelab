@@ -2,6 +2,9 @@
 # Pinned to turingpi-3 via affinity preference.
 # Accepts OTLP/JSON from OTel Collector on :9428.
 # Exposes Loki-compatible query API for Grafana.
+#
+# 14d / 18GiB cap on the 20Gi PVC, part of the 50 GiB observability budget
+# (VM 20 + VL 20 + Tempo 10). Whichever limit is hit first deletes the oldest data.
 
 server:
   persistentVolume:
@@ -9,7 +12,7 @@ server:
     storageClass: longhorn
     size: 20Gi
 
-  retentionPeriod: "7d"
+  retentionPeriod: "14d"
 
   resources:
     requests:
@@ -31,4 +34,4 @@ server:
                   - heavy
 
   extraArgs:
-    retention.maxDiskSpaceUsageBytes: "15GiB"
+    retention.maxDiskSpaceUsageBytes: "18GiB"

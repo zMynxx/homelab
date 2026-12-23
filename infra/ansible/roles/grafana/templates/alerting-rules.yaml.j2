@@ -1,0 +1,77 @@
+# {{ ansible_managed }} (roles/grafana)
+# Rules from vars/main.yaml: A = instant PromQL on VictoriaMetrics, B = reduce(last, drop
+# NaN/null), C = threshold. No data keeps a rule Normal; query errors alert (DatasourceError).
+# Annotations are not env-interpolated by Grafana, so `$labels`/`$values` need no escaping here.
+apiVersion: 1
+groups:
+{% for group, rules in grafana_alert_rules | groupby('group') %}
+  - orgId: 1
+    name: {{ group }}
+    folder: {{ grafana_alerts_folder }}
+    interval: {{ grafana_alerts_interval }}
+    rules:
+{% for rule in rules %}
+      - uid: {{ rule.uid }}
+        title: {{ rule.title | to_json }}
+        condition: C
+        for: {{ rule.for }}
+        noDataState: {{ rule.no_data | default('OK') }}
+        execErrState: Error
+        isPaused: {{ (rule.paused | default(false) | bool) | to_json }}
+        labels:
+          severity: {{ rule.severity }}
+        annotations:
+          summary: {{ rule.summary | replace('[[', '{{') | replace(']]', '}}') | to_json }}
+          description: {{ rule.description | replace('[[', '{{') | replace(']]', '}}') | to_json }}
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: victoriametrics
+            model:
+              datasource:
+                type: prometheus
+                uid: victoriametrics
+              editorMode: code
+              expr: {{ (rule.expr | trim | regex_replace('\s+', ' ')) | to_json }}
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              conditions:
+                - type: query
+                  evaluator:
+                    type: {{ rule.condition.type }}
+                    params: {{ rule.condition.params | map('float') | list | to_json }}
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    type: last
+                    params: []
+              refId: C
+{% endfor %}
+{% endfor %}

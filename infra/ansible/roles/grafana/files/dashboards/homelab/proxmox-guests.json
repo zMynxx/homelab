@@ -1,0 +1,3425 @@
+{
+  "uid": "proxmox-guests",
+  "title": "Proxmox Guests",
+  "description": "CPU, memory, disk and network for every LXC container and VM on pve (cAdvisor cgroups), plus the host itself.",
+  "tags": [
+    "homelab"
+  ],
+  "editable": false,
+  "schemaVersion": 41,
+  "version": 1,
+  "timezone": "browser",
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "pve host",
+      "id": 1,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "CPU",
+      "description": "Busy CPU on the Proxmox host. Red from 90%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{job=\"integrations/unix\",host=\"pve\",mode=\"idle\"}[$__rate_interval])))",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 80
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Memory available",
+      "description": "Available memory share. Red under 10%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "100 * node_memory_MemAvailable_bytes{job=\"integrations/unix\",host=\"pve\"} / node_memory_MemTotal_bytes{job=\"integrations/unix\",host=\"pve\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "green",
+                "value": 20
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Load (1m)",
+      "description": "One-minute load average.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "node_load1{job=\"integrations/unix\",host=\"pve\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Uptime",
+      "description": "Time since the host last booted.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "time() - node_boot_time_seconds{job=\"integrations/unix\",host=\"pve\"}",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Root disk used",
+      "description": "Used share of the pve root filesystem. Amber from 85%, red from 95%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "100 * (1 - node_filesystem_avail_bytes{job=\"integrations/unix\",host=\"pve\",mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"integrations/unix\",host=\"pve\",mountpoint=\"/\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 85
+              },
+              {
+                "color": "red",
+                "value": 95
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "dpool used",
+      "description": "Used share of the dpool ZFS pool. Amber from 85%, red from 95%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "100 * (1 - node_filesystem_avail_bytes{job=\"integrations/unix\",host=\"pve\",mountpoint=\"/dpool\"} / node_filesystem_size_bytes{job=\"integrations/unix\",host=\"pve\",mountpoint=\"/dpool\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 85
+              },
+              {
+                "color": "red",
+                "value": 95
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      }
+    },
+    {
+      "type": "row",
+      "title": "Guests now",
+      "id": 8,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "bargauge",
+      "title": "CPU now",
+      "description": "Cores used by each guest right now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (id) (rate(container_cpu_usage_seconds_total{job=\"integrations/cadvisor\",id=~\"/lxc/[0-9]+|/qemu\\\\.slice/[0-9]+\\\\.scope\"}[$__rate_interval]))",
+          "legendFormat": "{{id}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/102"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/103"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/104"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/105"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/106"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/107"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/108"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/109"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/113"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/114"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/115"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/116"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/117"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/118"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/120"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/110.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/111.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/112.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "namePlacement": "left",
+        "minVizHeight": 16
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 8,
+        "h": 10
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "Memory now",
+      "description": "Working-set memory of each guest right now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (id) (container_memory_working_set_bytes{job=\"integrations/cadvisor\",id=~\"/lxc/[0-9]+|/qemu\\\\.slice/[0-9]+\\\\.scope\"})",
+          "legendFormat": "{{id}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/102"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/103"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/104"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/105"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/106"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/107"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/108"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/109"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/113"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/114"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/115"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/116"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/117"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/118"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/120"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/110.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/111.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/112.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "namePlacement": "left",
+        "minVizHeight": 16
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 8,
+        "y": 6,
+        "w": 8,
+        "h": 10
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "Network now",
+      "description": "Traffic in plus out of each guest, measured on its host-side veth/tap interface (cAdvisor only sees the host's own interfaces).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (device) (rate(node_network_receive_bytes_total{job=\"integrations/unix\",host=\"pve\",device=~\"(veth|tap)[0-9]+i[0-9]+\"}[$__rate_interval]) + rate(node_network_transmit_bytes_total{job=\"integrations/unix\",host=\"pve\",device=~\"(veth|tap)[0-9]+i[0-9]+\"}[$__rate_interval]))",
+          "legendFormat": "{{device}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth102i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth103i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth104i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth105i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth106i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth107i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth108i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth109i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth113i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth114i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth115i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth116i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth117i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth118i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth120i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap110i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap111i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap112i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "valueMode": "color",
+        "showUnfilled": true,
+        "namePlacement": "left",
+        "minVizHeight": 16
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 8,
+        "h": 10
+      }
+    },
+    {
+      "type": "row",
+      "title": "Guests over time",
+      "id": 12,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU per guest",
+      "description": "CPU cores consumed per container or VM (1 = one full core).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (id) (rate(container_cpu_usage_seconds_total{job=\"integrations/cadvisor\",id=~\"/lxc/[0-9]+|/qemu\\\\.slice/[0-9]+\\\\.scope\"}[$__rate_interval]))",
+          "legendFormat": "{{id}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "smooth",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/102"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/103"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/104"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/105"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/106"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/107"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/108"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/109"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/113"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/114"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/115"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/116"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/117"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/118"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/120"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/110.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/111.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/112.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 13,
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Memory per guest",
+      "description": "Working-set memory per guest (what the kernel can't easily reclaim).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (id) (container_memory_working_set_bytes{job=\"integrations/cadvisor\",id=~\"/lxc/[0-9]+|/qemu\\\\.slice/[0-9]+\\\\.scope\"})",
+          "legendFormat": "{{id}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "smooth",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/102"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/103"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/104"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/105"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/106"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/107"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/108"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/109"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/113"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/114"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/115"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/116"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/117"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/118"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/120"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/110.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/111.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/112.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk read",
+      "description": "Disk read throughput per guest.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (id) (rate(container_fs_reads_bytes_total{job=\"integrations/cadvisor\",id=~\"/lxc/[0-9]+|/qemu\\\\.slice/[0-9]+\\\\.scope\"}[$__rate_interval]))",
+          "legendFormat": "{{id}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "smooth",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/102"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/103"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/104"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/105"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/106"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/107"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/108"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/109"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/113"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/114"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/115"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/116"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/117"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/118"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/120"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/110.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/111.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/112.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 15,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk write",
+      "description": "Disk write throughput per guest.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (id) (rate(container_fs_writes_bytes_total{job=\"integrations/cadvisor\",id=~\"/lxc/[0-9]+|/qemu\\\\.slice/[0-9]+\\\\.scope\"}[$__rate_interval]))",
+          "legendFormat": "{{id}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "smooth",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/102"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/103"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/104"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/105"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/106"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/107"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/108"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/109"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/113"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/114"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/115"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/116"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/117"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/118"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/lxc/120"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/110.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/111.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "/qemu.slice/112.scope"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 16,
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Network in",
+      "description": "Traffic into each guest (host-side veth/tap transmit).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (device) (rate(node_network_transmit_bytes_total{job=\"integrations/unix\",host=\"pve\",device=~\"(veth|tap)[0-9]+i[0-9]+\"}[$__rate_interval]))",
+          "legendFormat": "{{device}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "smooth",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth102i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth103i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth104i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth105i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth106i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth107i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth108i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth109i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth113i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth114i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth115i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth116i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth117i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth118i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth120i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap110i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap111i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap112i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 17,
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Network out",
+      "description": "Traffic out of each guest (host-side veth/tap receive).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "expr": "sum by (device) (rate(node_network_receive_bytes_total{job=\"integrations/unix\",host=\"pve\",device=~\"(veth|tap)[0-9]+i[0-9]+\"}[$__rate_interval]))",
+          "legendFormat": "{{device}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "smooth",
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth102i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "oauth2-proxy (102)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth103i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "zot (103)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth104i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard (104)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth105i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "defguard-edge (105)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth106i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "teleport (106)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth107i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore (107)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth108i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "homarr (108)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth109i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "lldap (109)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth113i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "keycloak (113)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth114i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "media (114)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth115i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "jellyfin (115)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth116i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "semaphore-runner (116)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth117i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "netbox (117)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth118i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ntfy (118)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "veth120i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "grafana (120)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap110i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-1 (110)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap111i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-2 (111)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tap112i0"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "talos-cp-3 (112)"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 18,
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "pve host detail",
+      "id": 19,
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "CPU by mode",
+          "description": "Where host CPU time goes.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "victoriametrics"
+              },
+              "expr": "100 * sum by (mode) (rate(node_cpu_seconds_total{job=\"integrations/unix\",host=\"pve\",mode!=\"idle\"}[$__rate_interval])) / count(count by (cpu) (node_cpu_seconds_total{job=\"integrations/unix\",host=\"pve\"}))",
+              "legendFormat": "{{mode}}",
+              "refId": "A",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 1,
+                "fillOpacity": 25,
+                "showPoints": "never",
+                "spanNulls": true,
+                "lineInterpolation": "smooth",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 20,
+          "gridPos": {
+            "x": 0,
+            "y": 43,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Memory",
+          "description": "Host memory total, available and used.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "victoriametrics"
+              },
+              "expr": "node_memory_MemTotal_bytes{job=\"integrations/unix\",host=\"pve\"}",
+              "legendFormat": "total",
+              "refId": "A",
+              "instant": false,
+              "range": true
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "victoriametrics"
+              },
+              "expr": "node_memory_MemAvailable_bytes{job=\"integrations/unix\",host=\"pve\"}",
+              "legendFormat": "available",
+              "refId": "B",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 1,
+                "fillOpacity": 8,
+                "showPoints": "never",
+                "spanNulls": true,
+                "lineInterpolation": "smooth",
+                "stacking": {
+                  "mode": "none",
+                  "group": "A"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 21,
+          "gridPos": {
+            "x": 12,
+            "y": 43,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Network per interface",
+          "description": "Host receive (positive) and transmit (negative) on physical NICs and bridges.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "victoriametrics"
+              },
+              "expr": "sum by (device) (rate(node_network_receive_bytes_total{job=\"integrations/unix\",host=\"pve\",device=~\"enp.*|vmbr.*|bond.*\"}[$__rate_interval]))",
+              "legendFormat": "{{device}} in",
+              "refId": "A",
+              "instant": false,
+              "range": true
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "victoriametrics"
+              },
+              "expr": "-sum by (device) (rate(node_network_transmit_bytes_total{job=\"integrations/unix\",host=\"pve\",device=~\"enp.*|vmbr.*|bond.*\"}[$__rate_interval]))",
+              "legendFormat": "{{device}} out",
+              "refId": "B",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 1,
+                "fillOpacity": 8,
+                "showPoints": "never",
+                "spanNulls": true,
+                "lineInterpolation": "smooth",
+                "stacking": {
+                  "mode": "none",
+                  "group": "A"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 22,
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 12,
+            "h": 8
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Disk busy",
+          "description": "Share of time each disk spent doing I/O.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "victoriametrics"
+              },
+              "expr": "100 * rate(node_disk_io_time_seconds_total{job=\"integrations/unix\",host=\"pve\",device=~\"sd.*|nvme.*\"}[$__rate_interval])",
+              "legendFormat": "{{device}}",
+              "refId": "A",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 1,
+                "fillOpacity": 8,
+                "showPoints": "never",
+                "spanNulls": true,
+                "lineInterpolation": "smooth",
+                "stacking": {
+                  "mode": "none",
+                  "group": "A"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  }
+                ]
+              },
+              "color": {
+                "mode": "palette-classic"
+              },
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "id": 23,
+          "gridPos": {
+            "x": 12,
+            "y": 51,
+            "w": 12,
+            "h": 8
+          }
+        }
+      ]
+    }
+  ]
+}

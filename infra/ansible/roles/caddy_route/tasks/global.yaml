@@ -1,7 +1,8 @@
 ---
 # Manages caddy.d/homelab.global: TinyCA as the explicit issuer for every site.
 # (`acme_ca` alone leaves an issuer-less policy for *.internal names, which Caddy
-# then serves from its internal "Caddy Local Authority".)
+# then serves from its internal "Caddy Local Authority".) The same file enables the HTTP
+# metrics; the loopback site that exposes them (caddy.d/homelab-metrics.conf) goes with it.
 - name: Check TinyCA ACME directory from OPNsense
   ansible.builtin.uri:
     url: "{{ stepca_url }}/acme/acme/directory"
@@ -46,17 +47,32 @@
       register: caddy_route_global
       notify: Reload Caddy
 
+    # Loopback /metrics site for Alloy; the admin API is a unix socket. Not a route, so
+    # prune.yaml leaves it alone.
+    - name: Render the Caddy metrics site
+      ansible.builtin.template:
+        src: metrics.conf.j2
+        dest: "{{ caddy_route_metrics_file }}"
+        owner: root
+        group: wheel
+        mode: "0644"
+        backup: true
+      register: caddy_route_metrics
+      notify: Reload Caddy
+
     # Not a handler: must run inside this block so a failure triggers the rollback
     - name: Validate full Caddy config  # noqa: no-handler
       ansible.builtin.command: caddy validate --config {{ caddy_route_caddyfile }} --adapter caddyfile
       changed_when: false
-      when: caddy_route_global is changed
+      when: caddy_route_global is changed or caddy_route_metrics is changed
 
-    - name: Remove global backup after successful validation
+    - name: Remove backups after successful validation
       ansible.builtin.file:
-        path: "{{ caddy_route_global.backup_file }}"
+        path: "{{ item }}"
         state: absent
-      when: caddy_route_global.backup_file is defined
+      loop: >-
+        {{ [caddy_route_global.backup_file | default(none), caddy_route_metrics.backup_file | default(none)]
+           | select | list }}
   rescue:
     - name: Restore previous homelab.global
       ansible.builtin.copy:
@@ -65,6 +81,23 @@
         remote_src: true
         mode: "0644"
       when: caddy_route_global.backup_file is defined
+
+    - name: Restore previous Caddy metrics site
+      ansible.builtin.copy:
+        src: "{{ caddy_route_metrics.backup_file }}"
+        dest: "{{ caddy_route_metrics_file }}"
+        remote_src: true
+        mode: "0644"
+      when: caddy_route_metrics.backup_file is defined
+
+    - name: Remove invalid new Caddy metrics site
+      ansible.builtin.file:
+        path: "{{ caddy_route_metrics_file }}"
+        state: absent
+      when:
+        - caddy_route_metrics is defined
+        - caddy_route_metrics is changed
+        - caddy_route_metrics.backup_file is not defined
 
     - name: Fail after rollback
       ansible.builtin.fail:

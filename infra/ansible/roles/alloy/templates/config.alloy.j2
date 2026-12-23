@@ -1,6 +1,7 @@
 // {{ ansible_managed }} (roles/alloy)
 // Host metrics -> VictoriaMetrics, logs -> VictoriaLogs. host="{{ alloy_host_label }}"
-// Metric jobs come from the exporters: integrations/unix, integrations/cadvisor, integrations/self
+// Metric jobs come from the exporters: integrations/unix, integrations/cadvisor, integrations/self,
+// integrations/blackbox (route probes) and caddy (OPNsense)
 
 // ── Metrics ──────────────────────────────────────────────────────────────────
 prometheus.exporter.unix "host" {
@@ -37,6 +38,79 @@ prometheus.scrape "alloy" {
   forward_to      = [prometheus.relabel.host.receiver]
 }
 
+{% if alloy_caddy_metrics %}
+// Caddy HTTP metrics (per_host) from the loopback site of roles/caddy_route. Only the request
+// latency/count series and Caddy's process basics are kept: the size histograms and the Go
+// runtime internals are most of the series and nothing reads them.
+prometheus.scrape "caddy" {
+  targets         = [{"__address__" = "{{ alloy_caddy_metrics_address }}", "job" = "caddy"}]
+  scrape_interval = "{{ alloy_scrape_interval }}"
+  forward_to      = [prometheus.relabel.caddy.receiver]
+}
+
+prometheus.relabel "caddy" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|scrape_duration_seconds|caddy_.+|process_.+|go_goroutines"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__name__"]
+    regex         = "caddy_http_(request|response)_size_bytes.*"
+    action        = "drop"
+  }
+  // The scrape's own requests to the metrics site
+  rule {
+    source_labels = ["host"]
+    regex         = "127\\.0\\.0\\.1.*"
+    action        = "drop"
+  }
+  // Caddy's per-site label is `host`, which is the agent's host label everywhere else
+  rule {
+    source_labels = ["host"]
+    regex         = "(.+)"
+    target_label  = "site"
+  }
+  rule {
+    regex  = "host"
+    action = "labeldrop"
+  }
+  forward_to = [prometheus.relabel.host.receiver]
+}
+
+{% endif %}
+{% if alloy_blackbox %}
+// Uptime of every Caddy route, probed through Caddy from this host (modules: {{ alloy_blackbox_config }})
+prometheus.exporter.blackbox "routes" {
+  config_file = "{{ alloy_blackbox_config }}"
+{% for route in caddy_routes if route.state | default('present') == 'present' %}
+
+  target {
+    name    = "{{ route.host }}"
+    address = "https://{{ route.host }}.{{ homelab_domain }}/"
+    module  = "http_not_5xx"
+    labels  = {"route" = "{{ route.host }}"}
+  }
+{% endfor %}
+}
+
+// The exporter sets job to the target name; one job for all probes instead
+discovery.relabel "blackbox" {
+  targets = prometheus.exporter.blackbox.routes.targets
+  rule {
+    target_label = "job"
+    replacement  = "integrations/blackbox"
+  }
+}
+
+prometheus.scrape "blackbox" {
+  targets         = discovery.relabel.blackbox.output
+  scrape_interval = "{{ alloy_blackbox_interval }}"
+  scrape_timeout  = "{{ alloy_blackbox_scrape_timeout }}"
+  forward_to      = [prometheus.relabel.host.receiver]
+}
+
+{% endif %}
 prometheus.relabel "host" {
   rule {
     target_label = "instance"

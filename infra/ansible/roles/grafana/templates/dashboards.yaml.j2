@@ -1,0 +1,15 @@
+# {{ ansible_managed }} (roles/grafana)
+# One folder per subdirectory of {{ grafana_dashboards_dir }}: imported grafana.com dashboards
+# (grafana_dashboards_import) and the custom ones from files/dashboards/homelab (folder
+# "{{ grafana_dashboards_custom_folder }}"). Provisioned dashboards are read-only in the UI.
+apiVersion: 1
+providers:
+  - name: homelab
+    orgId: 1
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: {{ grafana_dashboards_dir }}
+      foldersFromFilesStructure: true
