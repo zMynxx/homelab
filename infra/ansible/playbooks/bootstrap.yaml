@@ -21,7 +21,11 @@
   become: "{{ (bootstrap_user | default('root')) != 'root' }}"
   roles:
     - admin_user
-    - step_cli
+    # The TinyCA Pi (stepca) has no internet (management VLAN) and already runs step: trust only
+    - role: step_cli
+      when: "'stepca' not in group_names"
+    - role: ca_trust
+      when: "'stepca' in group_names"
   post_tasks:
     - name: Capture target address for the delegated check
       ansible.builtin.set_fact:
