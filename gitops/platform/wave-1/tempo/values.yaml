@@ -1,6 +1,10 @@
 # Grafana Tempo - monolithic mode
 # Receives traces via OTLP from OTel Collector.
 # Pinned to turingpi-3 via affinity preference.
+#
+# 14d / 10Gi PVC, part of the 50 GiB observability budget (VM 20 + VL 20 + Tempo 10).
+# Tempo has no disk-size cap (only time-based block retention), so the PVC size is the
+# hard limit: if traces outgrow 10Gi, lower the Istio sampling percentage or retention.
 
 tempo:
   storage:
@@ -11,7 +15,7 @@ tempo:
       wal:
         path: /var/tempo/wal
 
-  retention: 168h  # 7 days
+  retention: 336h  # 14 days (compactor block_retention)
 
   resources:
     requests:

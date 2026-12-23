@@ -1,0 +1,10 @@
+# {{ ansible_managed }} (roles/grafana)
+# Root notification policy: everything goes to ntfy, grouped per alert name and host.
+apiVersion: 1
+policies:
+  - orgId: 1
+    receiver: ntfy
+    group_by: [alertname, host]
+    group_wait: {{ grafana_alerts_group_wait }}
+    group_interval: {{ grafana_alerts_group_interval }}
+    repeat_interval: {{ grafana_alerts_repeat_interval }}

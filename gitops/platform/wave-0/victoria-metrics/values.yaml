@@ -1,6 +1,9 @@
 # VictoriaMetrics single-node
 # Pinned to turingpi-3 (node-role: heavy, 32GB RAM) via affinity preference.
 # Prometheus-compatible remote write endpoint on :8428.
+#
+# 14d / 20Gi PVC, part of the 50 GiB observability budget (VM 20 + VL 20 + Tempo 10).
+# Lowering retention from 90d drops all data older than 14d once VM next merges/cleans parts.
 
 server:
   persistentVolume:
@@ -8,7 +11,7 @@ server:
     storageClass: longhorn
     size: 20Gi
 
-  retentionPeriod: "90d"
+  retentionPeriod: "14d"
 
   resources:
     requests:
@@ -40,6 +43,9 @@ server:
 
   extraArgs:
     promscrape.suppressScrapeErrors: "false"
+    # Goes read-only (rejects writes, keeps serving queries) below this free space
+    # instead of filling the volume.
+    storage.minFreeDiskSpaceBytes: "1GiB"
 
 service:
   type: ClusterIP

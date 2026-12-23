@@ -1,0 +1,13 @@
+---
+# Mesh-wide tracing: 10% of requests through Envoy proxies (ingress gateway, future waypoints)
+# go to the otel-tracing provider (istiod meshConfig) = OTel Collector -> Tempo.
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: mesh-default
+  namespace: istio-system
+spec:
+  tracing:
+    - providers:
+        - name: otel-tracing
+      randomSamplingPercentage: 10

@@ -1,0 +1,190 @@
+---
+# Grafana-managed alert rules (rendered by templates/alerting-rules.yaml.j2, provisioned by tasks/alerting.yaml).
+# Every rule is: A = instant PromQL query on VictoriaMetrics -> B = reduce(last) -> C = threshold.
+# The expr returns one value per alerting entity (host/route/site); `condition` is the threshold on
+# that value (gt/lt: params [x], within_range: params [lo, hi]).
+# Annotation strings are Grafana templates written with [[ ]] instead of {{ }} (kept away from
+# Jinja; the rules template converts them back).
+#
+# Metric provenance (checked against VictoriaMetrics 2026-12):
+#   present: up, node_*, prometheus_remote_storage_* (job integrations/self), k8s_* (otel-collector),
+#            vm_* (job victoriametrics)
+#   contract of the Alloy lane (not yet in VictoriaMetrics, rules stay quiet until it lands):
+#            probe_* (job integrations/blackbox, labels route, host=pve) and
+#            caddy_http_* (job caddy, labels host=opnsense, site)
+#   not scraped, so no rule: VictoriaLogs disk (no vl_* metrics anywhere)
+grafana_alert_rules:
+  # ---- Hosts (node_exporter via Alloy, job integrations/unix, label host) ----
+  - uid: homelab-host-down
+    title: Host down
+    group: hosts
+    severity: critical
+    # 1 = down. A host counts as down when its `up` is 0, or when it reported within the last day
+    # but no longer reports at all (Alloy or the whole LXC gone; `up` goes stale after ~5m).
+    expr: >-
+      (max by (host) (up{job="integrations/unix"}) == bool 0)
+      or
+      ((max by (host) (last_over_time(up{job="integrations/unix"}[1d]))
+        unless max by (host) (up{job="integrations/unix"})) * 0 + 1)
+    condition: {type: gt, params: [0]}
+    for: 5m
+    summary: "[[ $labels.host ]] is down"
+    description: "No metrics from [[ $labels.host ]] (up=0 or not reporting) for 5m."
+
+  - uid: homelab-disk-warning
+    title: Disk usage high
+    group: hosts
+    severity: warning
+    expr: >-
+      100 * (1 - node_filesystem_avail_bytes{job="integrations/unix", fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs|nsfs|proc|sysfs|cgroup.*|fuse.*"}
+      / (node_filesystem_size_bytes{job="integrations/unix", fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs|nsfs|proc|sysfs|cgroup.*|fuse.*"} > 0))
+    condition: {type: within_range, params: ["{{ grafana_alert_disk_warning_percent }}", "{{ grafana_alert_disk_critical_percent }}"]}
+    for: 10m
+    summary: "[[ $labels.host ]]: [[ $labels.mountpoint ]] is [[ printf \"%.0f\" $values.B.Value ]]% full"
+    description: "Filesystem [[ $labels.mountpoint ]] ([[ $labels.fstype ]]) on [[ $labels.host ]] is above the warning threshold."
+
+  - uid: homelab-disk-critical
+    title: Disk almost full
+    group: hosts
+    severity: critical
+    expr: >-
+      100 * (1 - node_filesystem_avail_bytes{job="integrations/unix", fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs|nsfs|proc|sysfs|cgroup.*|fuse.*"}
+      / (node_filesystem_size_bytes{job="integrations/unix", fstype!~"tmpfs|overlay|squashfs|ramfs|devtmpfs|nsfs|proc|sysfs|cgroup.*|fuse.*"} > 0))
+    condition: {type: gt, params: ["{{ grafana_alert_disk_critical_percent }}"]}
+    for: 5m
+    summary: "[[ $labels.host ]]: [[ $labels.mountpoint ]] is [[ printf \"%.0f\" $values.B.Value ]]% full"
+    description: "Filesystem [[ $labels.mountpoint ]] ([[ $labels.fstype ]]) on [[ $labels.host ]] is above the critical threshold."
+
+  - uid: homelab-memory-low
+    title: Memory available low
+    group: hosts
+    severity: warning
+    expr: >-
+      100 * node_memory_MemAvailable_bytes{job="integrations/unix"}
+      / node_memory_MemTotal_bytes{job="integrations/unix"}
+    condition: {type: lt, params: [10]}
+    for: 10m
+    summary: "[[ $labels.host ]]: only [[ printf \"%.0f\" $values.B.Value ]]% memory available"
+    description: "MemAvailable on [[ $labels.host ]] has been below 10% of total for 10m."
+
+  - uid: homelab-cpu-high
+    title: CPU usage high
+    group: hosts
+    severity: warning
+    expr: >-
+      100 * (1 - avg by (host) (rate(node_cpu_seconds_total{job="integrations/unix", mode="idle"}[15m])))
+    condition: {type: gt, params: [90]}
+    for: 5m
+    summary: "[[ $labels.host ]]: CPU at [[ printf \"%.0f\" $values.B.Value ]]% (15m avg)"
+    description: "Average CPU usage on [[ $labels.host ]] over 15m is above 90%."
+
+  - uid: homelab-alloy-remote-write
+    title: Alloy remote write failing
+    group: hosts
+    severity: warning
+    # Only catches partial failures (samples that do reach VictoriaMetrics); a host that can't
+    # deliver anything at all is caught by "Host down".
+    expr: >-
+      sum by (host) (rate(prometheus_remote_storage_samples_failed_total{job="integrations/self"}[5m]))
+    condition: {type: gt, params: [0]}
+    for: 10m
+    summary: "[[ $labels.host ]]: Alloy is failing to remote-write samples"
+    description: "Alloy on [[ $labels.host ]] has had failed remote-write samples for 10m."
+
+  # ---- Services (blackbox probes + Caddy on OPNsense) ----
+  - uid: homelab-service-down
+    title: Service down
+    group: services
+    severity: critical
+    expr: probe_success{job="integrations/blackbox"}
+    condition: {type: lt, params: [1]}
+    for: 3m
+    summary: "[[ $labels.route ]] is down"
+    description: "The blackbox probe of [[ $labels.route ]] (from [[ $labels.host ]]) has failed for 3m."
+
+  - uid: homelab-cert-expiring
+    title: TLS certificate expiring
+    group: services
+    severity: warning
+    # TinyCA certs are short-lived (hours, renewed by Caddy ahead of expiry), so this only fires
+    # when renewal has stalled: threshold grafana_alert_cert_expiry_seconds (6h by default)
+    expr: probe_ssl_earliest_cert_expiry{job="integrations/blackbox"} - time()
+    condition: {type: lt, params: ["{{ grafana_alert_cert_expiry_seconds }}"]}
+    for: 5m
+    summary: "[[ $labels.route ]]: TLS cert expires in [[ humanizeDuration $values.B.Value ]]"
+    description: "The certificate served for [[ $labels.route ]] is close to expiry; check Caddy's renewal."
+
+  - uid: homelab-latency-high
+    title: High request latency
+    group: services
+    severity: warning
+    expr: >-
+      histogram_quantile(0.95, sum by (le, site) (rate(caddy_http_request_duration_seconds_bucket{job="caddy"}[5m])))
+    condition: {type: gt, params: [2]}
+    for: 10m
+    summary: "[[ $labels.site ]]: p95 latency [[ printf \"%.1f\" $values.B.Value ]]s"
+    description: "p95 request duration of [[ $labels.site ]] at Caddy has been above 2s for 10m."
+
+  - uid: homelab-5xx-rate
+    title: High 5xx rate
+    group: services
+    severity: warning
+    # percent of requests answered 5xx; only sites that got traffic in the window
+    expr: >-
+      100 * sum by (site) (rate(caddy_http_requests_total{job="caddy", code=~"5.."}[5m]))
+      / sum by (site) (rate(caddy_http_requests_total{job="caddy"}[5m]))
+    condition: {type: gt, params: [5]}
+    for: 10m
+    summary: "[[ $labels.site ]]: [[ printf \"%.1f\" $values.B.Value ]]% of requests fail with 5xx"
+    description: "More than 5% of responses from [[ $labels.site ]] have been 5xx for 10m."
+
+  # ---- Kubernetes (otel-collector k8s_cluster receiver) ----
+  - uid: homelab-k8s-node-not-ready
+    title: Kubernetes node not ready
+    group: kubernetes
+    severity: critical
+    # Per node: the otel remote write keeps k8s_node_name (resource_to_telemetry_conversion)
+    expr: min by (k8s_node_name) (min_over_time(k8s_node_condition_ready[5m]))
+    condition: {type: lt, params: [1]}
+    for: 5m
+    summary: "A Kubernetes node is NotReady [[ $labels.k8s_node_name ]]"
+    description: "k8s_node_condition_ready of [[ $labels.k8s_node_name ]] has been 0 for 5m."
+
+  - uid: homelab-k8s-container-restarts
+    title: Container restarting
+    group: kubernetes
+    severity: warning
+    # Needs the k8s_namespace_name/k8s_pod_name/k8s_container_name labels from the otel remote write
+    # (resource_to_telemetry_conversion). Without them every container collapses into one series
+    # (increase() of interleaved counters = garbage), so grafana_alert_k8s_labels: false pauses it.
+    paused: "{{ not grafana_alert_k8s_labels }}"
+    expr: >-
+      max by (k8s_namespace_name, k8s_pod_name, k8s_container_name) (increase(k8s_container_restarts[15m]))
+    condition: {type: gt, params: [3]}
+    for: 0s
+    summary: "[[ $labels.k8s_namespace_name ]]/[[ $labels.k8s_pod_name ]] restarted [[ printf \"%.0f\" $values.B.Value ]]x in 15m"
+    description: "Container [[ $labels.k8s_container_name ]] restarted more than 3 times in 15m."
+
+  # ---- Observability stack ----
+  - uid: homelab-vm-disk-low
+    title: VictoriaMetrics volume filling up
+    group: observability
+    severity: warning
+    # share of the storage volume that is free; vm_free_disk_space_limit_bytes is VM's own
+    # read-only cutoff (100MB), far below this
+    expr: >-
+      100 * vm_free_disk_space_bytes{job="victoriametrics"} / vm_total_disk_space_bytes{job="victoriametrics"}
+    condition: {type: lt, params: [15]}
+    for: 15m
+    summary: "VictoriaMetrics volume [[ $labels.path ]] has [[ printf \"%.0f\" $values.B.Value ]]% free"
+    description: "The VictoriaMetrics storage volume is below 15% free; retention or the PVC size needs attention."
+
+  - uid: homelab-vm-down
+    title: VictoriaMetrics self-scrape down
+    group: observability
+    severity: critical
+    expr: min by (job) (up{job="victoriametrics"})
+    condition: {type: lt, params: [1]}
+    for: 5m
+    summary: VictoriaMetrics' own scrape target is down
+    description: The in-cluster scrape of VictoriaMetrics' /metrics has been failing for 5m.

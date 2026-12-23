@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Loopback-only Prometheus endpoint for Alloy (roles/alloy, alloy_caddy_metrics). Caddy's admin
+# API listens on a unix socket here (rc.conf.d/caddy_admin), which Alloy can't scrape; this site
+# serves the same registry over TCP. Metrics are enabled in homelab.global.
+http://127.0.0.1:{{ caddy_route_metrics_port }} {
+    bind 127.0.0.1
+    metrics /metrics
+}

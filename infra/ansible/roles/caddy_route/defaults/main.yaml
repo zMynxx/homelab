@@ -2,6 +2,10 @@
 caddy_route_caddyfile: /usr/local/etc/caddy/Caddyfile
 caddy_route_conf_dir: /usr/local/etc/caddy/caddy.d
 caddy_route_global_file: /usr/local/etc/caddy/caddy.d/homelab.global
+# Loopback site that serves /metrics for Alloy (templates/metrics.conf.j2); keep in sync with
+# alloy_caddy_metrics_address
+caddy_route_metrics_file: /usr/local/etc/caddy/caddy.d/homelab-metrics.conf
+caddy_route_metrics_port: 9180
 caddy_route_tinyca_root: /usr/local/share/certs/tinyca-root.crt
 caddy_route_acme_dir: "{{ stepca_url }}/acme/acme/directory"
 caddy_route_oauth2_proxy_upstream: http://192.168.30.62:4180  # oauth2-proxy LXC 102

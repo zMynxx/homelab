@@ -1,0 +1,21 @@
+# {{ ansible_managed }} (roles/grafana)
+# ntfy as a webhook contact point publishing ntfy's JSON format to the server root. The body comes
+# from the `ntfy.payload` notification template (files/alerting/ntfy-template.yaml). The bearer token
+# is read from the grafana-server environment ({{ grafana_env_file }}), not stored here.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: ntfy
+    receivers:
+      - uid: ntfy
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: {{ grafana_ntfy_url }}
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $__env{NTFY_TOKEN}
+          payload:
+            template: '{% raw %}{{ template "ntfy.payload" . }}{% endraw %}'
+            vars:
+              topic: {{ grafana_ntfy_topic }}

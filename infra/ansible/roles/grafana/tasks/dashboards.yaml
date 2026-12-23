@@ -1,0 +1,82 @@
+---
+# File provider over grafana_dashboards_dir (a subdirectory per Grafana folder): grafana.com imports
+# pinned to a revision plus the custom JSON shipped in files/dashboards/homelab. Grafana re-reads the
+# directory every 30s, so dashboard changes need no restart (only the provider file does).
+- name: Create the dashboard folders
+  ansible.builtin.file:
+    path: "{{ grafana_dashboards_dir }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ (grafana_dashboards_import | map(attribute='folder') | list + [grafana_dashboards_custom_folder]) | unique }}"
+
+- name: Provision the dashboards provider
+  ansible.builtin.template:
+    src: dashboards.yaml.j2
+    dest: /etc/grafana/provisioning/dashboards/homelab.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana-server
+
+# Runs on the controller (the LXC needs no internet). A GET changes nothing, so it also runs in
+# check mode; revisions are immutable on grafana.com.
+- name: Download the pinned grafana.com dashboards
+  ansible.builtin.uri:
+    url: "https://grafana.com/api/dashboards/{{ item.id }}/revisions/{{ item.revision }}/download"
+    return_content: true
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: grafana_dashboard_downloads
+  until: grafana_dashboard_downloads.status == 200
+  retries: 3
+  delay: 5
+  loop: "{{ grafana_dashboards_import }}"
+  loop_control:
+    label: "{{ item.id }} rev {{ item.revision }}"
+
+- name: Write the imported dashboards
+  ansible.builtin.template:
+    src: dashboard-import.json.j2
+    dest: "{{ grafana_dashboards_dir }}/{{ item.item.folder }}/{{ item.item.id }}.json"
+    owner: root
+    group: root
+    mode: "0644"
+  diff: false
+  register: grafana_dashboards_written_imports
+  loop: "{{ grafana_dashboard_downloads.results }}"
+  loop_control:
+    label: "{{ item.item.id }} rev {{ item.item.revision }}"
+
+- name: Write the custom dashboards
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ grafana_dashboards_dir }}/{{ grafana_dashboards_custom_folder }}/{{ item | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+  diff: false
+  register: grafana_dashboards_written_custom
+  loop: "{{ query('ansible.builtin.fileglob', 'dashboards/homelab/*.json') }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
+- name: Find the dashboard files on disk
+  ansible.builtin.find:
+    paths: "{{ grafana_dashboards_dir }}"
+    patterns: "*.json"
+    recurse: true
+  register: grafana_dashboards_present
+
+# Files dropped from grafana_dashboards_import / files/dashboards/homelab; Grafana then deletes the
+# dashboard itself (disableDeletion: false). `dest` is absent from check-mode results while the
+# folders don't exist yet, hence the selectattr.
+- name: Remove dashboards no longer managed by the role
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ grafana_dashboards_present.files | map(attribute='path')
+       | difference(grafana_dashboards_written_imports.results | selectattr('dest', 'defined') | map(attribute='dest') | list)
+       | difference(grafana_dashboards_written_custom.results | selectattr('dest', 'defined') | map(attribute='dest') | list) }}

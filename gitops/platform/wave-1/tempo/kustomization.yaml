@@ -7,3 +7,5 @@ helmCharts:
     releaseName: *name
     namespace: monitoring
     valuesFile: values.yaml
+resources:
+  - virtualservice.yaml

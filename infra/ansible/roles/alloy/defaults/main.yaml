@@ -19,6 +19,23 @@ alloy_cadvisor: false
 # unprivileged LXC (lxcfs exposes the CT's CPU/memory, not the host's sensors and disks)
 alloy_unix_disable_collectors: []
 
+# Uptime probes (prometheus.exporter.blackbox): one HTTPS GET per caddy_routes entry that is
+# not `state: absent`, through Caddy. The play must load vars/routes.yaml (vars_files) and run
+# from a VLAN every route allows (VLAN30: pve). Series: job="integrations/blackbox",
+# route=<host>, host=<alloy_host_label>.
+alloy_blackbox: false
+alloy_blackbox_config: "{{ alloy_config_dir }}/blackbox.yaml"
+alloy_blackbox_interval: 60s
+alloy_blackbox_timeout: 10s
+# Scrape timeout above the module timeout (Alloy subtracts probe_timeout_offset, 0.5s, from it)
+alloy_blackbox_scrape_timeout: 15s
+
+# Caddy HTTP metrics (OPNsense only): scraped from the loopback site that roles/caddy_route
+# renders (caddy_route_metrics_port). Series: job="caddy", site=<Caddy per_host name>,
+# host=<alloy_host_label>.
+alloy_caddy_metrics: false
+alloy_caddy_metrics_address: 127.0.0.1:9180
+
 # FreeBSD release binary (github.com/grafana/alloy releases), checked against SHA256SUMS
 alloy_freebsd_version: "1.23.0"
 alloy_freebsd_url: "https://github.com/grafana/alloy/releases/download/v{{ alloy_freebsd_version }}"

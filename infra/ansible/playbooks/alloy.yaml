@@ -3,14 +3,18 @@
 # through Caddy (metrics.<domain>, logs.<domain>). Talos nodes are covered in-cluster by the
 # OTel collector. defguard-edge (CT 105) sits in the DMZ, which may not reach the internal routes.
 
-# The Proxmox host also exports per-guest metrics (cAdvisor over the lxc/qemu cgroups)
+# The Proxmox host also exports per-guest metrics (cAdvisor over the lxc/qemu cgroups) and
+# probes every Caddy route (blackbox; VLAN30 is allowed by every route's allowed_cidrs)
 - name: Alloy on the Proxmox hosts
   hosts: proxmox
   gather_facts: true
   gather_subset: [min]
   become: true
+  vars_files:
+    - ../vars/routes.yaml
   vars:
     alloy_cadvisor: true
+    alloy_blackbox: true
   roles:
     - alloy
   post_tasks:
@@ -45,5 +49,7 @@
   gather_facts: true
   gather_subset: [min]
   become: true
+  vars:
+    alloy_caddy_metrics: true   # needs the loopback site from playbooks/routes.yaml (roles/caddy_route)
   roles:
     - alloy

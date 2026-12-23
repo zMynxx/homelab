@@ -1,0 +1,40 @@
+---
+# Notification template for the ntfy webhook contact point: builds ntfy's JSON publish body
+# (https://docs.ntfy.sh/publish/#publish-as-json). The contact point passes the topic as
+# .Vars.topic. (Unlike most provisioned values, `template` gets no `$` interpolation, so no
+# escaping.) Critical alerts publish with priority 4 (high), the rest 3.
+apiVersion: 1
+templates:
+  - orgId: 1
+    name: ntfy
+    template: |
+      {{ define "ntfy.title" -}}
+      {{ if eq .Status "firing" }}FIRING{{ else }}RESOLVED{{ end }}: {{ .CommonLabels.alertname -}}
+      {{ with .CommonLabels.host }} ({{ . }}){{ end -}}
+      {{ if gt (len .Alerts) 1 }} [{{ len .Alerts }}]{{ end }}
+      {{- end }}
+
+      {{ define "ntfy.message" -}}
+      {{ range .Alerts -}}
+      {{ .Annotations.summary }}
+      {{ with .Annotations.description }}{{ . }}
+      {{ end }}
+      {{ end -}}
+      {{- end }}
+
+      {{ define "ntfy.payload" -}}
+      {{ $prio := 3 -}}
+      {{ $tag := "warning" -}}
+      {{ if eq .Status "resolved" }}{{ $tag = "white_check_mark" }}{{ end -}}
+      {{ range .Alerts.Firing }}{{ if eq .Labels.severity "critical" }}{{ $prio = 4 }}{{ $tag = "rotating_light" }}{{ end }}{{ end -}}
+      {{ $click := "" -}}
+      {{ with index .Alerts 0 }}{{ if .PanelURL }}{{ $click = .PanelURL }}{{ else }}{{ $click = .GeneratorURL }}{{ end }}{{ end -}}
+      {{ coll.Dict
+        "topic" .Vars.topic
+        "title" (tmpl.Exec "ntfy.title" .)
+        "message" (tmpl.Exec "ntfy.message" . | trimSpace)
+        "priority" $prio
+        "tags" (coll.Slice $tag)
+        "click" $click
+        | data.ToJSON }}
+      {{- end }}

@@ -10,6 +10,12 @@ meshConfig:
   trustDomain: cluster.local
   # ext-authz provider: oauth2-proxy in Proxmox LXC 102 (ServiceEntry in istio-ingress)
   extensionProviders:
+    # Envoy tracing -> OTel Collector -> Tempo. Ambient: only Envoy proxies (ingress gateway,
+    # future waypoints) emit spans; ztunnel does not. Enabled by Telemetry mesh-default.
+    - name: otel-tracing
+      opentelemetry:
+        service: opentelemetry-collector.monitoring.svc.cluster.local
+        port: 4317
     - name: oauth2-proxy
       envoyExtAuthz:
         service: oauth2-proxy.opnsense.internal

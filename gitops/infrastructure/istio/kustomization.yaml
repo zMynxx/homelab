@@ -32,3 +32,4 @@ helmCharts:
     valuesFile: values-ztunnel.yaml
 resources:
   - namespace.yaml
+  - telemetry.yaml
