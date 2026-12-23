@@ -1,6 +1,6 @@
 # OpenTelemetry Collector — DaemonSet
 # Runs on every node to collect: pod logs (filelog), node/pod metrics (kubeletstats),
-# cluster-level metrics (k8s_cluster, leader-elected), Cilium + istiod Prometheus scrapes,
+# cluster-level metrics (k8s_cluster, leader-elected), Cilium/ztunnel (own node) + istiod scrapes,
 # and OTLP traces from Istio.
 #
 # Exports to:
@@ -17,11 +17,27 @@ clusterRole:
   create: true
   rules:
     - apiGroups: [""]
-      resources: [nodes, nodes/metrics, nodes/proxy, services, endpoints, pods]
+      resources: [nodes, nodes/metrics, nodes/proxy, nodes/spec, services, endpoints, pods, pods/status,
+                  events, namespaces, namespaces/status, persistentvolumes, persistentvolumeclaims,
+                  replicationcontrollers, replicationcontrollers/status, resourcequotas]
       verbs: [get, list, watch]
+    # k8s_cluster (upstream receiver README's ClusterRole)
     - apiGroups: [apps]
-      resources: [replicasets]
+      resources: [daemonsets, deployments, replicasets, statefulsets]
       verbs: [get, list, watch]
+    - apiGroups: [batch]
+      resources: [jobs, cronjobs]
+      verbs: [get, list, watch]
+    - apiGroups: [autoscaling]
+      resources: [horizontalpodautoscalers]
+      verbs: [get, list, watch]
+    - apiGroups: [discovery.k8s.io]
+      resources: [endpointslices]
+      verbs: [get, list, watch]
+    # k8s_leader_elector lease (monitoring/otel-k8s-cluster)
+    - apiGroups: [coordination.k8s.io]
+      resources: [leases]
+      verbs: [get, list, watch, create, update, patch, delete]
     - nonResourceURLs: [/metrics, /metrics/cadvisor]
       verbs: [get]
 
@@ -68,6 +84,13 @@ extraVolumes:
       path: /var/log/pods
 
 config:
+  extensions:
+    # Only the lease holder runs k8s_cluster; the other agents keep it idle
+    k8s_leader_elector:
+      auth_type: serviceAccount
+      lease_name: otel-k8s-cluster
+      lease_namespace: monitoring
+
   receivers:
     otlp:
       protocols:
@@ -88,6 +111,7 @@ config:
 
     # Leader-elected: only one pod collects cluster-level metrics.
     k8s_cluster:
+      k8s_leader_elector: k8s_leader_elector
       collection_interval: 30s
       node_conditions_to_report: [Ready, MemoryPressure, DiskPressure]
       allocatable_types_to_report: [cpu, memory, storage]
@@ -146,6 +170,10 @@ config:
               - role: pod
                 namespaces:
                   names: [kube-system]
+                # one per node: each agent scrapes only its own node's pod
+                selectors:
+                  - role: pod
+                    field: spec.nodeName=${env:K8S_NODE_NAME}
             relabel_configs:
               - source_labels: [__meta_kubernetes_pod_label_k8s_app]
                 action: keep
@@ -178,6 +206,10 @@ config:
               - role: pod
                 namespaces:
                   names: [istio-system]
+                # one per node: each agent scrapes only its own node's pod
+                selectors:
+                  - role: pod
+                    field: spec.nodeName=${env:K8S_NODE_NAME}
             relabel_configs:
               - source_labels: [__meta_kubernetes_pod_label_app]
                 action: keep
@@ -242,6 +274,8 @@ config:
         insecure: true
 
   service:
+    # The list replaces the chart's default, so health_check (the probes) stays listed
+    extensions: [health_check, k8s_leader_elector]
     pipelines:
       metrics:
         receivers: [otlp, kubeletstats, k8s_cluster, prometheus]
