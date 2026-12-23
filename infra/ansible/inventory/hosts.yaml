@@ -55,8 +55,7 @@ all:
         opnsense:
           ansible_host: 192.168.30.1
           ansible_python_interpreter: /usr/local/bin/python3
-    # Only targeted by opt-in plays (just ansible-wazuh-agent-rpi). SSH is disabled on purpose —
-    # open it temporarily, otherwise maintain from the console.
+    # Not targeted by any playbook. SSH is disabled on purpose — maintain from the console.
     offline:
       hosts:
         rpi:

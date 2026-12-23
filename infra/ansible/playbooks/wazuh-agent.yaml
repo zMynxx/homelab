@@ -6,12 +6,8 @@
 # Talos/k8s nodes are covered separately: the agent DaemonSet in
 # gitops/platform/wave-1/wazuh-agent.
 #
-# The Raspberry Pi (TinyCA, VLAN10: reaches the manager but has no internet) is opt-in, because
-# its SSH is normally disabled: open it, run `just ansible-wazuh-agent-rpi`, close it again. The
-# controller downloads the package and copies it over (wazuh_agent_offline).
-#
 # Order matters like in updates.yaml: the LXCs are reached through the Proxmox host, so it goes
-# after them. Re-run after upgrading the manager to move the agents to its new version.
+# last. Re-run after upgrading the manager to move the agents to its new version.
 - name: Wazuh agent on LXCs
   # defguard-edge sits in the DMZ (VLAN20), which can't reach the manager (as an OPNsense plugin it's covered by the firewall agent)
   hosts: lxc:!wazuh:!defguard-edge
@@ -30,15 +26,5 @@
   hosts: firewalls
   gather_facts: false
   become: true
-  roles:
-    - wazuh_agent
-
-# Only with -e wazuh_agent_rpi=true; otherwise the pattern matches no hosts
-- name: Wazuh agent on the Raspberry Pi (offline)
-  hosts: "{{ 'rpi' if (wazuh_agent_rpi | default(false) | bool) else 'offline:!offline' }}"
-  gather_facts: true
-  become: true
-  vars:
-    wazuh_agent_offline: true
   roles:
     - wazuh_agent
