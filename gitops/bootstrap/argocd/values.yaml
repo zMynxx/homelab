@@ -1,5 +1,6 @@
 # ArgoCD — GitOps engine for the homelab
-# Helm chart: argo/argo-cd v10.4.2 (ArgoCD v3.5.2)
+# Helm chart: argo/argo-cd (kustomization.yaml). The Argo CD version is the chart's appVersion:
+# no image tag pin, so Renovate's chart bumps upgrade Argo CD itself.
 #
 # SOPS secret decryption is handled by sops-secrets-operator (not ArgoCD).
 # ArgoCD applies SopsSecret CRDs; the operator decrypts them into K8s Secrets.
@@ -7,8 +8,6 @@
 #              --create-namespace --from-file=key.txt=key.txt.secret
 
 global:
-  image:
-    tag: "v3.5.2"
   # Disable Helm-generated NetworkPolicies — Istio Ambient mTLS enforces
   # access control via SPIFFE identity (AuthorizationPolicy).
   networkPolicy:
