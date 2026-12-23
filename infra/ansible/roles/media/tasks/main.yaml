@@ -38,6 +38,26 @@
     mode: "0644"
   notify: Restart docker
 
+# Images are pulled through zot (media_images), which Caddy serves with a Homelab Root CA
+# cert. Per-registry trust: Docker reads certs.d on each pull, no restart or system-wide CA.
+- name: Create the Docker certs.d directory for zot
+  ansible.builtin.file:
+    path: "/etc/docker/certs.d/{{ media_registry }}"
+    state: directory
+    mode: "0755"
+
+- name: Load the verified Homelab Root CA
+  ansible.builtin.include_role:
+    name: ca_trust
+    tasks_from: verify
+    public: true
+
+- name: Trust the Homelab Root CA for pulls from zot
+  ansible.builtin.copy:
+    content: "{{ ca_trust_root_pem }}"
+    dest: "/etc/docker/certs.d/{{ media_registry }}/ca.crt"
+    mode: "0644"
+
 - name: Flush handlers before starting the stack
   ansible.builtin.meta: flush_handlers
 

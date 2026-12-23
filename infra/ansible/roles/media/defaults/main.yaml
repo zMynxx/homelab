@@ -26,15 +26,19 @@ media_data_subdirs:
 
 # Image tags, pinned to the current stable releases (checked against the registries).
 # Bump them here, then run `just ansible-media`: compose recreates the changed containers.
+# Pulled through zot's pull-through cache (zot.<domain>/<upstream>/<repo>, upstreams in
+# roles/zot zot_sync_upstreams). lscr.io only redirects to ghcr.io, so linuxserver images use
+# ghcr.io. Renovate strips the zot prefix to look up the real upstream.
+media_registry: "zot.{{ homelab_domain }}"
 media_images:
-  gluetun: qmcgaw/gluetun:v3.41.3
-  qbittorrent: lscr.io/linuxserver/qbittorrent:5.3.1
-  sonarr: lscr.io/linuxserver/sonarr:4.0.20
-  radarr: lscr.io/linuxserver/radarr:7.0.3
-  prowlarr: lscr.io/linuxserver/prowlarr:3.1.0
-  bazarr: ghcr.io/lavx/bazarr:2.8.0
-  seerr: ghcr.io/seerr-team/seerr:v3.5.2
-  goandbypasscloudflare: ghcr.io/athuld/goandbypasscloudflare:3.0.0
+  gluetun: zot.opnsense.internal/docker.io/qmcgaw/gluetun:v3.41.3
+  qbittorrent: zot.opnsense.internal/ghcr.io/linuxserver/qbittorrent:5.3.1
+  sonarr: zot.opnsense.internal/ghcr.io/linuxserver/sonarr:4.0.20
+  radarr: zot.opnsense.internal/ghcr.io/linuxserver/radarr:7.0.3
+  prowlarr: zot.opnsense.internal/ghcr.io/linuxserver/prowlarr:3.1.0
+  bazarr: zot.opnsense.internal/ghcr.io/lavx/bazarr:2.8.0
+  seerr: zot.opnsense.internal/ghcr.io/seerr-team/seerr:v3.5.2
+  goandbypasscloudflare: zot.opnsense.internal/ghcr.io/athuld/goandbypasscloudflare:3.0.0
 
 # Ports (the host publishes them on the CT's IP, Caddy fronts them: vars/routes.yaml).
 # qBittorrent's is published by gluetun, whose network namespace it shares.
