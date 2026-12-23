@@ -63,7 +63,7 @@ ansible-jellyfin *ARGS:
 ansible-netbox *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox.yaml --diff {{ARGS}}
 
-# Configure ntfy (LXC 118, community-scripts install): push notifications, web UI behind oauth2-proxy
+# Configure ntfy (LXC 118, community-scripts install): push notifications with ntfy's own users (deny-all)
 ansible-ntfy *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ntfy.yaml --diff {{ARGS}}
 

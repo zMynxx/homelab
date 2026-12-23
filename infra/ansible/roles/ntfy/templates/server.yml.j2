@@ -11,6 +11,13 @@ proxy-trusted-hosts: "{{ ntfy_proxy_trusted_hosts }}"
 cache-file: "{{ ntfy_cache_dir }}/cache.db"
 cache-duration: "{{ ntfy_cache_duration }}"
 
+# ntfy's own users; anonymous visitors get nothing. Users are managed in ntfy, not here.
+auth-file: "{{ ntfy_auth_file }}"
+auth-default-access: "{{ ntfy_auth_default_access }}"
+enable-login: true
+require-login: true
+enable-signup: false
+
 attachment-cache-dir: "{{ ntfy_attachment_dir }}"
 attachment-total-size-limit: "{{ ntfy_attachment_total_size_limit }}"
 attachment-file-size-limit: "{{ ntfy_attachment_file_size_limit }}"

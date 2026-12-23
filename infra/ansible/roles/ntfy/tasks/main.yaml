@@ -1,5 +1,5 @@
 ---
-- name: Create the cache and attachment directories
+- name: Create the cache, attachment and auth directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -9,6 +9,7 @@
   loop:
     - "{{ ntfy_cache_dir }}"
     - "{{ ntfy_attachment_dir }}"
+    - "{{ ntfy_auth_file | dirname }}"
 
 # Replaces the all-commented example config the package installs
 - name: Write server.yml
