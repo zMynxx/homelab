@@ -1,5 +1,6 @@
 // {{ ansible_managed }} (roles/alloy)
 // Host metrics -> VictoriaMetrics, logs -> VictoriaLogs. host="{{ alloy_host_label }}"
+// Metric jobs come from the exporters: integrations/unix, integrations/cadvisor, integrations/self
 
 // ── Metrics ──────────────────────────────────────────────────────────────────
 prometheus.exporter.unix "host" {
@@ -11,7 +12,6 @@ prometheus.exporter.unix "host" {
 prometheus.scrape "host" {
   targets         = prometheus.exporter.unix.host.targets
   scrape_interval = "{{ alloy_scrape_interval }}"
-  job_name        = "node"
   forward_to      = [prometheus.relabel.host.receiver]
 }
 
@@ -24,7 +24,6 @@ prometheus.exporter.cadvisor "guests" {
 prometheus.scrape "guests" {
   targets         = prometheus.exporter.cadvisor.guests.targets
   scrape_interval = "{{ alloy_scrape_interval }}"
-  job_name        = "cadvisor"
   forward_to      = [prometheus.relabel.host.receiver]
 }
 
@@ -35,7 +34,6 @@ prometheus.exporter.self "alloy" {}
 prometheus.scrape "alloy" {
   targets         = prometheus.exporter.self.alloy.targets
   scrape_interval = "{{ alloy_scrape_interval }}"
-  job_name        = "alloy"
   forward_to      = [prometheus.relabel.host.receiver]
 }
 
