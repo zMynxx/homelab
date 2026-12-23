@@ -175,6 +175,18 @@ ansible-wireguard *ARGS:
 ansible-routes *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml playbooks/routes.yaml --diff {{ARGS}}
 
+# Install/verify the Homelab Root CA (pinned fingerprint) on every host that trusts it (use --check to preview)
+ansible-certs-trust *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/certs-trust.yaml --diff {{ARGS}}
+
+# Read-only certificate health check (the daily Semaphore job): routes, step-ca, pve, CA expiry, trust anchors, SSH host certs; fails and notifies via ntfy on findings
+ansible-certs-check *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/certs-check.yaml {{ARGS}}
+
+# Force Caddy to re-issue certificates: deletes the stored cert of the failing routes (or -e certs_renew_hosts=grafana,keycloak) and restarts Caddy once; manual only
+ansible-certs-renew *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/certs-renew.yaml {{ARGS}}
+
 # Apply Defguard Core config (groups from vars/identities.yaml, location, MFA, ACLs) from infra/ansible/vars/defguard_config.yaml (use --check to preview)
 ansible-defguard-config *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/defguard-config.yaml --diff {{ARGS}}

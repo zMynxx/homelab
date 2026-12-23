@@ -1,0 +1,17 @@
+---
+# Homelab Root CA (public cert) from the TinyCA PKI export in SOPS: the one copy every role installs.
+# Comes from the repo, so trusting TinyCA works even while TinyCA is down.
+# The lookup strips the trailing newline; it is added back so the file is byte-identical to the
+# PEM files the per-role copies used to ship.
+ca_trust_root_pem: "{{ lookup('community.sops.sops', inventory_dir ~ '/../../tinyca/pki/pki-export/pki-export.sops.yaml',
+  extract='[\"root_ca_crt\"]') | trim }}\n"
+# SHA-256 of the root (lowercase hex, no colons: `step certificate fingerprint` format), checked
+# on the controller before anything is written
+ca_trust_fingerprint: "{{ stepca_fingerprint }}"
+# Debian family: the system trust store source (update-ca-certificates builds the bundle)
+ca_trust_debian_path: /usr/local/share/ca-certificates/homelab-root-ca.crt
+# FreeBSD (OPNsense): plain file for Caddy and curl --cacert (roles/caddy_route, reconcile-healthcheck).
+# OPNsense's own GUI-managed trust store is left alone.
+ca_trust_freebsd_path: /usr/local/share/certs/tinyca-root.crt
+# Retired Caddy local CA, removed from the Debian trust store
+ca_trust_legacy_caddy_path: /usr/local/share/ca-certificates/caddy-local-ca.crt

@@ -104,15 +104,12 @@
 # talks to the server through https://semaphore.<domain>. After the unit file on purpose:
 # its handler restarts the runner.
 - name: Trust the Homelab Root CA for the Semaphore server
-  ansible.builtin.copy:
-    src: homelab-root-ca.crt
-    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
-    mode: "0644"
-  notify: Update CA certificates
+  ansible.builtin.include_role:
+    name: ca_trust
 
-# Rebuild the CA bundle and (re)start the runner before the start check below, so the first
-# start already trusts the server's certificate.
-- name: Apply the CA bundle and config changes
+# Apply pending config changes and (re)start the runner before the start check below, so the
+# first start already trusts the server's certificate (ca_trust has rebuilt the bundle).
+- name: Apply the config changes
   ansible.builtin.meta: flush_handlers
 
 - name: Start the runner

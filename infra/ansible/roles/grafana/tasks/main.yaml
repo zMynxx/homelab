@@ -2,11 +2,8 @@
 # Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); trust it so Grafana
 # can reach the Keycloak token and userinfo endpoints behind Caddy (Go reads the system store).
 - name: Trust the Homelab Root CA for the Keycloak issuer
-  ansible.builtin.copy:
-    src: homelab-root-ca.crt
-    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
-    mode: "0644"
-  notify: Update CA certificates
+  ansible.builtin.include_role:
+    name: ca_trust
 
 # NTFY_TOKEN is referenced by the alerting contact point as $__env{NTFY_TOKEN}
 - name: Write the secrets env file

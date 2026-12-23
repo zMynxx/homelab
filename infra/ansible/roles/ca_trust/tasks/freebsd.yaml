@@ -1,0 +1,9 @@
+---
+# File only: OPNsense's GUI-managed trust store is not touched
+- name: Install the Homelab Root CA file
+  ansible.builtin.copy:
+    content: "{{ ca_trust_root_pem }}"
+    dest: "{{ ca_trust_freebsd_path }}"
+    owner: root
+    group: wheel
+    mode: "0644"

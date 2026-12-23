@@ -1,0 +1,107 @@
+---
+# On the CA host (group stepca, become): restart step-ca so it signs a fresh :8443 serving
+# certificate, then wait for /health. Preconditions first, because a restart can make things worse:
+#   - the clock must be NTP-synchronized and agree with the controller: restarting with a bad clock
+#     just signs a bad certificate (the 2026-10-04 expiry)
+#   - the restart must be unattended: the YubiKey PIN is read from ca.json (kms.pin) and there is no
+#     password prompt (a key password would need --password-file in the unit). If that isn't so,
+#     this fails with instructions instead of hanging on a prompt
+#   - the YubiKey must be present (the unit's ExecStartPre needs `ykman info`), otherwise the
+#     restart would take a half-working CA down
+- name: Read the NTP state
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: certs_check_stepca_ntp
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read the clock
+  ansible.builtin.command: date -u +%s
+  register: certs_check_stepca_clock
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse to restart step-ca with a wrong clock
+  ansible.builtin.assert:
+    that:
+      - certs_check_stepca_ntp.stdout | default('') | trim == 'yes'
+      - certs_check_stepca_clock.stdout | default('0') | trim | int > 0
+      - ((certs_check_stepca_clock.stdout | trim | int) - (lookup('pipe', 'date -u +%s') | int)) | abs <= certs_check_stepca_max_skew_seconds | int
+    fail_msg: >-
+      The CA host's clock is not trustworthy (NTPSynchronized={{ certs_check_stepca_ntp.stdout | default('?') | trim }},
+      {{ (certs_check_stepca_clock.stdout | default('0') | trim | int) - (lookup('pipe', 'date -u +%s') | int) }} s from the controller).
+      Restarting step-ca now would just sign a bad certificate. Fix the clock first (systemd-timesyncd, NTP=192.168.10.1;
+      docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md Phase 0a), then re-run.
+    quiet: true
+
+- name: Read the step-ca unit  # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl cat step-ca
+  register: certs_check_stepca_unit
+  changed_when: false
+  check_mode: false
+
+- name: Read ca.json
+  ansible.builtin.slurp:
+    src: "{{ certs_check_stepca_config_path }}"
+  register: certs_check_stepca_config
+  no_log: true   # holds the KMS PIN and secrets
+
+# Only booleans leave this task
+- name: Work out whether a restart is unattended
+  ansible.builtin.set_fact:
+    certs_check_stepca_unattended: >-
+      {%- set kms = (certs_check_stepca_config.content | b64decode | from_json).get('kms', {}) -%}
+      {{ (kms.get('type', '') == 'yubikey' and (kms.get('pin', '') | length) > 0)
+         or ('--password-file' in certs_check_stepca_unit.stdout) }}
+  no_log: true
+
+- name: Refuse a restart that would need a PIN or password prompt
+  ansible.builtin.assert:
+    that: certs_check_stepca_unattended | bool
+    fail_msg: >-
+      A step-ca restart is not unattended: ca.json has no kms.pin for the YubiKey and the unit has no --password-file,
+      so step-ca would wait for a prompt nobody can answer. Not restarting. Restart it by hand on the console
+      (sudo systemctl restart step-ca) or give it a PIN/password file first.
+    quiet: true
+
+- name: Check the YubiKey is detected
+  ansible.builtin.command: ykman info
+  register: certs_check_stepca_ykman
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse a restart without the YubiKey
+  ansible.builtin.assert:
+    that: certs_check_stepca_ykman.rc == 0
+    fail_msg: >-
+      ykman does not see the YubiKey (the unit's ExecStartPre needs it), so a restart would leave step-ca down.
+      Check the key is plugged in and pcscd is running, then re-run.
+    quiet: true
+
+# Not a handler: one restart, then verified
+- name: Restart step-ca
+  ansible.builtin.systemd_service:
+    name: step-ca
+    state: restarted
+
+- name: Wait for step-ca to be healthy
+  ansible.builtin.uri:
+    url: "{{ stepca_url }}/health"
+    ca_path: "{{ certs_check_anchor_paths.Debian }}"
+    timeout: 10
+  register: certs_check_stepca_health
+  until: certs_check_stepca_health.status | default(-1) == 200
+  retries: 15
+  delay: 4
+  failed_when: false
+  check_mode: false
+
+- name: Fail when step-ca is not healthy after the restart
+  ansible.builtin.fail:
+    msg: >-
+      step-ca did not answer /health with a verifiable certificate after the restart
+      ({{ (certs_check_stepca_health.msg | default('no detail')).split() | join(' ') | truncate(160, true, '...') }}).
+      Check `journalctl -u step-ca` on the CA host (YubiKey, pcscd, clock).
+  when: certs_check_stepca_health.status | default(-1) != 200

@@ -3,6 +3,14 @@
 - name: Load the per-OS paths
   ansible.builtin.include_vars: "{{ ansible_facts.system }}.yaml"
 
+# Alloy reads its own CA file (alloy_ca_file), not the system store: only the fingerprint-checked
+# PEM is needed from ca_trust (public: exposes ca_trust_root_pem to linux.yaml / freebsd.yaml)
+- name: Load the verified Homelab Root CA
+  ansible.builtin.include_role:
+    name: ca_trust
+    tasks_from: verify
+    public: true
+
 - name: Install and configure Alloy ({{ ansible_facts.system }})
   ansible.builtin.include_tasks: "{{ ansible_facts.system | lower }}.yaml"
 

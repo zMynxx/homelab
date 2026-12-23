@@ -7,7 +7,7 @@
 # The Semaphore runner is left out: upgrading ansible under a running task can break it.
 # Update it from a workstation (just ansible-update --limit semaphore-runner).
 - name: Update guests and servers
-  hosts: linux:!proxmox:!semaphore-runner
+  hosts: linux:!proxmox:!semaphore-runner:!stepca
   serial: "50%"
   become: "{{ ansible_user != 'root' }}"
   roles:

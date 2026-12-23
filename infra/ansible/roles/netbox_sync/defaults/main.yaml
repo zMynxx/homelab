@@ -6,7 +6,8 @@
 netbox_sync_url: "https://netbox.{{ homelab_domain }}"
 # Caddy serves NetBox with a cert from the Homelab Root CA, which the controller may not trust:
 # pass the CA file (validate_certs is a path for requests) instead of disabling verification.
-netbox_sync_ca: "{{ role_path }}/../netbox/files/homelab-root-ca.crt"
+# Set at run time to a temp file written from roles/ca_trust's fingerprint-checked PEM.
+netbox_sync_ca: ""
 # v2 token (Authorization: Bearer nbt_<key>.<token>) of the `ansible` superuser, from roles/netbox
 netbox_sync_token: "nbt_{{ hostvars['netbox'].netbox_secret_sync_token_key }}.{{ hostvars['netbox'].netbox_secret_sync_token }}"
 # Inventory host and NetBox device name of the firewall; its interfaces come from vars/interfaces.yaml

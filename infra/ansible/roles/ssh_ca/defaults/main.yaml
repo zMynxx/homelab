@@ -20,7 +20,7 @@ ssh_ca_host_cert_validity: 720h
 ssh_ca_host_cert_min_days_left: 7     # re-issue from the controller below this
 
 ssh_ca_url: "{{ stepca_url }}"
-ssh_ca_root: /usr/local/share/ca-certificates/homelab-root-ca.crt   # installed by roles/step_cli
+ssh_ca_root: /usr/local/share/ca-certificates/homelab-root-ca.crt   # installed by roles/ca_trust (ca_trust_debian_path)
 ssh_ca_host_ca_pub: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../tinyca/pki/ssh_host_ca.pub') }}"
 ssh_ca_admin_jwk_password: >-
   {{ lookup('community.sops.sops', playbook_dir ~ '/../../tinyca/pki/provisioners.sops.yaml',

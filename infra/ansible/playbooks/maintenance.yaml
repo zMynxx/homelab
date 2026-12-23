@@ -2,7 +2,7 @@
 # Baseline config, TinyCA trust + package updates. Guests (incl. LXC via pct) first,
 # Proxmox host last, one at a time.
 - name: Maintain guests and servers
-  hosts: linux:!proxmox
+  hosts: linux:!proxmox:!stepca
   serial: "50%"
   become: "{{ ansible_user != 'root' }}"
   roles:

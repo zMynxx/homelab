@@ -1,0 +1,197 @@
+---
+# Force new certificates where nothing recovers them by itself: a manual, opt-in Semaphore
+# template, NOT scheduled (certs-check.yaml is the schedule and says when to run this). Two
+# remedies, in this order (Caddy's certificates come from step-ca):
+#
+#   1. step-ca on the Pi (group stepca): restart it so it signs a fresh :8443 serving certificate.
+#      Runs when the step-ca endpoint fails the same check as certs-check.yaml, or with
+#      -e certs_renew_stepca=true; never when it is healthy, and not when -e certs_renew_hosts is
+#      given (name the CA explicitly then). Refuses first when the Pi's clock isn't NTP-synchronized
+#      (restarting with a bad clock only re-signs a bad certificate), when the restart would need a
+#      YubiKey PIN/password prompt (the PIN is in ca.json, so it normally doesn't) and when the
+#      YubiKey isn't detected. Then it waits for /health and re-probes :8443.
+#   2. Caddy on OPNsense: for the route hosts in -e certs_renew_hosts=grafana,keycloak (or a JSON
+#      list; full names work too) or, when unset, the routes that fail the endpoint check (probed
+#      after step-ca is fixed): delete Caddy's stored certificate, restart Caddy once (a reload
+#      keeps the in-memory cache), re-probe. Targets a vhost that fell back to "Caddy Local
+#      Authority" or got no certificate at all, or whose renewal stalled.
+#
+# Nothing failing = nothing touched, no restart. Safety: Caddy's part refuses when TinyCA's ACME
+# isn't usable from OPNsense (the sites would end up with no certificate; override:
+# -e certs_renew_force=true) and when the automatic selection is more than certs_renew_max_auto
+# routes (probably DNS or Caddy down, not certificates; same override). Restarting Caddy briefly
+# drops every site; restarting step-ca pauses issuance for a few seconds. Needs the SOPS age key
+# like certs-check.yaml. From a workstation: just ansible-certs-renew -e certs_renew_hosts=grafana
+- name: Decide whether step-ca needs a restart
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../vars/routes.yaml
+  vars:
+    certs_renew_present: >-
+      {{ (caddy_routes | rejectattr('state', 'defined') | list
+          + caddy_routes | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list)
+         | map(attribute='host') | list }}
+  tasks:
+    - name: Normalise the requested hosts
+      ansible.builtin.set_fact:
+        certs_renew_requested: >-
+          {%- set h = certs_renew_hosts | default([]) -%}
+          {%- if h is string -%}
+          {%-   set h = (h | from_yaml) if h.strip().startswith('[') else h.split(',') -%}
+          {%- endif -%}
+          {{ h | map('trim') | map('regex_replace', '[.]' ~ (homelab_domain | regex_escape) ~ '$', '')
+             | reject('eq', '') | unique | list }}
+
+    - name: Refuse hosts that are not routes
+      ansible.builtin.assert:
+        that: certs_renew_requested | difference(certs_renew_present) | length == 0
+        fail_msg: >-
+          Not present routes in vars/routes.yaml: {{ certs_renew_requested | difference(certs_renew_present) | join(', ') }}
+        quiet: true
+
+    - name: Probe step-ca
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: endpoints
+      vars:
+        certs_check_only_stepca: true
+      when:
+        - not certs_renew_stepca | default(false) | bool
+        - certs_renew_requested | length == 0
+
+    - name: Decide
+      ansible.builtin.set_fact:
+        certs_renew_stepca_needed: >-
+          {{ certs_renew_stepca | default(false) | bool
+             or (certs_renew_requested | length == 0 and certs_check_stepca_failing | default(false) | bool) }}
+
+    - name: Show the decision
+      ansible.builtin.debug:
+        msg: "step-ca: {{ 'restart needed' if certs_renew_stepca_needed | bool else 'healthy or not requested, not restarted' }}"
+
+- name: Restart step-ca
+  hosts: stepca
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Restart and wait for /health
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: renew_stepca
+      when: hostvars['localhost'].certs_renew_stepca_needed | bool
+
+- name: Pick the routes to renew
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../vars/routes.yaml
+  vars:
+    certs_renew_max_auto: 10
+    certs_renew_present: >-
+      {{ (caddy_routes | rejectattr('state', 'defined') | list
+          + caddy_routes | selectattr('state', 'defined') | selectattr('state', 'eq', 'present') | list)
+         | map(attribute='host') | list }}
+  tasks:
+    # step-ca's new certificate must verify before anything is judged by it
+    - name: Re-probe step-ca after the restart
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: endpoints
+      vars:
+        certs_check_only_stepca: true
+        certs_check_pre_delay: 5
+      when: certs_renew_stepca_needed | bool
+
+    - name: Fail when step-ca still fails the check
+      ansible.builtin.fail:
+        msg: >-
+          step-ca is still failing after the restart:
+          {{ certs_check_endpoint_report | selectattr('problems') | map(attribute='problems') | flatten | join('; ') }}.
+          Nothing was done to Caddy. Check the CA host (clock, YubiKey, journalctl -u step-ca).
+      when:
+        - certs_renew_stepca_needed | bool
+        - certs_check_stepca_failing | bool
+
+    - name: Probe the routes to find the failing ones
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: endpoints
+      vars:
+        certs_check_only_routes: "{{ certs_renew_present }}"
+      when: certs_renew_requested | length == 0
+
+    - name: Set the targets
+      ansible.builtin.set_fact:
+        certs_renew_targets: "{{ certs_renew_requested if certs_renew_requested | length > 0 else certs_check_failed_routes }}"
+
+    - name: Refuse a suspiciously large automatic selection
+      ansible.builtin.assert:
+        that: certs_renew_requested | length > 0 or certs_renew_targets | length <= certs_renew_max_auto or certs_renew_force | default(false) | bool
+        fail_msg: >-
+          {{ certs_renew_targets | length }} routes fail ({{ certs_renew_targets | join(', ') }}): more than
+          certs_renew_max_auto={{ certs_renew_max_auto }}. That looks like DNS, Caddy or TinyCA being down rather than
+          certificates. Check certs-check.yaml's output, or name the routes with -e certs_renew_hosts=[...] or force with
+          -e certs_renew_force=true.
+        quiet: true
+
+    - name: Show the targets
+      ansible.builtin.debug:
+        msg: >-
+          {{ ('Renewing ' ~ certs_renew_targets | join(', ')) if certs_renew_targets | length > 0
+             else 'Every route serves a healthy homelab certificate: nothing to renew, Caddy is not restarted.' }}
+
+- name: Delete the stored certificates and restart Caddy
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  vars:
+    certs_renew_targets: "{{ hostvars['localhost'].certs_renew_targets }}"
+  tasks:
+    - name: Renew
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: renew
+      when: certs_renew_targets | length > 0
+
+# Caddy needs a moment to get the certificates, so each attempt waits first
+- name: Re-probe the renewed routes
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../vars/routes.yaml
+  vars:
+    certs_renew_attempts: 4
+  tasks:
+    - name: Probe until they serve a healthy certificate
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: endpoints
+      vars:
+        certs_check_only_routes: "{{ certs_renew_targets }}"
+        certs_check_pre_delay: 20
+      loop: "{{ range(1, certs_renew_attempts + 1) | list }}"
+      loop_control:
+        loop_var: certs_renew_attempt
+      when:
+        - certs_renew_targets | length > 0
+        - certs_renew_attempt == 1 or certs_check_failed_routes | length > 0
+
+    - name: Report the result
+      ansible.builtin.debug:
+        msg: >-
+          {%- set out = [] -%}
+          {%- for r in certs_check_endpoint_report -%}
+          {%-   set _ = out.append(r.name ~ ': ' ~ (r.problems | join('; ') if r.problems else 'ok, issuer ' ~ r.issuer ~ ', ' ~ r.left ~ ' left')) -%}
+          {%- endfor -%}
+          {{ out }}
+      when: certs_renew_targets | length > 0
+
+    - name: Fail when a route still has no healthy certificate
+      ansible.builtin.fail:
+        msg: >-
+          Still failing after the restart: {{ certs_check_failed_routes | join(', ') }}. Check Caddy's log and
+          TinyCA (DNS answer for the route, step-ca's certificate, ACME).
+      when:
+        - certs_renew_targets | length > 0
+        - certs_check_failed_routes | length > 0

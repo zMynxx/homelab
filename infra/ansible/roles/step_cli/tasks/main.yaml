@@ -33,21 +33,11 @@
     state: present
     update_cache: true
 
-# Root cert comes from the repo (SOPS), so trusting TinyCA works even while TinyCA is down.
+# Root cert comes from the repo (SOPS) and is fingerprint-checked by roles/ca_trust, so trusting
+# TinyCA works even while TinyCA is down.
 - name: Install TinyCA root into the system trust store
-  ansible.builtin.copy:
-    content: "{{ step_cli_root_ca }}"
-    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Update CA certificates
-
-- name: Check the installed root matches the pinned fingerprint
-  ansible.builtin.command: step certificate fingerprint /usr/local/share/ca-certificates/homelab-root-ca.crt
-  register: step_cli_fp
-  changed_when: false
-  failed_when: step_cli_fp.stdout | trim != stepca_fingerprint
+  ansible.builtin.include_role:
+    name: ca_trust
 
 # Online part: writes ~/.step config (CA URL) for later `step ca ...` use. Best-effort —
 # fails while step-ca's server certificate is expired, without blocking the bootstrap.

@@ -11,24 +11,10 @@
 
 # Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); trust it so the
 # app can reach HTTPS endpoints behind Caddy (OIDC discovery, token, JWKS).
+# The role rebuilds the CA bundle right away, so Core can verify Keycloak even if a later task fails.
 - name: Trust the Homelab Root CA for the Keycloak issuer
-  ansible.builtin.copy:
-    src: homelab-root-ca.crt
-    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
-    mode: "0644"
-  notify: Update CA certificates
-
-# Caddy's old local CA no longer signs anything; drop it from the trust store
-- name: Remove the retired Caddy local CA
-  ansible.builtin.file:
-    path: /usr/local/share/ca-certificates/caddy-local-ca.crt
-    state: absent
-  notify: Update CA certificates
-
-# Rebuild the bundle now: a later failure would otherwise drop the pending handler and
-# the rerun would see no change, leaving Core unable to verify Keycloak.
-- name: Apply the CA bundle update
-  ansible.builtin.meta: flush_handlers
+  ansible.builtin.include_role:
+    name: ca_trust
 
 - name: Ensure PostgreSQL is running
   ansible.builtin.systemd_service:

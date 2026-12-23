@@ -1,0 +1,7 @@
+---
+# The controller-side probe is the default entry point; the others are used with tasks_from:
+#   endpoints  TLS probe of the routes, step-ca and pve + CA expiry (localhost)
+#   hosts      trust anchor + SSH host certificates on one host
+#   report     aggregate, notify via ntfy, fail the run (localhost)
+- name: Probe the TLS endpoints
+  ansible.builtin.import_tasks: endpoints.yaml

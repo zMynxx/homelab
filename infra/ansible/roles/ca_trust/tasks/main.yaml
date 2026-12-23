@@ -1,0 +1,20 @@
+---
+# Installs the Homelab Root CA (TinyCA / step-ca) into the host's trust store. Callers use
+# include_role at the point they need trust; roles/alloy, homarr and netbox_sync only need the
+# verified PEM and use `tasks_from: verify` with `public: true`.
+# gather_facts is off in most playbooks and the role needs the OS family
+- name: Gather the OS family
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts['os_family'] is not defined
+
+- name: Verify the Homelab Root CA fingerprint
+  ansible.builtin.import_tasks: verify.yaml
+
+- name: Install the Homelab Root CA (Debian family)
+  ansible.builtin.import_tasks: debian.yaml
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install the Homelab Root CA (FreeBSD)
+  ansible.builtin.import_tasks: freebsd.yaml
+  when: ansible_facts['os_family'] == 'FreeBSD'

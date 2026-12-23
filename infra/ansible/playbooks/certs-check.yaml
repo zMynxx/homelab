@@ -1,0 +1,52 @@
+---
+# Certificate health check, read-only: the daily Semaphore schedule (cron `0 7 * * *`). Grafana
+# already alerts on the blackbox probes' expiry for the Caddy routes; this covers what blackbox
+# can't (roles/certs_check):
+#   1. localhost: every route in vars/routes.yaml, step-ca (:8443) and pve (:8006) over TLS. A
+#      homelab endpoint fails when it is unreachable or serves no certificate, the issuer isn't
+#      the homelab intermediate (also verified against the root in the PKI export), or less than
+#      certs_check_min_remaining_ratio of the lifetime is left (leaves live hours to days, so a
+#      ratio, not days). pve serves Proxmox's own certificate: warning only. The root and the
+#      intermediate (as step-ca serves it) warn under certs_check_ca_min_days.
+#   2. every linux host and firewall: the trust anchor has the pinned fingerprint
+#      (stepca_fingerprint) and no SSH host certificate expires within certs_check_ssh_min_days.
+#      An unreachable host is a finding. The CA host (group stepca, the Pi) also gets: step-ca and
+#      pcscd active, clock NTP-synchronized and within certs_check_stepca_max_skew_seconds of the
+#      controller (no RTC: a wrong clock is the likely cause of the past :8443 expiry), and step-ca's
+#      /health answering from the Pi itself. step-ca's own leaf is 24 h: its ratio threshold is 0.1.
+#   3. localhost: one summary, one ntfy message (topic homelab-alerts) when something failed, then
+#      the run fails so Semaphore marks the task.
+#
+# Semaphore: needs the SOPS age key (variable-group secret SOPS_AGE_KEY, no ANSIBLE_VARS_ENABLED)
+# for the PKI export and the ntfy token (grafana_secret_ntfy_token). Run from workstation:
+# just ansible-certs-check
+- name: Probe the TLS endpoints
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../vars/routes.yaml
+  tasks:
+    - name: Check the routes, step-ca, pve and the CAs
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: endpoints
+
+- name: Check the hosts
+  hosts: linux:firewalls:!offline
+  gather_facts: false
+  # An unreachable host becomes a finding (roles/certs_check/tasks/hosts.yaml), not a dead play
+  ignore_unreachable: true
+  tasks:
+    - name: Check the trust anchor and SSH host certificates
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: hosts
+
+- name: Report
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Summarize, notify and fail on findings
+      ansible.builtin.include_role:
+        name: certs_check
+        tasks_from: report
