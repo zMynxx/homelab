@@ -46,6 +46,23 @@
     mode: "0640"
   notify: Restart grafana-server
 
+- name: Install plugins
+  ansible.builtin.command:
+    argv: [runuser, -u, grafana, --, grafana, cli, --homepath, "{{ grafana_homepath }}",
+           plugins, install, "{{ item }}"]
+    creates: "/var/lib/grafana/plugins/{{ item }}"
+  loop: "{{ grafana_plugins }}"
+  notify: Restart grafana-server
+
+- name: Provision the datasources
+  ansible.builtin.template:
+    src: datasources.yaml.j2
+    dest: /etc/grafana/provisioning/datasources/homelab.yaml
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana-server
+
 - name: Start grafana-server
   ansible.builtin.systemd_service:
     name: grafana-server

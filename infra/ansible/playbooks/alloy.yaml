@@ -1,0 +1,49 @@
+---
+# Grafana Alloy agents (roles/alloy): host metrics -> VictoriaMetrics, logs -> VictoriaLogs,
+# through Caddy (metrics.<domain>, logs.<domain>). Talos nodes are covered in-cluster by the
+# OTel collector. defguard-edge (CT 105) sits in the DMZ, which may not reach the internal routes.
+
+# The Proxmox host also exports per-guest metrics (cAdvisor over the lxc/qemu cgroups)
+- name: Alloy on the Proxmox hosts
+  hosts: proxmox
+  gather_facts: true
+  gather_subset: [min]
+  become: true
+  vars:
+    alloy_cadvisor: true
+  roles:
+    - alloy
+  post_tasks:
+    - name: List the running containers
+      ansible.builtin.command: pct list
+      register: alloy_pct_list
+      changed_when: false
+      check_mode: false
+
+- name: Alloy in the LXCs
+  hosts: lxc:!defguard-edge
+  gather_facts: false
+  vars:
+    alloy_unix_disable_collectors: [hwmon, thermal_zone, powersupplyclass, nvme, infiniband, zfs, mdadm, rapl, edac, btrfs]
+  pre_tasks:
+    # Stopped CTs (pct exec can't reach them) are skipped, not failed
+    - name: Skip a stopped container
+      ansible.builtin.meta: end_host
+      when:
+        - hostvars['pve'].alloy_pct_list is defined   # unknown with --limit lxc: try them all
+        - not (hostvars['pve'].alloy_pct_list.stdout_lines
+               | select('match', '^' ~ proxmox_vmid ~ '\s+running\s') | list)
+
+    - name: Gather minimal facts
+      ansible.builtin.setup:
+        gather_subset: [min]
+  roles:
+    - alloy
+
+- name: Alloy on OPNsense
+  hosts: firewalls
+  gather_facts: true
+  gather_subset: [min]
+  become: true
+  roles:
+    - alloy

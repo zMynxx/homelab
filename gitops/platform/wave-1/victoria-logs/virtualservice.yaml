@@ -1,0 +1,20 @@
+---
+# VictoriaLogs for clients outside the cluster (Alloy agents, the Grafana LXC) through Caddy
+# (logs.opnsense.internal, infra/ansible/vars/routes.yaml) and the Istio ingress gateway.
+# No auth on the write/query API: Caddy's allowed_cidrs is the only gate.
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: logs
+  namespace: monitoring
+spec:
+  hosts:
+    - logs.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - route:
+        - destination:
+            host: victoria-logs-single-server.monitoring.svc.cluster.local
+            port:
+              number: 9428

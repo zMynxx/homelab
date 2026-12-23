@@ -1,0 +1,19 @@
+---
+# Needs ansible_facts.system (gather_subset min): Linux -> apt package, FreeBSD -> release binary
+- name: Load the per-OS paths
+  ansible.builtin.include_vars: "{{ ansible_facts.system }}.yaml"
+
+- name: Install and configure Alloy ({{ ansible_facts.system }})
+  ansible.builtin.include_tasks: "{{ ansible_facts.system | lower }}.yaml"
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Alloy to be ready
+  ansible.builtin.uri:
+    url: http://127.0.0.1:12345/-/ready
+  register: alloy_ready
+  until: alloy_ready.status == 200
+  retries: 20
+  delay: 3
+  when: not ansible_check_mode

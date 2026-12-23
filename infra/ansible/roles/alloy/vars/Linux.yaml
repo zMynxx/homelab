@@ -1,0 +1,4 @@
+---
+alloy_config_dir: /etc/alloy
+alloy_config: /etc/alloy/config.alloy
+alloy_ca_file: /etc/alloy/homelab-root-ca.crt

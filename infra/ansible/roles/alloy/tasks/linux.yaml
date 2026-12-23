@@ -1,0 +1,81 @@
+---
+# Same file name as the Grafana community script's repo (LXC 120), so the two never duplicate
+- name: Create the apt keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add the Grafana apt key
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /etc/apt/keyrings/grafana.asc
+    mode: "0644"
+
+- name: Add the Grafana apt repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/grafana.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: https://apt.grafana.com
+      Suites: stable
+      Components: main
+      Signed-By: /etc/apt/keyrings/grafana.asc
+  register: alloy_apt_repo
+
+- name: Install Alloy
+  ansible.builtin.apt:
+    name: alloy
+    state: present
+    update_cache: "{{ alloy_apt_repo.changed }}"
+    cache_valid_time: 3600
+
+# journald (systemd-journal) and /var/log (adm)
+- name: Let alloy read the logs
+  ansible.builtin.user:
+    name: alloy
+    groups: [systemd-journal, adm]
+    append: true
+  notify: Restart alloy
+
+- name: Install the Homelab Root CA for the Caddy endpoints
+  ansible.builtin.copy:
+    src: homelab-root-ca.crt
+    dest: "{{ alloy_ca_file }}"
+    mode: "0644"
+  notify: Restart alloy
+
+- name: Write config.alloy
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ alloy_config }}"
+    owner: root
+    group: alloy
+    mode: "0640"
+    validate: alloy fmt %s
+  notify: Restart alloy
+
+- name: Create the alloy unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/alloy.service.d
+    state: directory
+    mode: "0755"
+  when: alloy_cadvisor
+
+# cAdvisor reads every guest's cgroup and /proc entries, which the alloy user can't
+- name: Run alloy as root for cAdvisor
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/alloy.service.d/cadvisor-root.conf
+    mode: "0644"
+    content: |
+      [Service]
+      User=root
+  when: alloy_cadvisor
+  notify: Restart alloy
+
+- name: Start Alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    state: started
+    enabled: true

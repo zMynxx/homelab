@@ -1,0 +1,83 @@
+---
+# No FreeBSD package or OPNsense plugin: the release binary, checked against SHA256SUMS
+- name: Read the installed Alloy version
+  ansible.builtin.command: "{{ alloy_binary }} --version"
+  register: alloy_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install Alloy {{ alloy_freebsd_version }}
+  when: ('v' ~ alloy_freebsd_version) not in (alloy_installed.stdout | default(''))
+  block:
+    - name: Download the release on the controller
+      ansible.builtin.get_url:
+        url: "{{ alloy_freebsd_url }}/alloy-freebsd-amd64.zip"
+        dest: "/tmp/alloy-freebsd-amd64-{{ alloy_freebsd_version }}.zip"
+        checksum: "sha256:{{ alloy_freebsd_url }}/SHA256SUMS"
+        mode: "0644"
+      delegate_to: localhost
+      become: false
+
+    - name: Unpack the binary on the host
+      ansible.builtin.unarchive:
+        src: "/tmp/alloy-freebsd-amd64-{{ alloy_freebsd_version }}.zip"
+        dest: /tmp
+        include: [alloy-freebsd-amd64]
+
+    - name: Install the binary
+      ansible.builtin.copy:
+        src: /tmp/alloy-freebsd-amd64
+        dest: "{{ alloy_binary }}"
+        remote_src: true
+        mode: "0755"
+      notify: Restart alloy
+
+    - name: Remove the unpacked binary
+      ansible.builtin.file:
+        path: /tmp/alloy-freebsd-amd64
+        state: absent
+
+- name: Create the config and storage directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - "{{ alloy_config_dir }}"
+    - "{{ alloy_storage_dir }}"
+
+- name: Install the Homelab Root CA for the Caddy endpoints
+  ansible.builtin.copy:
+    src: homelab-root-ca.crt
+    dest: "{{ alloy_ca_file }}"
+    mode: "0644"
+  notify: Restart alloy
+
+- name: Write config.alloy
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ alloy_config }}"
+    mode: "0640"
+    validate: "{{ alloy_binary }} fmt %s"
+  notify: Restart alloy
+
+- name: Install the rc.d script
+  ansible.builtin.template:
+    src: alloy.rc.j2
+    dest: /usr/local/etc/rc.d/alloy
+    mode: "0755"
+  notify: Restart alloy
+
+# OPNsense's rc.freebsd starts every rc.d script enabled in /etc/rc.conf.d at boot
+- name: Enable Alloy at boot
+  ansible.builtin.copy:
+    dest: /etc/rc.conf.d/alloy
+    mode: "0644"
+    content: |
+      alloy_enable="YES"
+
+- name: Start Alloy
+  ansible.builtin.service:
+    name: alloy
+    state: started

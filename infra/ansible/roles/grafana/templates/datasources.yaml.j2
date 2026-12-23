@@ -1,0 +1,19 @@
+# {{ ansible_managed }} (roles/grafana)
+apiVersion: 1
+datasources:
+  - name: VictoriaMetrics
+    uid: victoriametrics
+    type: prometheus
+    access: proxy
+    url: {{ grafana_vm_url }}
+    isDefault: true
+    editable: false
+    jsonData:
+      prometheusType: Prometheus
+      httpMethod: POST
+  - name: VictoriaLogs
+    uid: victorialogs
+    type: victoriametrics-logs-datasource
+    access: proxy
+    url: {{ grafana_vl_url }}
+    editable: false

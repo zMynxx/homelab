@@ -1,0 +1,23 @@
+#!/bin/sh
+# {{ ansible_managed }} (roles/alloy)
+#
+# PROVIDE: alloy
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name=alloy
+rcvar=alloy_enable
+
+load_rc_config $name
+
+: ${alloy_enable:="NO"}
+
+# The pidfile holds the daemon(8) supervisor (-P), so rc.subr matches it against `command`
+# and `stop` ends both. -r restarts Alloy if it exits; its own log goes to syslog (tag alloy).
+pidfile="/var/run/${name}.pid"
+command=/usr/sbin/daemon
+command_args="-r -P ${pidfile} -S -T ${name} {{ alloy_binary }} run --storage.path={{ alloy_storage_dir }} --server.http.listen-addr=127.0.0.1:12345 {{ alloy_config }}"
+
+run_rc_command "$1"
