@@ -1,0 +1,25 @@
+---
+# Config for the community-scripts install (Debian, apt.grafana.com package): config
+# /etc/grafana/grafana.ini, data /var/lib/grafana (SQLite), home /usr/share/grafana,
+# systemd unit grafana-server, HTTP on 3000.
+grafana_port: 3000
+grafana_config: /etc/grafana/grafana.ini
+grafana_homepath: /usr/share/grafana
+# Secrets reach grafana-server as GF_* env vars from this file (systemd drop-in), so
+# grafana.ini holds none and its diff stays visible
+grafana_env_file: /etc/grafana/secrets.env
+# Native OIDC via Keycloak (realm homelab, users/groups from LLDAP) through generic_oauth.
+# Keycloak only lets grafana-users/grafana-admins log in (vars/keycloak.yaml access_groups).
+grafana_external_url: "https://grafana.{{ homelab_domain }}"
+grafana_oidc_issuer: "https://keycloak.{{ homelab_domain }}/realms/homelab"
+grafana_oidc_client_id: grafana
+# Client secret from Keycloak's SOPS vars (pushed to the client by roles/keycloak)
+grafana_oidc_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[grafana_oidc_client_id] }}"
+# The `groups` claim carries plain group names (grafana-users, grafana-admins). Admins become
+# org Admin and Grafana server admin, users Viewer; the role is re-synced on every login.
+grafana_users_group: grafana-users
+grafana_admins_group: grafana-admins
+# Local break-glass admin (the login form stays on next to "Sign in with Keycloak").
+# inventory/host_vars/grafana/secrets.sops.yaml
+grafana_admin_user: admin
+grafana_admin_password: "{{ grafana_secret_admin_password }}"

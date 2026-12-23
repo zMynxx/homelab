@@ -1,0 +1,98 @@
+---
+# Caddy on OPNsense serves certs from the Homelab Root CA (TinyCA / step-ca); trust it so Grafana
+# can reach the Keycloak token and userinfo endpoints behind Caddy (Go reads the system store).
+- name: Trust the Homelab Root CA for the Keycloak issuer
+  ansible.builtin.copy:
+    src: homelab-root-ca.crt
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
+    mode: "0644"
+  notify: Update CA certificates
+
+- name: Write the secrets env file
+  ansible.builtin.copy:
+    dest: "{{ grafana_env_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET={{ grafana_oidc_client_secret }}
+  no_log: true
+  diff: false
+  notify: Restart grafana-server
+
+- name: Create the grafana-server unit drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/grafana-server.service.d
+    state: directory
+    mode: "0755"
+
+# systemd reads the file as root, so it can stay root-only
+- name: Load the secrets env file into grafana-server
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/grafana-server.service.d/homelab-secrets.conf
+    mode: "0644"
+    content: |
+      [Service]
+      EnvironmentFile={{ grafana_env_file }}
+  notify: Restart grafana-server
+
+# Replaces the package's commented-out example grafana.ini
+- name: Write grafana.ini
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: "{{ grafana_config }}"
+    owner: root
+    group: grafana
+    mode: "0640"
+  notify: Restart grafana-server
+
+- name: Start grafana-server
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    state: started
+    enabled: true
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Grafana to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ grafana_port }}/api/health"
+  register: grafana_health
+  until: grafana_health.status == 200
+  retries: 30
+  delay: 3
+
+# admin_password only applies when the DB is first created, which the community script already
+# did (admin/admin). Reset it when the SOPS password doesn't log in.
+- name: Check the local admin password
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ grafana_port }}/api/user"
+    url_username: "{{ grafana_admin_user }}"
+    url_password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 401]
+  register: grafana_admin_login
+  no_log: true
+  check_mode: false
+
+- name: Set the local admin password from SOPS
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - grafana
+      - --
+      - grafana
+      - cli
+      - --homepath
+      - "{{ grafana_homepath }}"
+      - --config
+      - "{{ grafana_config }}"
+      - admin
+      - reset-admin-password
+      - --password-from-stdin
+    stdin: "{{ grafana_admin_password }}"
+  no_log: true
+  changed_when: true
+  when: grafana_admin_login.status == 401

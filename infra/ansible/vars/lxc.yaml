@@ -146,3 +146,12 @@ lxc_containers:
     memory: 512
     disk: 4             # script default 2 GB; leaves room for the message cache and attachments
     hwaddr: BC:24:11:5E:B2:7C
+
+  - ctid: 120
+    hostname: grafana
+    description: Grafana — dashboards and alerting (Keycloak OIDC) — community-scripts
+    community_script: grafana
+    cores: 1
+    memory: 1024        # script default 512 MB; unified alerting, plugins and future Loki/VictoriaLogs queries
+    disk: 8             # script default 4 GB; SQLite DB, plugins and dashboard versions live in the CT
+    hwaddr: BC:24:11:51:C8:21

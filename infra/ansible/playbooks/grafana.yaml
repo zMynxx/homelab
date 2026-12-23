@@ -1,0 +1,7 @@
+---
+# Grafana in LXC 120 (created by the community script via just ansible-lxc)
+- name: Grafana dashboards and alerting
+  hosts: grafana
+  gather_facts: false
+  roles:
+    - grafana

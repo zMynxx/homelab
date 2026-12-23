@@ -35,13 +35,23 @@ keycloak_clients:
     root_url: https://netbox.opnsense.internal
     redirect_uris: [https://netbox.opnsense.internal/oauth/complete/oidc/]
     access_groups: [netbox-users, netbox-admins]
+  # Grafana (LXC 120, roles/grafana): generic_oauth, which owns the /login/generic_oauth callback.
+  # Its sign-out goes through Keycloak's end-session endpoint and comes back to /login.
+  - client_id: grafana
+    name: Grafana
+    pkce: true
+    attributes:
+      post.logout.redirect.uris: https://grafana.opnsense.internal/login
+    root_url: https://grafana.opnsense.internal
+    redirect_uris: [https://grafana.opnsense.internal/login/generic_oauth]
+    access_groups: [grafana-users, grafana-admins]
   # Shared oauth2-proxy (LXC 102): forward_auth for argocd and the media UIs (Caddy sso: true)
-  # and Istio ext-authz for grafana, longhorn, hubble, kiali. Any of those apps' groups may sign in.
+  # and Istio ext-authz for longhorn, hubble, kiali. Any of those apps' groups may sign in.
   - client_id: oauth2-proxy
     name: OAuth2 Proxy
     root_url: https://oauth2proxy.opnsense.internal
     redirect_uris: [https://oauth2proxy.opnsense.internal/oauth2/callback]
-    access_groups: [argocd-users, argocd-admins, grafana-users, grafana-admins, longhorn-users, longhorn-admins,
+    access_groups: [argocd-users, argocd-admins, longhorn-users, longhorn-admins,
                     hubble-users, hubble-admins, kiali-users, kiali-admins, media-admins]
   # Argo CD's Dex OIDC connector (gitops/bootstrap/argocd)
   - client_id: argocd

@@ -67,6 +67,10 @@ ansible-netbox *ARGS:
 ansible-ntfy *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/ntfy.yaml --diff {{ARGS}}
 
+# Configure Grafana (LXC 120, community-scripts install): dashboards and alerting with Keycloak OIDC
+ansible-grafana *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/grafana.yaml --diff {{ARGS}}
+
 # Sync NetBox from the repo (sites, devices, cables, VLANs, prefixes, IPs, LXCs/VMs): repo vars are the source of truth (use --check to preview)
 ansible-netbox-sync *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/netbox-sync.yaml --diff {{ARGS}}

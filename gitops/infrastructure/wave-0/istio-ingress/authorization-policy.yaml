@@ -17,5 +17,4 @@ spec:
     - to:
         - operation:
             hosts:
-              - grafana.opnsense.internal
               - longhorn.opnsense.internal

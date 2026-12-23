@@ -35,7 +35,6 @@ gitops/
 │   ├── dragonfly-argocd-cache.yaml
 │   ├── istio-ingress.yaml
 │   ├── databases.yaml
-│   ├── grafana.yaml
 │   ├── otel-collector.yaml
 │   ├── tempo.yaml
 │   ├── victoria-logs.yaml
@@ -53,7 +52,6 @@ gitops/
 │   └── istio-ingress/            # Gateway + certificate
 └── platform/                     # Configs for platform/application services
     ├── observability/
-    │   ├── grafana/
     │   ├── otel-collector/
     │   ├── tempo/
     │   ├── victoria-logs/
