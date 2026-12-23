@@ -1,0 +1,31 @@
+---
+# The agent must not be newer than its manager, so the target version comes from the manager
+# (once per play) unless wazuh_agent_version overrides it. The Debian and OPNsense paths share it.
+- name: Read the manager version
+  ansible.builtin.command: /var/ossec/bin/wazuh-control info -v
+  delegate_to: "{{ wazuh_agent_manager_host }}"
+  run_once: true
+  register: wazuh_agent_manager_info
+  changed_when: false
+  check_mode: false
+  when: wazuh_agent_version | length == 0
+
+- name: Resolve the target agent version
+  ansible.builtin.set_fact:
+    wazuh_agent_target_version: >-
+      {{ wazuh_agent_version if wazuh_agent_version | length > 0
+         else wazuh_agent_manager_info.stdout | regex_search('[0-9]+\.[0-9]+\.[0-9]+') }}
+
+- name: Check the target version is valid
+  ansible.builtin.assert:
+    that: wazuh_agent_target_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+    fail_msg: "Could not determine the Wazuh version from the manager: {{ wazuh_agent_manager_info.stdout | default('') }}"
+    quiet: true
+
+- name: Install the agent on Debian hosts
+  ansible.builtin.include_tasks: debian.yaml
+  when: "'firewalls' not in group_names"
+
+- name: Install the agent on OPNsense
+  ansible.builtin.include_tasks: opnsense.yaml
+  when: "'firewalls' in group_names"

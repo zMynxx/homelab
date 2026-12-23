@@ -1,0 +1,98 @@
+---
+# Config for the community-scripts install (ct/wazuh.sh runs `wazuh-install.sh -a`, the
+# all-in-one Wazuh 4.14.x). Install paths and units:
+#   wazuh-manager    /var/ossec (ossec.conf, authd.pass), API on :55000, agents on :1514/:1515
+#   wazuh-indexer    /etc/wazuh-indexer (certs/, opensearch-security/), :9200
+#   wazuh-dashboard  /etc/wazuh-dashboard/opensearch_dashboards.yml, :443 with a self-signed
+#                    cert (Caddy fronts it with tls_skip_verify)
+#   /root/wazuh.creds                 indexer admin login written by the community script
+#   /root/wazuh-install-files.tar     kept by the installer; holds wazuh-passwords.txt with the
+#                                     API users (wazuh, wazuh-wui). Stale if the passwords are
+#                                     changed after install.
+# The role only configures; it never reinstalls Wazuh.
+#
+# Unprivileged LXC: the indexer (OpenSearch/Lucene) needs vm.max_map_count >= 262144. That is
+# a kernel sysctl the container can't set, so it must be raised on the Proxmox host
+# (/etc/sysctl.d). The role asserts it up front and fails with a clear message otherwise.
+wazuh_min_max_map_count: 262144
+
+wazuh_install_files_tar: /root/wazuh-install-files.tar
+wazuh_passwords_member: wazuh-install-files/wazuh-passwords.txt
+# API admin used for the RBAC rules below (listed in wazuh-passwords.txt)
+wazuh_api_admin_user: wazuh
+wazuh_api_url: https://127.0.0.1:55000
+wazuh_dashboard_url: https://127.0.0.1:443
+
+wazuh_ossec_conf: /var/ossec/etc/ossec.conf
+wazuh_authd_pass_file: /var/ossec/etc/authd.pass
+# Shared agent enrollment password (SOPS: inventory/host_vars/wazuh/secrets.sops.yaml)
+wazuh_authd_password: "{{ wazuh_secret_authd_password }}"
+
+wazuh_indexer_host: 127.0.0.1
+wazuh_indexer_port: 9200
+wazuh_indexer_conf_dir: /etc/wazuh-indexer
+wazuh_indexer_security_dir: /etc/wazuh-indexer/opensearch-security
+wazuh_indexer_certs_dir: /etc/wazuh-indexer/certs
+wazuh_indexer_home: /usr/share/wazuh-indexer
+wazuh_indexer_idp_metadata: "{{ wazuh_indexer_security_dir }}/idp-metadata.xml"
+# securityadmin remembers what it applied here, so a failed run is retried on the next one
+# (handlers would be lost after a failure) and a clean run changes nothing
+wazuh_state_dir: /var/lib/ansible-wazuh
+
+wazuh_dashboard_conf: /etc/wazuh-dashboard/opensearch_dashboards.yml
+# Wazuh dashboard app config (4.x). run_as must be true for the backend-role mapping
+wazuh_dashboard_app_conf: /usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+
+# SAML SSO via Keycloak (realm homelab, users/groups from LLDAP). The Keycloak client
+# (vars/keycloak.yaml) must use client_id wazuh and emit the user's groups in the SAML
+# attribute named by wazuh_saml_roles_key.
+wazuh_external_url: "https://wazuh.{{ homelab_domain }}"
+wazuh_keycloak_issuer: "https://keycloak.{{ homelab_domain }}/realms/homelab"
+wazuh_keycloak_metadata_url: "{{ wazuh_keycloak_issuer }}/protocol/saml/descriptor"
+wazuh_saml_client_id: wazuh
+wazuh_saml_roles_key: Roles
+# Key that signs the SAML token exchange (SOPS)
+wazuh_saml_exchange_key: "{{ wazuh_secret_saml_exchange_key }}"
+# Plain group names from the SAML attribute become OpenSearch backend roles
+wazuh_users_group: wazuh-users
+wazuh_admins_group: wazuh-admins
+
+# Indexer role mapping (the shipped `admin` backend role stays in all_access):
+#   wazuh-admins -> all_access
+#   wazuh-users  -> readall (cluster_composite_ops_ro + read on all indices),
+#                   kibana_user (the dashboard needs read/write on .kibana* for saved objects
+#                   and sessions; data indices stay read-only) and
+#                   kibana_read_only (marker role the dashboard's readonly_mode uses to hide
+#                   edit UI)
+wazuh_rolesmapping_backend_roles:
+  all_access: ["{{ wazuh_admins_group }}"]
+  readall: ["{{ wazuh_users_group }}"]
+  kibana_user: ["{{ wazuh_users_group }}"]
+  kibana_read_only: ["{{ wazuh_users_group }}"]
+
+wazuh_dashboard_xsrf_allowlist:
+  - /_opendistro/_security/saml/acs
+  - /_opendistro/_security/saml/acs/idpinitiated
+  - /_opendistro/_security/saml/logout
+
+# Agent group the Talos DaemonSet enrolls into (WAZUH_AGENT_GROUP); its shared agent.conf
+# collects pod logs and, on control planes, the kube-apiserver audit log (JSON lines)
+wazuh_k8s_agent_group: kubernetes
+wazuh_k8s_agent_localfiles:
+  - {format: syslog, location: /var/log/pods/*/*/*.log}
+  - {format: json, location: /var/log/audit/kube/kube-apiserver.log}
+
+# Wazuh server API RBAC: map the backend roles to the built-in API roles. The dashboard's
+# wazuh-wui user runs requests as the logged-in user (run_as), so these rules decide what
+# SSO users may do in the Wazuh app.
+wazuh_api_rbac_rules:
+  - name: wazuh_admins
+    rule:
+      FIND:
+        backend_roles: "{{ wazuh_admins_group }}"
+    role: administrator
+  - name: wazuh_users
+    rule:
+      FIND:
+        backend_roles: "{{ wazuh_users_group }}"
+    role: readonly

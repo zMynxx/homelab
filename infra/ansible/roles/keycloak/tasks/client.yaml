@@ -1,9 +1,13 @@
 ---
-# One OIDC client from keycloak_clients (loop var: kc). Confidential code-flow client with the
-# SOPS secret, the `groups` scope, and a group gate: client role `access` mapped to exactly
-# kc.access_groups, plus a browser-flow override that denies users without that role.
+# One client from keycloak_clients (loop var: kc). By default a confidential OIDC code-flow client
+# with the SOPS secret and the `groups` scope; `protocol: saml` makes it a SAML client instead (no
+# secret, no OIDC scopes; keycloak_saml_client_attributes plus a `groups` SAML mapper that puts the
+# plain group names in the kc.saml_groups_attribute attribute). Both get the group gate: client role
+# `access` mapped to exactly kc.access_groups, plus a browser-flow override that denies users
+# without that role (SAML logins resolve the same per-client browser flow override).
 # `pkce: true` additionally enforces PKCE S256 on the client (used by step-ca's OIDC flow).
-# `attributes` (optional dict of strings) adds client attributes, e.g. dpop.bound.access.tokens.
+# `attributes` (optional dict of strings) adds client attributes, e.g. dpop.bound.access.tokens
+# (OIDC) or saml_assertion_consumer_url_post (SAML).
 - name: Refresh the admin token ({{ kc.client_id }})
   ansible.builtin.uri:
     url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
@@ -25,7 +29,9 @@
     keycloak_realm_api: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
     keycloak_gate_alias: "gate-{{ kc.client_id }}"
     keycloak_client_pkce: "{{ kc.pkce | default(false) | bool }}"
-    keycloak_client_secret: "{{ keycloak_secret_client_secrets[kc.client_id] }}"
+    keycloak_client_saml: "{{ (kc.protocol | default('openid-connect')) == 'saml' }}"
+    # SAML clients have no secret (and need no entry in keycloak_secret_client_secrets)
+    keycloak_client_secret: "{{ '' if keycloak_client_saml else keycloak_secret_client_secrets[kc.client_id] }}"
     keycloak_client: "{{ (keycloak_client_read.json | default([])) | first | default(None) }}"
     keycloak_client_uuid: "{{ (keycloak_client or {}).id | default('pending') }}"
     # keycloak_flows_built is set only when the build block ran; a skipped task still registers,
@@ -43,10 +49,17 @@
       - [conditional-user-role, REQUIRED, 1]
       - [deny-access-authenticator, REQUIRED, 1]
     # Settings the role enforces on the client (anything else is left alone)
-    keycloak_client_wanted:
+    keycloak_client_wanted: >-
+      {{ keycloak_client_wanted_common | combine(keycloak_client_wanted_saml if keycloak_client_saml else keycloak_client_wanted_oidc) }}
+    keycloak_client_wanted_common:
       clientId: "{{ kc.client_id }}"
       name: "{{ kc.name }}"
       enabled: true
+      rootUrl: "{{ kc.root_url }}"
+      baseUrl: /
+      redirectUris: "{{ kc.redirect_uris }}"
+      authenticationFlowBindingOverrides: {browser: "{{ (keycloak_gate_flow or {}).id | default('') }}"}
+    keycloak_client_wanted_oidc:
       protocol: openid-connect
       publicClient: false
       clientAuthenticatorType: client-secret
@@ -54,15 +67,34 @@
       implicitFlowEnabled: false
       directAccessGrantsEnabled: false
       serviceAccountsEnabled: false
-      rootUrl: "{{ kc.root_url }}"
-      baseUrl: /
-      redirectUris: "{{ kc.redirect_uris }}"
       webOrigins: ["+"]
       attributes: >-
         {{ {'post.logout.redirect.uris': '+'}
            | combine({'pkce.code.challenge.method': 'S256'} if keycloak_client_pkce else {})
            | combine(kc.attributes | default({})) }}
-      authenticationFlowBindingOverrides: {browser: "{{ (keycloak_gate_flow or {}).id | default('') }}"}
+    # SAML: the entity ID is clientId; publicClient/standardFlowEnabled keep Keycloak's SAML defaults
+    keycloak_client_wanted_saml:
+      protocol: saml
+      frontchannelLogout: true
+      attributes: >-
+        {{ keycloak_saml_client_attributes
+           | combine({'saml_idp_initiated_sso_url_name': kc.saml_idp_initiated_sso_url_name} if kc.saml_idp_initiated_sso_url_name is defined else {})
+           | combine(kc.attributes | default({})) }}
+    keycloak_saml_mapper_wanted:
+      name: groups
+      protocol: saml
+      protocolMapper: saml-group-membership-mapper
+      config:
+        attribute.name: "{{ kc.saml_groups_attribute | default(keycloak_saml_groups_attribute) }}"
+        full.path: "false"
+        single: "true"
+        attribute.nameformat: Basic
+    keycloak_saml_mapper: >-
+      {{ (keycloak_saml_mappers_read.json | default([])) | selectattr('name', 'eq', 'groups') | first | default(None) }}
+    keycloak_saml_mapper_drift: >-
+      {{ keycloak_saml_mapper is not none
+         and ((keycloak_saml_mapper.config | default({})) | combine(keycloak_saml_mapper_wanted.config)
+              != (keycloak_saml_mapper.config | default({}))) }}
     # Lists (redirectUris, webOrigins) compare as sets: Keycloak doesn't keep their order
     keycloak_client_drift: >-
       {%- set d = [] -%}
@@ -245,9 +277,12 @@
       ansible.builtin.uri:
         url: "{{ keycloak_realm_api }}/clients"
         method: POST
-        body: "{{ keycloak_client_wanted
-                  | combine({'defaultClientScopes': ['web-origins', 'acr', 'roles', 'profile', 'basic', 'email', 'groups']})
-                  | combine({'secret': keycloak_client_secret}) }}"
+        # SAML clients get the realm's default SAML scopes (no defaultClientScopes) and no secret
+        body: "{{ keycloak_client_wanted | combine({} if keycloak_client_saml else _oidc_create) }}"
+        vars:
+          _oidc_create:
+            defaultClientScopes: [web-origins, acr, roles, profile, basic, email, groups]
+            secret: "{{ keycloak_client_secret }}"
         status_code: 201
       changed_when: true
       when: keycloak_client is none
@@ -264,7 +299,7 @@
         url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/client-secret"
       register: keycloak_secret_read
       check_mode: false
-      when: keycloak_client is not none
+      when: keycloak_client is not none and not keycloak_client_saml
       no_log: true
 
     - name: Show client drift
@@ -272,7 +307,9 @@
         msg: "{{ kc.client_id }}: drift {{ keycloak_client_drift }}, secret matches SOPS: {{ _secret_ok }}"
       when: keycloak_client is not none and (keycloak_client_drift | length > 0 or not _secret_ok)
       vars:
-        _secret_ok: "{{ (keycloak_secret_read.json.value | default('') | string) == (keycloak_client_secret | string) }}"
+        _secret_ok: >-
+          {{ keycloak_client_saml
+             or (keycloak_secret_read.json.value | default('') | string) == (keycloak_client_secret | string) }}
 
     - name: Update the client
       ansible.builtin.uri:
@@ -281,16 +318,44 @@
         body: >-
           {{ keycloak_client | combine(keycloak_client_wanted,
              {'attributes': keycloak_client.attributes | default({}) | combine(keycloak_client_wanted.attributes)},
-             {'secret': keycloak_client_secret}) }}
+             {} if keycloak_client_saml else {'secret': keycloak_client_secret}) }}
         status_code: 204
       changed_when: true
       when:
         - keycloak_client is not none
-        - keycloak_client_drift | length > 0 or keycloak_secret_read.json.value | default('') != keycloak_client_secret
+        - keycloak_client_drift | length > 0
+          or (not keycloak_client_saml and keycloak_secret_read.json.value | default('') != keycloak_client_secret)
       no_log: true
 
     - name: Refresh the admin token (scopes and role)
       ansible.builtin.include_tasks: client_token.yaml
+
+    # SAML only: the `groups` OIDC scope doesn't apply, the assertion gets the group names from a
+    # client-level mapper instead
+    - name: Read the SAML client's protocol mappers
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/protocol-mappers/models"
+      register: keycloak_saml_mappers_read
+      check_mode: false
+      when: keycloak_client is not none and keycloak_client_saml
+
+    - name: Create the SAML groups mapper
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/protocol-mappers/models"
+        method: POST
+        body: "{{ keycloak_saml_mapper_wanted }}"
+        status_code: 201
+      changed_when: true
+      when: keycloak_client is not none and keycloak_client_saml and keycloak_saml_mapper is none
+
+    - name: Update the SAML groups mapper
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/protocol-mappers/models/{{ keycloak_saml_mapper.id }}"
+        method: PUT
+        body: "{{ keycloak_saml_mapper | combine({'config': keycloak_saml_mapper.config | combine(keycloak_saml_mapper_wanted.config)}) }}"
+        status_code: 204
+      changed_when: true
+      when: keycloak_client is not none and keycloak_client_saml and keycloak_saml_mapper_drift | bool
 
     - name: Read the client's default scopes
       ansible.builtin.uri:
@@ -314,6 +379,7 @@
       changed_when: true
       when:
         - keycloak_client is not none
+        - not keycloak_client_saml
         - "'groups' not in (keycloak_client_scopes.json | default([]) | map(attribute='name'))"
 
     - name: Read the access role

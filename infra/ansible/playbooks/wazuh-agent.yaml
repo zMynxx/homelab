@@ -1,0 +1,29 @@
+---
+# Wazuh agent (roles/wazuh_agent) on the Proxmox host, every LXC and OPNsense, enrolled against
+# the manager in LXC 119 (excluded here, it runs its own agent). Debian hosts get the apt package
+# pinned to the manager's version and held; OPNsense gets the os-wazuh-agent plugin.
+#
+# Talos/k8s nodes are covered separately: the agent DaemonSet in
+# gitops/platform/wave-1/wazuh-agent.
+#
+# Order matters like in updates.yaml: the LXCs are reached through the Proxmox host, so it goes
+# last. Re-run after upgrading the manager to move the agents to its new version.
+- name: Wazuh agent on LXCs
+  hosts: lxc:!wazuh
+  gather_facts: true
+  roles:
+    - wazuh_agent
+
+- name: Wazuh agent on Proxmox hosts
+  hosts: proxmox
+  become: "{{ ansible_user != 'root' }}"
+  gather_facts: true
+  roles:
+    - wazuh_agent
+
+- name: Wazuh agent on OPNsense
+  hosts: firewalls
+  gather_facts: false
+  become: true
+  roles:
+    - wazuh_agent

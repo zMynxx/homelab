@@ -52,6 +52,9 @@ identity_groups:
   # access to it (mirrored into Defguard by roles/defguard_config).
   - {name: ntfy-users, members: []}
   - {name: ntfy-admins, members: [lior]}
+  # Wazuh dashboard (native OIDC, roles/wazuh): wazuh-users read-only, wazuh-admins all_access
+  - {name: wazuh-users, members: []}
+  - {name: wazuh-admins, members: [lior]}
   # One group gates every media admin UI (Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent) behind
   # Caddy sso: true; the apps' own logins are off. Seerr has its own accounts.
   - {name: media-admins, members: [lior]}

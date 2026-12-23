@@ -36,8 +36,30 @@ keycloak_ldap_user_filter: >-
 keycloak_ldap_group_filter: (&(!(cn=lldap_admin))(!(cn=lldap_password_manager))(!(cn=lldap_strict_readonly)))
 keycloak_ldap_full_sync_period: 900   # seconds; the role also syncs on every run
 
-# OIDC clients: vars/keycloak.yaml (loaded by playbooks/keycloak.yaml)
+# Clients: vars/keycloak.yaml (loaded by playbooks/keycloak.yaml). OIDC by default; an entry with
+# `protocol: saml` becomes a SAML client (entity ID = client_id, no secret needed) with the optional
+# fields saml_idp_initiated_sso_url_name and saml_groups_attribute (default keycloak_saml_groups_attribute).
 keycloak_clients: []
+
+# SAML clients (protocol: saml): attribute holding the plain group names in the assertion, filled by
+# the client's `groups` saml-group-membership-mapper. Wazuh's OpenSearch security plugin reads `Roles`.
+keycloak_saml_groups_attribute: Roles
+
+# Client attributes the role enforces on every SAML client, per Wazuh's Keycloak SSO guide
+# (documentation.wazuh.com/4.14/user-manual/user-administration/single-sign-on/keycloak.html):
+# POST binding, signed responses and assertions (RSA_SHA256, exclusive c14n, KEY_ID), no client
+# signature, username as the forced NameID. Per-client `attributes` are merged over these.
+keycloak_saml_client_attributes:
+  saml.force.post.binding: "true"
+  saml.authnstatement: "true"
+  saml.server.signature: "true"
+  saml.assertion.signature: "true"
+  saml.signature.algorithm: RSA_SHA256
+  saml_signature_canonicalization_method: http://www.w3.org/2001/10/xml-exc-c14n#
+  saml.server.signature.keyinfo.xmlSigKeyInfoKeyNameTransformer: KEY_ID
+  saml.client.signature: "false"
+  saml_name_id_format: username
+  saml_force_name_id_format: "true"
 
 # Realm settings the role enforces (other settings are left to the console)
 keycloak_realm_settings:

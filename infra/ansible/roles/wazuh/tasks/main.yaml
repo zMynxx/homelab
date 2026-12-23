@@ -1,0 +1,285 @@
+---
+- name: Read vm.max_map_count
+  ansible.builtin.command: cat /proc/sys/vm/max_map_count
+  register: wazuh_max_map_count
+  changed_when: false
+  check_mode: false
+
+- name: Check the host allows the indexer to run
+  ansible.builtin.assert:
+    that: wazuh_max_map_count.stdout | trim | int >= wazuh_min_max_map_count
+    fail_msg: >-
+      vm.max_map_count is {{ wazuh_max_map_count.stdout | trim }}, the Wazuh indexer needs at
+      least {{ wazuh_min_max_map_count }}. An unprivileged LXC can't change it: set
+      `vm.max_map_count = {{ wazuh_min_max_map_count }}` in /etc/sysctl.d on the Proxmox host
+      (sysctl --system), then restart the container.
+
+- name: Create the state directory
+  ansible.builtin.file:
+    path: "{{ wazuh_state_dir }}"
+    state: directory
+    mode: "0700"
+
+# Caddy on OPNsense serves certs from the Homelab Root CA; trust it so the role can fetch the
+# Keycloak SAML metadata over HTTPS.
+- name: Trust the Homelab Root CA for the Keycloak issuer
+  ansible.builtin.copy:
+    src: homelab-root-ca.crt
+    dest: /usr/local/share/ca-certificates/homelab-root-ca.crt
+    mode: "0644"
+  notify: Update CA certificates
+
+- name: Flush handlers so the CA is trusted before fetching metadata
+  ansible.builtin.meta: flush_handlers
+
+- name: Start and enable the Wazuh services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - wazuh-manager
+    - wazuh-indexer
+    - wazuh-dashboard
+
+# ---- Agent enrollment password (wazuh-authd, port 1515) ----
+- name: Require a password for agent enrollment
+  ansible.builtin.replace:
+    path: "{{ wazuh_ossec_conf }}"
+    regexp: '^(\s*)<use_password>no</use_password>'
+    replace: '\1<use_password>yes</use_password>'
+  notify: Restart wazuh-manager
+
+- name: Check ossec.conf has use_password enabled in <auth>
+  ansible.builtin.command: grep -q '<use_password>yes</use_password>' {{ wazuh_ossec_conf }}
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+- name: Write the agent enrollment password
+  ansible.builtin.copy:
+    content: "{{ wazuh_authd_password }}\n"
+    dest: "{{ wazuh_authd_pass_file }}"
+    owner: root
+    group: wazuh
+    mode: "0640"
+  no_log: true
+  notify: Restart wazuh-manager
+
+# ---- SAML SSO: indexer ----
+- name: Fetch the Keycloak SAML IdP metadata
+  ansible.builtin.get_url:
+    url: "{{ wazuh_keycloak_metadata_url }}"
+    dest: "{{ wazuh_indexer_idp_metadata }}"
+    owner: root
+    group: wazuh-indexer
+    mode: "0640"
+    force: true
+    timeout: 30
+
+- name: Keep the shipped security files once
+  ansible.builtin.copy:
+    src: "{{ wazuh_indexer_security_dir }}/{{ item }}"
+    dest: "{{ wazuh_state_dir }}/{{ item }}.orig"
+    remote_src: true
+    force: false
+    mode: "0600"
+  loop:
+    - config.yml
+    - roles_mapping.yml
+
+- name: Read the indexer security config.yml
+  ansible.builtin.slurp:
+    src: "{{ wazuh_indexer_security_dir }}/config.yml"
+  register: wazuh_config_raw
+  check_mode: false
+  no_log: true
+
+# Merge into the installed file so every shipped default stays; only the basic domain's
+# order/challenge and the new SAML domain change.
+- name: Build the wanted config.yml
+  ansible.builtin.set_fact:
+    wazuh_config_wanted: "{{ wazuh_config_raw.content | b64decode | from_yaml | combine(wazuh_config_overrides, recursive=true) }}"
+  vars:
+    wazuh_config_overrides:
+      config:
+        dynamic:
+          authc:
+            basic_internal_auth_domain:
+              order: 0
+              http_authenticator:
+                challenge: false
+            saml_auth_domain:
+              description: Authenticate via SAML (Keycloak)
+              http_enabled: true
+              transport_enabled: false
+              order: 1
+              http_authenticator:
+                type: saml
+                challenge: true
+                config:
+                  idp:
+                    metadata_file: "{{ wazuh_indexer_idp_metadata }}"
+                    entity_id: "{{ wazuh_keycloak_issuer }}"
+                  sp:
+                    entity_id: "{{ wazuh_saml_client_id }}"
+                  kibana_url: "{{ wazuh_external_url }}"
+                  roles_key: "{{ wazuh_saml_roles_key }}"
+                  exchange_key: "{{ wazuh_saml_exchange_key }}"
+              authentication_backend:
+                type: noop
+  no_log: true
+
+- name: Write the indexer security config.yml
+  ansible.builtin.copy:
+    content: "{{ wazuh_config_wanted | to_nice_yaml(indent=2) }}"
+    dest: "{{ wazuh_indexer_security_dir }}/config.yml"
+    mode: "0640"
+  no_log: true
+
+- name: Read the indexer roles_mapping.yml
+  ansible.builtin.slurp:
+    src: "{{ wazuh_indexer_security_dir }}/roles_mapping.yml"
+  register: wazuh_rolesmapping_raw
+  check_mode: false
+
+- name: Start from the installed role mapping
+  ansible.builtin.set_fact:
+    wazuh_rolesmapping_wanted: "{{ wazuh_rolesmapping_raw.content | b64decode | from_yaml }}"
+
+# Add the SSO backend roles to the existing mappings (union, so `admin`, `readall`,
+# `kibanauser`... stay) and leave every other role untouched.
+- name: Add the SSO backend roles
+  ansible.builtin.set_fact:
+    wazuh_rolesmapping_wanted: >-
+      {{ wazuh_rolesmapping_wanted | combine({
+           item.key: (wazuh_rolesmapping_wanted[item.key] | default({
+             'reserved': false, 'hidden': false, 'hosts': [], 'users': [], 'and_backend_roles': []
+           })) | combine({
+             'backend_roles': ((wazuh_rolesmapping_wanted[item.key] | default({})).backend_roles | default([]) + item.value) | unique | list
+           })
+         }) }}
+  loop: "{{ wazuh_rolesmapping_backend_roles | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Write the indexer roles_mapping.yml
+  ansible.builtin.copy:
+    content: "{{ wazuh_rolesmapping_wanted | to_nice_yaml(indent=2) }}"
+    dest: "{{ wazuh_indexer_security_dir }}/roles_mapping.yml"
+    mode: "0640"
+
+- name: Stat the security files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ wazuh_indexer_security_dir }}/config.yml"
+    - "{{ wazuh_indexer_idp_metadata }}"
+    - "{{ wazuh_indexer_security_dir }}/roles_mapping.yml"
+  register: wazuh_security_stats
+  check_mode: false
+
+- name: Wait for the indexer port
+  ansible.builtin.wait_for:
+    host: "{{ wazuh_indexer_host }}"
+    port: "{{ wazuh_indexer_port }}"
+    timeout: 180
+
+# config.yml is also reloaded when the IdP metadata changes (Keycloak key rotation)
+- name: Apply config.yml
+  ansible.builtin.include_tasks: securityadmin.yaml
+  vars:
+    wazuh_sa_type: config
+    wazuh_sa_file: config.yml
+    wazuh_sa_stamp: "{{ wazuh_security_stats.results[0].stat.checksum }}:{{ wazuh_security_stats.results[1].stat.checksum }}"
+
+- name: Apply roles_mapping.yml
+  ansible.builtin.include_tasks: securityadmin.yaml
+  vars:
+    wazuh_sa_type: rolesmapping
+    wazuh_sa_file: roles_mapping.yml
+    wazuh_sa_stamp: "{{ wazuh_security_stats.results[2].stat.checksum }}"
+
+# ---- SAML SSO: dashboard ----
+- name: Enable SAML next to basic auth in the dashboard
+  ansible.builtin.lineinfile:
+    path: "{{ wazuh_dashboard_conf }}"
+    regexp: "^{{ item.key | regex_escape }}:"
+    line: "{{ item.key }}: {{ item.value }}"
+  loop:
+    - key: opensearch_security.auth.multiple_auth_enabled
+      value: "true"
+    - key: opensearch_security.auth.type
+      value: '["basicauth","saml"]'
+    - key: server.xsrf.allowlist
+      value: "{{ wazuh_dashboard_xsrf_allowlist | to_json }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Restart wazuh-dashboard
+
+# Required so the backend-role rules above apply to SSO users
+- name: Enable run_as for the Wazuh API host in the dashboard app config
+  ansible.builtin.replace:
+    path: "{{ wazuh_dashboard_app_conf }}"
+    regexp: '^(\s+)run_as:\s*false\s*$'
+    replace: '\1run_as: true'
+  notify: Restart wazuh-dashboard
+
+- name: Check run_as is enabled in the dashboard app config
+  ansible.builtin.command: grep -Eq '^\s+run_as:\s*true' {{ wazuh_dashboard_app_conf }}
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode
+
+# ---- Agent group for the Talos DaemonSet (gitops/platform/wave-1/wazuh-agent) ----
+# The image's ossec.conf only watches the container itself; the group's shared agent.conf
+# points the k8s agents at the host's /var/log (mounted read-only).
+- name: Create the kubernetes agent group
+  ansible.builtin.command: /var/ossec/bin/agent_groups -a -g {{ wazuh_k8s_agent_group }} -q
+  args:
+    creates: "/var/ossec/etc/shared/{{ wazuh_k8s_agent_group }}"
+
+- name: Write the kubernetes group agent.conf
+  ansible.builtin.copy:
+    dest: "/var/ossec/etc/shared/{{ wazuh_k8s_agent_group }}/agent.conf"
+    owner: wazuh
+    group: wazuh
+    mode: "0660"
+    content: |
+      <!-- Managed by Ansible (roles/wazuh): Talos nodes, host /var/log mounted read-only -->
+      <agent_config>
+      {% for lf in wazuh_k8s_agent_localfiles %}
+        <localfile>
+          <log_format>{{ lf.format }}</log_format>
+          <location>{{ lf.location }}</location>
+        </localfile>
+      {% endfor %}
+      </agent_config>
+
+- name: Flush handlers before checking health
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the dashboard to answer
+  ansible.builtin.uri:
+    url: "{{ wazuh_dashboard_url }}/app/login"
+    validate_certs: false
+  register: wazuh_dashboard_login
+  until: wazuh_dashboard_login.status == 200
+  retries: 40
+  delay: 5
+  check_mode: false
+
+- name: Wait for the manager API to answer
+  ansible.builtin.uri:
+    url: "{{ wazuh_api_url }}/"
+    validate_certs: false
+    status_code: [200, 401]
+  register: wazuh_api_root
+  until: wazuh_api_root.status in [200, 401]
+  retries: 40
+  delay: 5
+  check_mode: false
+
+# ---- Wazuh server API RBAC ----
+- name: Manage the Wazuh API RBAC rules
+  ansible.builtin.import_tasks: api_rbac.yaml

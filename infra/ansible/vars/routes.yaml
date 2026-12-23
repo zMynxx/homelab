@@ -160,6 +160,13 @@ caddy_routes:
     upstream: http://192.168.30.74:80
     vpn: true
 
+  # Wazuh dashboard in LXC 119 with native Keycloak OIDC (roles/wazuh). The dashboard serves
+  # the installer's self-signed cert on 443. Agents talk to 192.168.30.75:1514/1515 directly.
+  - host: wazuh
+    upstream: https://192.168.30.75:443
+    tls_skip_verify: true
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
