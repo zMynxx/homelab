@@ -6,3 +6,13 @@ helmCharts:
     version: v1.8.0
     releaseName: *name
     namespace: dragonfly-operator-system
+patches:
+  # The v1.8.0 CRD is ~930 KB: client-side apply's last-applied-configuration annotation
+  # exceeds the 256 KiB limit and the sync fails. Server-side apply keeps no such annotation.
+  - target:
+      kind: CustomResourceDefinition
+      name: dragonflies.dragonflydb.io
+    patch: |-
+      - op: add
+        path: /metadata/annotations/argocd.argoproj.io~1sync-options
+        value: ServerSideApply=true
