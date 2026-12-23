@@ -18,10 +18,10 @@ deployment:
 external_services:
   prometheus:
     url: http://victoria-metrics-single-server.monitoring.svc.cluster.local:8428
+  # Grafana moved out of the cluster to LXC 120 (infra/ansible/roles/grafana). Kiali's dashboard
+  # links need a Grafana API token and its Istio dashboards; re-enable once those exist there.
   grafana:
-    enabled: true
-    in_cluster_url: http://grafana.monitoring.svc.cluster.local:80
-    url: https://grafana.opnsense.internal
+    enabled: false
   tracing:
     enabled: true
     in_cluster_url: http://tempo.monitoring.svc.cluster.local:3200
