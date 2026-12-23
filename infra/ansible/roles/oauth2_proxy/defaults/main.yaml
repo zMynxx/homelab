@@ -2,8 +2,8 @@
 # Config for the community-scripts install (/opt/oauth2-proxy, systemd unit oauth2-proxy)
 oauth2_proxy_dir: /opt/oauth2-proxy
 oauth2_proxy_client_id: oauth2-proxy
-# Keycloak (realm homelab, users/groups from LLDAP). Keycloak only lets the argocd/grafana/
-# longhorn/hubble/kiali -users/-admins groups (and media-admins) through this client (vars/keycloak.yaml).
+# Keycloak (realm homelab, users/groups from LLDAP). Keycloak only lets the argocd/longhorn/
+# hubble/kiali -users/-admins groups (and media-admins) through this client (vars/keycloak.yaml).
 # Client secret from Keycloak's SOPS vars (pushed to the client by roles/keycloak)
 oauth2_proxy_client_secret: "{{ hostvars['keycloak'].keycloak_secret_client_secrets[oauth2_proxy_client_id] }}"
 oauth2_proxy_issuer: "https://keycloak.{{ homelab_domain }}/realms/homelab"

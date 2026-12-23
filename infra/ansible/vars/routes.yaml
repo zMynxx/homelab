@@ -160,6 +160,11 @@ caddy_routes:
     upstream: http://192.168.30.74:80
     vpn: true
 
+  # Grafana in LXC 120 with native Keycloak OIDC (roles/grafana, generic_oauth; no oauth2-proxy here).
+  - host: grafana
+    upstream: http://192.168.30.76:3000
+    vpn: true
+
   - host: argocd
     upstream: 192.168.30.202:80
     sso: true
