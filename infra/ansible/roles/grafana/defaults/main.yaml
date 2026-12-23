@@ -109,6 +109,11 @@ grafana_alert_disk_warning_percent: 85
 grafana_alert_disk_critical_percent: 95
 # TinyCA certs are short-lived (hours): warn when a served cert has less than this left
 grafana_alert_cert_expiry_seconds: 21600
+# Sites whose UI keeps requests open on purpose (OPNsense live widgets and log streams), so their
+# p95 sits above the normal 2s latency threshold: alerted on separately, above this many seconds
+grafana_alert_latency_slow_sites:
+  - firewall.opnsense.internal
+grafana_alert_latency_slow_seconds: 5
 # The in-cluster otel-collector keeps resource attributes as labels (k8s_namespace_name,
 # k8s_pod_name, ... via resource_to_telemetry_conversion). Set false to pause the
 # container-restart rule if they're ever lost: then all containers share one k8s_* series

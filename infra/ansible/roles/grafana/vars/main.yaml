@@ -119,11 +119,25 @@ grafana_alert_rules:
     group: services
     severity: warning
     expr: >-
-      histogram_quantile(0.95, sum by (le, site) (rate(caddy_http_request_duration_seconds_bucket{job="caddy"}[5m])))
+      histogram_quantile(0.95, sum by (le, site) (rate(caddy_http_request_duration_seconds_bucket{job="caddy",
+      site!~"{{ grafana_alert_latency_slow_sites | join('|') }}"}[5m])))
     condition: {type: gt, params: [2]}
     for: 10m
     summary: "[[ $labels.site ]]: p95 latency [[ printf \"%.1f\" $values.B.Value ]]s"
     description: "p95 request duration of [[ $labels.site ]] at Caddy has been above 2s for 10m."
+
+  # Same for the sites that hold requests open by design (grafana_alert_latency_slow_sites)
+  - uid: homelab-latency-high-slow-sites
+    title: High request latency (long-poll sites)
+    group: services
+    severity: warning
+    expr: >-
+      histogram_quantile(0.95, sum by (le, site) (rate(caddy_http_request_duration_seconds_bucket{job="caddy",
+      site=~"{{ grafana_alert_latency_slow_sites | join('|') }}"}[5m])))
+    condition: {type: gt, params: ["{{ grafana_alert_latency_slow_seconds }}"]}
+    for: 10m
+    summary: "[[ $labels.site ]]: p95 latency [[ printf \"%.1f\" $values.B.Value ]]s"
+    description: "p95 request duration of [[ $labels.site ]] at Caddy has been above {{ grafana_alert_latency_slow_seconds }}s for 10m."
 
   - uid: homelab-5xx-rate
     title: High 5xx rate
