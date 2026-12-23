@@ -23,3 +23,9 @@ grafana_admins_group: grafana-admins
 # inventory/host_vars/grafana/secrets.sops.yaml
 grafana_admin_user: admin
 grafana_admin_password: "{{ grafana_secret_admin_password }}"
+# Plugins from grafana.com, installed once by `grafana cli` into /var/lib/grafana/plugins
+grafana_plugins: [victoriametrics-logs-datasource]
+# Datasources provisioned from /etc/grafana/provisioning/datasources (read-only in the UI).
+# Both backends are in the cluster, behind Caddy + the Istio ingress (vars/routes.yaml).
+grafana_vm_url: "https://metrics.{{ homelab_domain }}"
+grafana_vl_url: "https://logs.{{ homelab_domain }}"

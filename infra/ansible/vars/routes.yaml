@@ -183,6 +183,20 @@ caddy_routes:
     sso: true
     sso_groups: [kiali-users, kiali-admins]
 
+  # VictoriaMetrics and VictoriaLogs in the cluster through the Istio ingress gateway
+  # (VirtualServices metrics.<domain> / logs.<domain> in gitops/platform). Alloy agents
+  # (roles/alloy) push here and the Grafana LXC queries here. Neither API has auth, so only
+  # VLAN30 (LXCs, pve, OPNsense itself) may reach them.
+  - host: metrics
+    upstream: 192.168.30.201:80
+    allowed_cidrs:
+      - 192.168.30.0/24
+
+  - host: logs
+    upstream: 192.168.30.201:80
+    allowed_cidrs:
+      - 192.168.30.0/24
+
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard
     upstream: localhost:3000

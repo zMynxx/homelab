@@ -1,0 +1,26 @@
+---
+# Grafana Alloy agent: host metrics -> VictoriaMetrics, logs -> VictoriaLogs (both in the
+# cluster, reached through Caddy + the Istio ingress, vars/routes.yaml `metrics` / `logs`).
+# Debian (pve, LXCs): apt.grafana.com package `alloy`, config /etc/alloy/config.alloy,
+#   env /etc/default/alloy, systemd unit alloy, runs as user alloy.
+# FreeBSD (OPNsense): release binary /usr/local/bin/alloy, config /usr/local/etc/alloy,
+#   rc.d script alloy, runs as root (OPNsense's logs are root-only 0600).
+alloy_metrics_url: "https://metrics.{{ homelab_domain }}/api/v1/write"
+alloy_logs_url: "https://logs.{{ homelab_domain }}/insert/loki/api/v1/push"
+# VictoriaLogs stream fields: one stream per host + source; everything else is a plain field
+alloy_logs_stream_fields: [host, job, unit, filename]
+alloy_scrape_interval: 60s
+# Every series and log line gets host=<inventory name>
+alloy_host_label: "{{ inventory_hostname }}"
+
+# Per-container metrics (CPU, memory, I/O, network per LXC cgroup); enabled on the Proxmox host
+alloy_cadvisor: false
+# node_exporter collectors that only fail or duplicate the host's numbers inside an
+# unprivileged LXC (lxcfs exposes the CT's CPU/memory, not the host's sensors and disks)
+alloy_unix_disable_collectors: []
+
+# FreeBSD release binary (github.com/grafana/alloy releases), checked against SHA256SUMS
+alloy_freebsd_version: "1.23.0"
+alloy_freebsd_url: "https://github.com/grafana/alloy/releases/download/v{{ alloy_freebsd_version }}"
+# OPNsense: one latest.log per category (/var/log/<category>/latest.log); job = category
+alloy_freebsd_log_glob: /var/log/*/latest.log

@@ -1,0 +1,121 @@
+// {{ ansible_managed }} (roles/alloy)
+// Host metrics -> VictoriaMetrics, logs -> VictoriaLogs. host="{{ alloy_host_label }}"
+
+// ── Metrics ──────────────────────────────────────────────────────────────────
+prometheus.exporter.unix "host" {
+{% if alloy_unix_disable_collectors %}
+  disable_collectors = {{ alloy_unix_disable_collectors | to_json }}
+{% endif %}
+}
+
+prometheus.scrape "host" {
+  targets         = prometheus.exporter.unix.host.targets
+  scrape_interval = "{{ alloy_scrape_interval }}"
+  job_name        = "node"
+  forward_to      = [prometheus.relabel.host.receiver]
+}
+
+{% if alloy_cadvisor %}
+// One cgroup per guest: /lxc/<ctid> for containers, /qemu.slice/<vmid>.scope for VMs
+prometheus.exporter.cadvisor "guests" {
+  docker_only = false
+}
+
+prometheus.scrape "guests" {
+  targets         = prometheus.exporter.cadvisor.guests.targets
+  scrape_interval = "{{ alloy_scrape_interval }}"
+  job_name        = "cadvisor"
+  forward_to      = [prometheus.relabel.host.receiver]
+}
+
+{% endif %}
+// Alloy's own health (component errors, remote_write failures)
+prometheus.exporter.self "alloy" {}
+
+prometheus.scrape "alloy" {
+  targets         = prometheus.exporter.self.alloy.targets
+  scrape_interval = "{{ alloy_scrape_interval }}"
+  job_name        = "alloy"
+  forward_to      = [prometheus.relabel.host.receiver]
+}
+
+prometheus.relabel "host" {
+  rule {
+    target_label = "instance"
+    replacement  = "{{ alloy_host_label }}"
+  }
+  rule {
+    target_label = "host"
+    replacement  = "{{ alloy_host_label }}"
+  }
+  forward_to = [prometheus.remote_write.vm.receiver]
+}
+
+prometheus.remote_write "vm" {
+  endpoint {
+    url = "{{ alloy_metrics_url }}"
+    tls_config {
+      ca_file = "{{ alloy_ca_file }}"
+    }
+  }
+}
+
+// ── Logs ─────────────────────────────────────────────────────────────────────
+{% if ansible_facts.system == 'Linux' %}
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    target_label  = "app"
+  }
+}
+
+loki.source.journal "journal" {
+  max_age       = "12h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {job = "journal", host = "{{ alloy_host_label }}"}
+  forward_to    = [loki.write.vl.receiver]
+}
+{% else %}
+local.file_match "logs" {
+  path_targets = [{"__path__" = "{{ alloy_freebsd_log_glob }}"}]
+  sync_period  = "30s"
+}
+
+// job = the OPNsense log category (filter, system, caddy, dnsmasq, ...)
+discovery.relabel "logs" {
+  targets = local.file_match.logs.targets
+  rule {
+    source_labels = ["__path__"]
+    regex         = "/var/log/([^/]+)/.*"
+    target_label  = "job"
+  }
+  rule {
+    target_label = "host"
+    replacement  = "{{ alloy_host_label }}"
+  }
+}
+
+loki.source.file "logs" {
+  targets       = discovery.relabel.logs.output
+  tail_from_end = true
+  forward_to    = [loki.write.vl.receiver]
+}
+{% endif %}
+
+loki.write "vl" {
+  endpoint {
+    url     = "{{ alloy_logs_url }}?_stream_fields={{ alloy_logs_stream_fields | join(',') }}"
+    tls_config {
+      ca_file = "{{ alloy_ca_file }}"
+    }
+  }
+}
