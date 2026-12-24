@@ -203,6 +203,11 @@ caddy_routes:
     allowed_cidrs:
       - 192.168.30.0/24
 
+  # SeaweedFS S3 gateway (VirtualService s3.<domain> in gitops/platform/wave-1/seaweedfs).
+  # S3 has its own access keys (SopsSecret seaweedfs-s3-config), so default networks. Path-style only.
+  - host: s3
+    upstream: 192.168.30.201:80
+
   # SSO disabled for now — AdGuard's own login (vars/adguard.yaml) protects the UI.
   - host: adguard
     upstream: localhost:3000

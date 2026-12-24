@@ -1,0 +1,90 @@
+# SeaweedFS - S3-compatible object storage on Piraeus.
+# master x3 (Raft) + volume x3 + filer x1 (leveldb2) + a separate S3 gateway x1.
+#
+# Replication "001": every object lives on 2 different volume servers, so one node loss is
+# survivable. The volume/master PVCs use piraeus-local (1 DRBD replica) because SeaweedFS
+# replicates itself; the filer metadata uses piraeus (2 DRBD replicas) and fails over by
+# rescheduling. No hostPath anywhere (PSA baseline forbids it).
+#
+# S3 identities come from the SopsSecret seaweedfs-s3-config (seaweedfs_s3_config, JSON).
+# One S3 gateway only: several gateways with a leveldb filer store break multipart uploads.
+
+global:
+  seaweedfs:
+    # Only needed for a legacy pod-delete migration hack.
+    createClusterRole: false
+    enableReplication: true
+    replicationPlacement: "001"
+
+master:
+  replicas: 3
+  data:
+    type: persistentVolumeClaim
+    size: 1Gi
+    storageClass: piraeus-local
+  logs:
+    type: emptyDir
+  nodeSelector: |
+    kubernetes.io/arch: arm64
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+volume:
+  replicas: 3
+  dataDirs:
+    - name: data
+      type: persistentVolumeClaim
+      size: 150Gi
+      storageClass: piraeus-local
+      maxVolumes: 0
+  # Only patches PVC sizes via kubectl in a hook; resize is done by editing the PVC.
+  resizeHook:
+    enabled: false
+  nodeSelector: |
+    kubernetes.io/arch: arm64
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+filer:
+  replicas: 1
+  data:
+    type: persistentVolumeClaim
+    size: 10Gi
+    storageClass: piraeus
+  logs:
+    type: emptyDir
+  nodeSelector: |
+    kubernetes.io/arch: arm64
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+s3:
+  enabled: true
+  replicas: 1
+  enableAuth: true
+  existingConfigSecret: seaweedfs-s3-config
+  # The broker and Lance namespace are not needed for plain S3.
+  mqBroker: false
+  lancePort: 0
+  logs:
+    type: emptyDir
+  nodeSelector: |
+    kubernetes.io/arch: arm64
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi

@@ -52,6 +52,7 @@
         "cilium",
         "longhorn",
         "piraeus",
+        "seaweedfs",
         "kyverno",
         "argo-cd",
         "cert-manager",
