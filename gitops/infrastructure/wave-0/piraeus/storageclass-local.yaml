@@ -1,0 +1,18 @@
+---
+# Node-local (1 replica, no DRBD mirroring) for apps that replicate themselves (SeaweedFS).
+# Never default: a node loss takes the volume with it.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: piraeus-local
+  labels:
+    app.kubernetes.io/name: piraeus
+    app.kubernetes.io/part-of: piraeus
+    app.kubernetes.io/managed-by: argocd
+provisioner: linstor.csi.linbit.com
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  linstor.csi.linbit.com/storagePool: thinpool
+  linstor.csi.linbit.com/placementCount: "1"
