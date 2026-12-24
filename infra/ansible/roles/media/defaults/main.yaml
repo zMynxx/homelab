@@ -84,6 +84,12 @@ media_qbt_settings:
   - {section: BitTorrent, option: 'Session\DefaultSavePath', value: "{{ media_data_dir }}/torrents/complete"}
   - {section: BitTorrent, option: 'Session\TempPathEnabled', value: "true"}
   - {section: BitTorrent, option: 'Session\TempPath', value: "{{ media_data_dir }}/torrents/incomplete"}
+  # Low active limits let dead torrents (no seeds, common for old episodes) take every
+  # slot and starve the queue
+  - {section: BitTorrent, option: 'Session\MaxActiveDownloads', value: "30"}
+  - {section: BitTorrent, option: 'Session\MaxActiveTorrents', value: "50"}
+  - {section: BitTorrent, option: 'Session\MaxActiveUploads', value: "30"}
+  - {section: BitTorrent, option: 'Session\IgnoreSlowTorrentsForQueueing', value: "true"}
   # Second kill switch: no traffic at all unless the VPN interface is up
   - {section: BitTorrent, option: 'Session\Interface', value: "{{ media_vpn_interface }}"}
   - {section: BitTorrent, option: 'Session\InterfaceName', value: "{{ media_vpn_interface }}"}
