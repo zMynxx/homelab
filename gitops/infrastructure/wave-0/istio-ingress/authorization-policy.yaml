@@ -13,8 +13,6 @@ spec:
   action: CUSTOM
   provider:
     name: oauth2-proxy
-  rules:
-    - to:
-        - operation:
-            hosts:
-              - longhorn.opnsense.internal
+  # No hosts use ext-authz now. Keep rules empty: an operation without hosts would match
+  # every request and send all ingress traffic through oauth2-proxy.
+  rules: []

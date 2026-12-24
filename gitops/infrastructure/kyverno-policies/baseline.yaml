@@ -30,8 +30,6 @@ spec:
             - spegel
             - registry
             - kyverno
-            - longhorn-system
-            - longhorn-mount
             - piraeus-datastore
             - monitoring
             - argocd
@@ -81,8 +79,6 @@ spec:
             - spegel
             - registry
             - kyverno
-            - longhorn-system
-            - longhorn-mount
             - piraeus-datastore
             - monitoring
             - argocd
@@ -158,8 +154,6 @@ spec:
             - spegel
             - registry
             - kyverno
-            - longhorn-system
-            - longhorn-mount
             - piraeus-datastore
             - monitoring
             - argocd

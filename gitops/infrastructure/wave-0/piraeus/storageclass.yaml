@@ -1,5 +1,4 @@
 ---
-# Not the default class yet: Longhorn keeps that until it is removed.
 # 3 RK1 nodes -> 2 replicas + a diskless tie-breaker for quorum.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
@@ -9,6 +8,8 @@ metadata:
     app.kubernetes.io/name: piraeus
     app.kubernetes.io/part-of: piraeus
     app.kubernetes.io/managed-by: argocd
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
 provisioner: linstor.csi.linbit.com
 reclaimPolicy: Delete
 allowVolumeExpansion: true

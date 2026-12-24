@@ -50,7 +50,6 @@
       "description": "Core cluster components: never automerge, always labelled",
       "matchPackageNames": [
         "cilium",
-        "longhorn",
         "piraeus",
         "kyverno",
         "argo-cd",

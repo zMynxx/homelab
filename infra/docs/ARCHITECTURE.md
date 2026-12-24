@@ -127,7 +127,7 @@ This architecture merges the existing `homelab` repo (Terraform/Ansible/Talos) w
 
 | Component | Role |
 |-----------|------|
-| **Longhorn** | Distributed block storage on NVMe (`/dev/nvme0n1`) |
+| **Piraeus Operator** | LINSTOR + DRBD replicated block storage on NVMe (`/dev/nvme0n1`, LVM thin pool) |
 
 ---
 
@@ -184,7 +184,7 @@ homelab/
 │   │   ├── cilium.yaml               # Disable kube-proxy, CNI=none
 │   │   ├── spegel.yaml               # Registry mirror config
 │   │   ├── custom-ca.yaml            # Inject step-ca root cert
-│   │   ├── longhorn.yaml             # NVMe partition mount
+│   │   ├── nvme-storage.yaml         # NVMe RawVolumeConfig for Piraeus
 │   │   ├── kubelet.yaml              # Seccomp, cert rotation
 │   │   └── etcd-encryption.yaml      # Encryption-at-rest for etcd
 │   ├── talenv.sops.yaml              # Encrypted: cluster token, VIP config
@@ -235,7 +235,7 @@ homelab/
     │   │   │   ├── ipaddresspool.yaml    # 192.168.1.80-90
     │   │   │   └── l2advertisement.yaml
     │   │   └── overlays/prod/
-    │   ├── longhorn/                 # Distributed block storage
+    │   ├── piraeus/                  # LINSTOR/DRBD replicated block storage
     │   │   └── ...
     │   └── network-policies/         # Default deny CiliumNetworkPolicies
     │       ├── base/
@@ -384,7 +384,7 @@ talosctl bootstrap -n 192.168.1.34 --talosconfig talos/clusterconfig/talosconfig
   - `cilium.yaml`: Disables default CNI and kube-proxy
   - `custom-ca.yaml`: Injects step-ca root cert into OS trust store
   - `spegel.yaml`: Configures containerd registry mirrors
-  - `longhorn.yaml`: Mounts NVMe partition at `/var/lib/longhorn`
+  - `nvme-storage.yaml`: Provisions the NVMe as a `RawVolumeConfig` (`piraeus`) for the LINSTOR thin pool
   - `kubelet.yaml`: Enables seccomp profiles, cert rotation
   - `etcd-encryption.yaml`: Enables encryption-at-rest for etcd
 - Generates per-node machine configs in `talos/clusterconfig/`
@@ -469,9 +469,9 @@ ArgoCD deploys (in order):
    - IP pool: `192.168.1.80-90`
    - L2 advertisement mode
 
-5. **Longhorn**
-   - Distributed block storage on NVMe
-   - Talos nodes already have `/var/lib/longhorn` partition mounted
+5. **Piraeus Operator**
+   - LINSTOR + DRBD replicated block storage on NVMe (namespace `piraeus-datastore`)
+   - Talos nodes already have the `piraeus` raw partition, the `siderolabs/drbd` extension and the DRBD/dm-thin kernel modules
 
 6. **Network Policies**
    - Default deny `CiliumNetworkPolicy` in all namespaces
@@ -674,8 +674,8 @@ All Talos nodes trust this CA natively at the OS level.
 **Why not Vault?**
 
 Vault requires:
-- Persistent storage (Longhorn)
-- Longhorn requires nodes up
+- Persistent storage (Piraeus/LINSTOR)
+- Piraeus requires nodes up
 - Nodes require secrets to bootstrap
 - **Circular dependency**
 
@@ -840,7 +840,7 @@ talosctl -n 192.168.1.34 get secretboxencryptionsecret
 - Git-native (encrypted files committed directly)
 - Disaster recovery is trivial (Age key + Git = full restore)
 
-**Alternative considered**: HashiCorp Vault. **Rejected** because Vault requires Longhorn, which requires the cluster to be up, which requires secrets. Circular.
+**Alternative considered**: HashiCorp Vault. **Rejected** because Vault requires persistent storage (Piraeus), which requires the cluster to be up, which requires secrets. Circular.
 
 ### Decision: Cilium for L3/L4 Only, Istio Ambient for mTLS + L7
 
@@ -870,14 +870,17 @@ talosctl -n 192.168.1.34 get secretboxencryptionsecret
 
 **Alternative considered**: Keep Ansible. **Rejected** because Ansible introduces state drift (playbooks can be run partially, tasks can fail midway). talhelper is atomic.
 
-### Decision: Longhorn (Not OpenEBS, Not Rook/Ceph)
+### Decision: Piraeus/LINSTOR (replaced Longhorn, 2026-12)
 
 **Rationale**:
-- Already running and familiar
+- Longhorn was resource-heavy (~381m CPU / ~2 GiB RAM live) and unreliable on this cluster: engine-binary split-namespace problems, drain blocking, faulted volumes
+- DRBD runs in-kernel with lightweight satellites; replication stays (2 replicas + diskless tie-breaker, `WaitForFirstConsumer`)
+- NVMe is a Talos `RawVolumeConfig` backing a LINSTOR LVM thin pool — no filesystem mount or kubelet `extraMounts`
 - Lightweight (Ceph is overkill for 3 nodes)
-- NVMe provides enough performance for homelab workloads
 
-**Alternative considered**: OpenEBS LocalPV. **Deferred** because Longhorn replication is useful for DR. If resource pressure becomes critical, revisit.
+**Trade-offs**: Needs the `siderolabs/drbd` extension and extra kernel modules in the RK1 schematic. The Talos satellite override drops `drbd-shutdown-guard`, so an unclean reboot can cause DRBD split-brain or XFS issues (piraeus-operator #860) — drain nodes before reboot or upgrade.
+
+**Alternative considered**: OpenEBS LocalPV. **Rejected** because it has no replication, which is useful for DR.
 
 ---
 
@@ -964,7 +967,7 @@ Istio ztunnel (L4 mTLS encryption)
 Nextcloud Pod (via Cilium CNI routing)
   │
   ▼
-Longhorn PVC (persistent data)
+Piraeus PVC (persistent data)
 ```
 
 **Security layers traversed**:
@@ -1009,7 +1012,7 @@ Longhorn PVC (persistent data)
 
 - **Vault for secrets** — Revisit after cluster stability is proven
   - **Pro**: Industry-standard, better audit trail
-  - **Con**: Requires Longhorn, more complex DR
+  - **Con**: Requires persistent storage (Piraeus), more complex DR
   - **Decision pending**: SOPS is working, no strong reason to change
 
 - **Talos on Proxmox VMs** — Migrate from Turing RK1 to Proxmox VMs
@@ -1197,7 +1200,7 @@ Key metrics to watch:
 - **Network**: Cilium connectivity, Hubble flow logs
 - **Security**: Falco alert rate, Kyverno policy violations
 - **Certificates**: cert-manager renewal status, expiry warnings
-- **Storage**: Longhorn volume health, disk usage
+- **Storage**: LINSTOR resource/DRBD health, disk usage
 - **GitOps**: ArgoCD sync status, sync failures
 
 Grafana dashboards:
