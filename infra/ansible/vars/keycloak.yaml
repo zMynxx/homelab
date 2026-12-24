@@ -70,11 +70,14 @@ keycloak_clients:
       - https://vpn.ezgateway.net/openid/mfa/callback
     access_groups: [defguard-users, defguard-admins]
   # Proxmox VE web UI (pve): the `keycloak` OpenID realm, configured by roles/pve_oidc. PVE sends
-  # its own origin as the redirect URL, so both the IP and the DNS name are registered.
+  # its own origin as the redirect URL, so the Caddy route, the IP and the DNS name are registered.
   - client_id: proxmox
     name: Proxmox VE
-    root_url: https://pve.opnsense.internal:8006
-    redirect_uris: [https://192.168.30.50:8006, https://pve.opnsense.internal:8006]
+    root_url: https://proxmox.opnsense.internal
+    redirect_uris:
+      - https://proxmox.opnsense.internal
+      - https://192.168.30.50:8006
+      - https://pve.opnsense.internal:8006
     access_groups: [proxmox-users, proxmox-admins]
 
   # TinyCA step-ca OIDC provisioner. Confidential, not public: step-ca itself performs the

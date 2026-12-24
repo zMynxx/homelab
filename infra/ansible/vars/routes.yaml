@@ -57,6 +57,16 @@ caddy_routes:
       - 192.168.10.0/24
       - 192.168.30.0/24
 
+  # Proxmox VE web UI (pveproxy on pve, HTTPS 8006, PVE's own cluster CA). Not `pve`: that name
+  # is pve's dnsmasq host record. Keycloak login needs this origin in the `proxmox` client's
+  # redirect URIs (vars/keycloak.yaml). VPN clients still use :8006 directly (Defguard ACL).
+  - host: proxmox
+    upstream: https://192.168.30.50:8006
+    tls_skip_verify: true
+    allowed_cidrs:
+      - 192.168.10.0/24
+      - 192.168.30.0/24
+
   # oauth2-proxy in LXC 102 (sign-in endpoint for all SSO routes)
   # vpn: VPN clients of `sso: true` routes (argocd) are redirected here to sign in.
   - host: oauth2proxy
