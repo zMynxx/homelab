@@ -175,6 +175,11 @@ ansible-wireguard *ARGS:
 ansible-routes *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/adguard.yaml playbooks/routes.yaml --diff {{ARGS}}
 
+# LLDAP users/groups then Keycloak realm/clients, behind the SOPS guard, with an OIDC health check:
+# what the Semaphore "Reconcile identity" schedule runs (use --check to preview)
+reconcile-identity *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/reconcile-identity.yaml --diff {{ARGS}}
+
 # Install/verify the Homelab Root CA (pinned fingerprint) on every host that trusts it (use --check to preview)
 ansible-certs-trust *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/certs-trust.yaml --diff {{ARGS}}
