@@ -1,0 +1,4 @@
+# Cilium is the CNI (installed by `just talos-cilium`), so drop Talos's default Flannel.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete

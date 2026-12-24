@@ -7,12 +7,13 @@ Declarative homelab on TuringPi 2 (3x RK1 ARM64). Talos Linux cluster, Cilium CN
 ```bash
 just talos-cilium         # Install/upgrade Cilium (reads infra/k8s/cilium/values.yaml)
 just talos-kyverno        # Install Kyverno + baseline policies
-just talos-generate       # Regenerate Talos machine configs (decrypts SOPS)
-just talos-apply          # Apply configs to nodes (maintenance mode only — NOT for upgrades)
+just talos-generate       # Render + validate Talos machine configs with topf into infra/talos/output (gitignored, plaintext secrets)
+just talos-diff           # Show what talos-apply would change on the running nodes (read-only)
+just talos-apply          # Apply configs via topf (diff + confirm; control planes one at a time, then workers)
 just talos-bootstrap      # Bootstrap etcd (once per cluster lifetime)
-just talos-kubeconfig     # Fetch and merge kubeconfig
+just talos-kubeconfig     # Merge a short-lived admin kubeconfig (context admin@turingpi)
 just talos-spegel         # Install Spegel P2P image mirror
-just talos-upgrade v1.x.y # Rolling Talos OS upgrade (one node at a time, --wait)
+just talos-upgrade        # Rolling Talos OS upgrade to talosVersion/schematic in infra/talos/topf.yaml (only differing nodes, one at a time)
 ```
 
 ## Talos Version Tracking
@@ -38,7 +39,7 @@ Workers show `ROLES=worker` via `just talos-label-workers` (the kubelet cannot s
 BMC: `192.168.30.102` (`turingpi.local`). Hostnames do not match physical slots (turingpi-3 is in slot 4, turingpi-4 in slot 3).
 
 **Upgrade pitfalls (2026-11-30)**:
-- `just talos-upgrade` loops all nodes without health checks — upgrade one node at a time and verify etcd + storage (`kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor resource list`) between nodes.
+- `just talos-upgrade` (topf) upgrades one node at a time, only nodes whose running version/schematic differ, with a readiness pre-check, drain and 30s stabilization — but it does not know about etcd size or DRBD replicas: defrag etcd first and pass a node filter (`just talos-upgrade '^talos-cp-1$'`), verifying etcd + storage (`kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor resource list`) between nodes.
 - Defrag etcd first (`talosctl -n <ip> etcd defrag`, leader last). On eMMC an 880 MB DB caused "slow disk" leader timeouts that failed the drain.
 - CrowdSec on OPNsense banned a node (`pf-scan-multi_ports`), killing DNS/NTP → 1970 clock → etcd TLS failure → quorum loss. VLAN 30 is now allowlisted (`homelab-internal`).
 - From the LAN or Defguard only the K8s API VIP (`192.168.30.99:6443`) is reachable, not apid (`:50000`). Tunnel through pve and use a control plane that isn't being upgraded as the endpoint:
@@ -54,14 +55,16 @@ back to the previous A/B slot: the real cause of most "node reverted to an older
 (`boot sequence: done`). Re-add `nut-client` only together with its `ExtensionServiceConfig`.
 
 **Why nodes keep reverting to v1.13.6** (older cause):
-- The talosctl client certificate in `~/.talos/config` (and `infra/talos/clusterconfig/talosconfig`) expires annually.
+- The talosctl client certificate in `~/.talos/config` (and `infra/talos/talosconfig`, from `just talos-talosconfig`) expires annually.
 - When the cert is expired, `talosctl upgrade --wait` fails mid-poll with i/o timeout. The node may have already rebooted into the new version, but the user sees the command fail and retries — overwriting the upgrade with a different version (downgrade).
 - Cert expired: 2026-08-23. Regenerated: 2026-09-02. Next expiry: 2027-09-02.
-- **Before any upgrade**: verify cert is valid with `talosctl config info` → check "Certificate expires".
+- topf (`just talos-diff/apply/upgrade`) is not affected: it signs a fresh client certificate from the secrets bundle on every run, and `topf upgrade` skips nodes already at target.
+- **Before any talosctl-based action** (bootstrap, health, defrag, reset): verify the cert with `talosctl config info` → "Certificate expires"; `just talos-talosconfig` issues a new one.
 
-**Upgrade command** (loops all nodes blindly — check each node's version first and prefer per-node `talosctl upgrade`):
+**Upgrade command** (bump `talosVersion` in `infra/talos/topf.yaml` first; topf only touches nodes that differ from it, so re-running is safe):
 ```bash
-just talos-upgrade v1.15.0
+just talos-nodes                       # running version + schematic per node (read-only)
+just talos-upgrade '^talos-cp-1$'      # one node; no argument = all differing nodes, control planes first
 ```
 Verify after: `talosctl -n 192.168.30.110,192.168.30.111,192.168.30.112,192.168.30.103,192.168.30.104,192.168.30.105 version | grep -E "NODE|Tag"`
 
@@ -126,12 +129,12 @@ Not a networking or Cilium issue.
 - Pod CIDR: 10.244.0.0/16
 - Service CIDR: 10.96.0.0/12
 - Control planes are tainted (`allowSchedulingOnControlPlanes: false`); workloads run on the RK1 workers
-- Talos config generated via `talhelper` from `infra/talos/talconfig.yaml`
+- Talos config managed with `topf` from `infra/talos/topf.yaml` (+ `all/`, `control-plane/`, `worker/`, `class/rk1/` patch folders; `just talos-*` recipes, see `infra/talos/README.md`)
 
 ## Secrets Management
 - SOPS + age key at `key.txt.secret`
 - Root CA exported from TinyCA: `infra/tinyca/pki/pki-export/pki-export.sops.yaml`
-- Talos cluster secrets: `infra/talos/talsecret.sops.yaml`
+- Talos cluster secrets: `infra/talos/talsecret.sops.yaml` (topf `secretsPath`; also source of the etcd secretbox key via the just recipes)
 - Decrypt: `SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt <file>`
 
 ## Full Documentation

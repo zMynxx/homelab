@@ -1,0 +1,5 @@
+# Control-plane VIP (clusterEndpoint in topf.yaml), shared by the three control planes.
+apiVersion: v1alpha1
+kind: Layer2VIPConfig
+name: 192.168.30.99
+link: ethSel0

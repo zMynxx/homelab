@@ -1,0 +1,54 @@
+---
+clusterName: turingpi
+# VIP held by the control-plane VMs (control-plane/05-vip.yaml)
+clusterEndpoint: https://192.168.30.99:6443
+# renovate: datasource=github-releases depName=kubernetes/kubernetes
+kubernetesVersion: 1.38.0
+# renovate: datasource=github-releases depName=siderolabs/talos
+talosVersion: 1.15.0
+# Extensions/overlay per node class, see schematic.yaml.tpl
+schematicId: "@schematic.yaml.tpl"
+# Cluster secrets (SOPS + age, same bundle the running cluster was built from)
+secretsPath: talsecret.sops.yaml
+
+nodes:
+  # Control-plane VMs on Proxmox (pve): etcd + the API server. Workloads run on the RK1
+  # workers (the control planes are tainted, no allowSchedulingOnControlPlanes).
+  - host: talos-cp-1
+    ip: 192.168.30.110 # MAC Address: bc:24:11:7a:1c:10 (Proxmox VM)
+    role: control-plane
+    data:
+      zone: pve
+  - host: talos-cp-2
+    ip: 192.168.30.111 # MAC Address: bc:24:11:7a:1c:11 (Proxmox VM)
+    role: control-plane
+    data:
+      zone: pve
+  - host: talos-cp-3
+    ip: 192.168.30.112 # MAC Address: bc:24:11:7a:1c:12 (Proxmox VM)
+    role: control-plane
+    data:
+      zone: pve
+
+  # RK1 workers on the TuringPi 2 (hostnames do not match the physical slots, see CLAUDE.md)
+  - host: turingpi-1
+    ip: 192.168.30.103 # MAC Address: aa:b2:46:d5:be:e7
+    role: worker
+    classes: [rk1]
+    data:
+      zone: slot-1
+      nodeRole: standard
+  - host: turingpi-3
+    ip: 192.168.30.104 # MAC Address: 86:7c:01:bc:03:e2
+    role: worker
+    classes: [rk1]
+    data:
+      zone: slot-3
+      nodeRole: standard
+  - host: turingpi-4
+    ip: 192.168.30.105 # MAC Address: 16:98:62:87:6e:1b
+    role: worker
+    classes: [rk1]
+    data:
+      zone: slot-4
+      nodeRole: heavy

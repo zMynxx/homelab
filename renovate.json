@@ -14,11 +14,12 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Talos and Kubernetes versions in talconfig.yaml",
-      "managerFilePatterns": ["/(^|/)talconfig\\.yaml$/"],
+      "description": "Talos and Kubernetes versions in topf.yaml (written without the v prefix)",
+      "managerFilePatterns": ["/(^|/)topf\\.yaml$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\w+: (?<currentValue>\\S+)"
-      ]
+      ],
+      "extractVersionTemplate": "^v(?<version>.+)$"
     },
     {
       "customType": "regex",

@@ -1,0 +1,8 @@
+# Proxmox VMs: Talos installs to the first SCSI disk. (The installer image comes from
+# topf.yaml: schematic + talosVersion.)
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    match: disk.dev_path == "/dev/sda"
+  wipe: false
