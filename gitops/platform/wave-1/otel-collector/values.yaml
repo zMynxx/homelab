@@ -1,7 +1,7 @@
 # OpenTelemetry Collector — DaemonSet
-# Runs on every node to collect: pod logs (filelog), node/pod metrics (kubeletstats),
-# cluster-level metrics (k8s_cluster, leader-elected), Cilium/ztunnel (own node) + istiod scrapes,
-# and OTLP traces from Istio.
+# Runs on every node, control planes included, to collect: pod logs (filelog), node/pod metrics
+# (kubeletstats), cluster-level metrics (k8s_cluster, leader-elected), Cilium/ztunnel (own node) +
+# istiod scrapes, kube-apiserver and etcd (own control-plane node), and OTLP traces from Istio.
 #
 # Exports to:
 #   metrics → VictoriaMetrics (Prometheus remote write)
@@ -41,6 +41,13 @@ clusterRole:
       verbs: [get, list, watch, create, update, patch, delete]
     - nonResourceURLs: [/metrics, /metrics/cadvisor]
       verbs: [get]
+
+# Also on the control planes: their kubelet stats, logs, kube-apiserver and etcd. The scheduler and
+# controller-manager aren't scraped: Talos binds their metrics to 127.0.0.1.
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
 
 # Root required for /var/log/pods access
 securityContext:
@@ -225,6 +232,52 @@ config:
               - source_labels: [__meta_kubernetes_pod_ip]
                 replacement: "$1:15020"
                 target_label: __address__
+
+          # Static pod on hostNetwork, so the pod IP is the node IP. The ClusterRole's
+          # nonResourceURLs /metrics lets the service account token read it.
+          - job_name: kube-apiserver
+            scrape_interval: 30s
+            scheme: https
+            authorization:
+              credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+            tls_config:
+              insecure_skip_verify: true
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces:
+                  names: [kube-system]
+                # one per control plane: each agent scrapes only its own node's apiserver
+                selectors:
+                  - role: pod
+                    field: spec.nodeName=${env:K8S_NODE_NAME}
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_pod_label_component]
+                action: keep
+                regex: kube-apiserver
+              - source_labels: [__meta_kubernetes_pod_ip]
+                replacement: "$1:6443"
+                target_label: __address__
+              - source_labels: [__meta_kubernetes_pod_node_name]
+                target_label: node
+
+          # etcd is a Talos service, not a pod: plain-HTTP metrics on :2381
+          # (infra/talos/patches/controlplane.yaml listen-metrics-urls). Only control-plane nodes.
+          - job_name: etcd
+            scrape_interval: 30s
+            kubernetes_sd_configs:
+              - role: node
+                selectors:
+                  - role: node
+                    field: metadata.name=${env:K8S_NODE_NAME}
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane]
+                action: keep
+                regex: "true"
+              - source_labels: [__meta_kubernetes_node_address_InternalIP]
+                replacement: "$1:2381"
+                target_label: __address__
+              - source_labels: [__meta_kubernetes_node_name]
+                target_label: node
 
   processors:
     memory_limiter:
