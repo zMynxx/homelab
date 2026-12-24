@@ -72,6 +72,7 @@ identity_groups:
   - {name: ssh-admins, members: [lior]}
   # Raw (non-Caddy) Defguard VPN access, gated per target by vars/defguard_config.yaml static rules:
   # kubernetes-admins → K8s API VIP :6443, proxmox-admins → Proxmox UI :8006 (ssh-admins → SSH :22).
+  # proxmox-users/-admins also reach https://proxmox.<domain> through Caddy (generated app rule).
   - {name: kubernetes-users, members: []}
   - {name: kubernetes-admins, members: [lior]}
   - {name: proxmox-users, members: []}
