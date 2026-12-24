@@ -21,8 +21,8 @@ nodes:
   - hostname: turingpi-1
     ipAddress: 192.168.30.103 # MAC Address: aa:b2:46:d5:be:e7
     controlPlane: false # worker since the control plane moved to the Proxmox VMs
-    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools
-    talosImageURL: factory.talos.dev/installer/929926cc96a96fc6c1ed5b3dbc986e7e99d65efc6dc69809ce2c94b9276b05bb
+    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nvme-cli, rockchip-rknn, util-linux-tools
+    talosImageURL: factory.talos.dev/installer/dfa8408ddd1ae467e2d444136ac8a270a38aab521249c6c241f2eb887201ba9f
     installDiskSelector:
       size: ">= 8GB"
       type: sd
@@ -40,8 +40,8 @@ nodes:
   - hostname: turingpi-3
     ipAddress: 192.168.30.104 # Mac Adress: 86:7c:01:bc:03:e2
     controlPlane: false # worker since the control plane moved to the Proxmox VMs
-    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools
-    talosImageURL: factory.talos.dev/installer/929926cc96a96fc6c1ed5b3dbc986e7e99d65efc6dc69809ce2c94b9276b05bb
+    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nvme-cli, rockchip-rknn, util-linux-tools
+    talosImageURL: factory.talos.dev/installer/dfa8408ddd1ae467e2d444136ac8a270a38aab521249c6c241f2eb887201ba9f
     installDiskSelector:
       size: ">= 8GB"
       type: sd
@@ -59,8 +59,8 @@ nodes:
   - hostname: turingpi-4
     ipAddress: 192.168.30.105 # Mac Adress: 16:98:62:87:6e:1b
     controlPlane: false # worker since the control plane moved to the Proxmox VMs
-    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools
-    talosImageURL: factory.talos.dev/installer/929926cc96a96fc6c1ed5b3dbc986e7e99d65efc6dc69809ce2c94b9276b05bb
+    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nvme-cli, rockchip-rknn, util-linux-tools
+    talosImageURL: factory.talos.dev/installer/dfa8408ddd1ae467e2d444136ac8a270a38aab521249c6c241f2eb887201ba9f
     installDiskSelector:
       size: ">= 8GB"
       type: sd
