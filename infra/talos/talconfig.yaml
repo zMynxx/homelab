@@ -21,7 +21,8 @@ nodes:
   - hostname: turingpi-1
     ipAddress: 192.168.30.103 # MAC Address: aa:b2:46:d5:be:e7
     controlPlane: false # worker since the control plane moved to the Proxmox VMs
-    talosImageURL: factory.talos.dev/installer/2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b076d7
+    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools
+    talosImageURL: factory.talos.dev/installer/929926cc96a96fc6c1ed5b3dbc986e7e99d65efc6dc69809ce2c94b9276b05bb
     installDiskSelector:
       size: ">= 8GB"
       type: sd
@@ -34,11 +35,13 @@ nodes:
       topology.kubernetes.io/zone: slot-1
     patches:
       - patches/nvme-storage.yaml
+      - patches/drbd.yaml
 
   - hostname: turingpi-3
     ipAddress: 192.168.30.104 # Mac Adress: 86:7c:01:bc:03:e2
     controlPlane: false # worker since the control plane moved to the Proxmox VMs
-    talosImageURL: factory.talos.dev/installer/2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b076d7
+    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools
+    talosImageURL: factory.talos.dev/installer/929926cc96a96fc6c1ed5b3dbc986e7e99d65efc6dc69809ce2c94b9276b05bb
     installDiskSelector:
       size: ">= 8GB"
       type: sd
@@ -51,11 +54,13 @@ nodes:
       topology.kubernetes.io/zone: slot-3
     patches:
       - patches/nvme-storage.yaml
+      - patches/drbd.yaml
 
   - hostname: turingpi-4
     ipAddress: 192.168.30.105 # Mac Adress: 16:98:62:87:6e:1b
     controlPlane: false # worker since the control plane moved to the Proxmox VMs
-    talosImageURL: factory.talos.dev/installer/2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b076d7
+    # turingrk1 overlay + drbd, fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools
+    talosImageURL: factory.talos.dev/installer/929926cc96a96fc6c1ed5b3dbc986e7e99d65efc6dc69809ce2c94b9276b05bb
     installDiskSelector:
       size: ">= 8GB"
       type: sd
@@ -68,6 +73,7 @@ nodes:
       topology.kubernetes.io/zone: slot-4
     patches:
       - patches/nvme-storage.yaml
+      - patches/drbd.yaml
 
   # Control-plane VMs on Proxmox (pve): etcd + the API server. Workloads run on the RK1
   # workers (allowSchedulingOnControlPlanes: false taints the control planes).
