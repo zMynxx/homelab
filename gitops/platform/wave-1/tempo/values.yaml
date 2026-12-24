@@ -38,7 +38,7 @@ tempo:
 
 persistence:
   enabled: true
-  storageClassName: longhorn
+  storageClassName: piraeus
   size: 10Gi
 
 # Service ports

@@ -1,0 +1,13 @@
+---
+# Same app ships the CRDs, so skip the dry-run until they exist.
+apiVersion: piraeus.io/v1
+kind: LinstorCluster
+metadata:
+  name: linstorcluster
+  labels:
+    app.kubernetes.io/name: piraeus
+    app.kubernetes.io/part-of: piraeus
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec: {}

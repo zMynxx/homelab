@@ -51,6 +51,7 @@
       "matchPackageNames": [
         "cilium",
         "longhorn",
+        "piraeus",
         "kyverno",
         "argo-cd",
         "cert-manager",

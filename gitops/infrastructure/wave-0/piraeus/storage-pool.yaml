@@ -1,0 +1,22 @@
+---
+# LVM thin pool on the unformatted NVMe partition (Talos RawVolumeConfig "piraeus",
+# infra/talos/patches/nvme-storage.yaml). Only the arm64 RK1 workers have the NVMe.
+apiVersion: piraeus.io/v1
+kind: LinstorSatelliteConfiguration
+metadata:
+  name: storage-pool
+  labels:
+    app.kubernetes.io/name: piraeus
+    app.kubernetes.io/part-of: piraeus
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  nodeSelector:
+    kubernetes.io/arch: arm64
+  storagePools:
+    - name: thinpool
+      lvmThinPool: {}
+      source:
+        hostDevices:
+          - /dev/disk/by-partlabel/r-piraeus
