@@ -1,11 +1,12 @@
 ---
-# First step of playbooks/reconcile-opnsense.yaml: refuse to change anything when the SOPS
+# First step of playbooks/reconcile-*.yaml: refuse to change anything when the SOPS
 # secrets aren't decrypted. With the community.sops vars plugin off (e.g. a Semaphore variable
 # group that sets ANSIBLE_VARS_ENABLED=host_group_vars), host_group_vars still loads
 # *.sops.yaml as plain YAML, so every secret becomes a literal "ENC[AES256_GCM,…]" string and
-# the roles would write those into live configs. Runs on the controller only.
+# the roles would write those into live configs. Runs on the controller only. Checks the hosts
+# in reconcile_guard_hosts (set by the importing playbook; default firewalls).
 - name: Guard against undecrypted secrets
-  hosts: firewalls
+  hosts: "{{ reconcile_guard_hosts | default('firewalls') }}"
   gather_facts: false
   vars:
     reconcile_guard_sops_files: >-

@@ -1,0 +1,40 @@
+---
+# Apply main to LLDAP and Keycloak: the Semaphore "Reconcile identity" template, on a schedule
+# like Reconcile OPNsense, to apply new commits and undo drift. Both playbooks are exclusive
+# for what they own (users/groups not in vars/identities.yaml are deleted, Keycloak mappers
+# not in vars are removed) and no-ops when nothing changed.
+#
+# Needs the SOPS age key (Semaphore variable group with SOPS_AGE_KEY and without
+# ANSIBLE_VARS_ENABLED, as for Reconcile OPNsense). Keycloak is every app's login, Semaphore's
+# included: keep the Semaphore local admin working as the way back in if a run breaks it.
+
+# Steps: guard -> LLDAP -> Keycloak (its group sync reads LLDAP, so it comes second) -> healthcheck.
+
+# Nothing changes when the SOPS secrets aren't decrypted
+- name: Guard
+  ansible.builtin.import_playbook: reconcile-guard.yaml
+  vars:
+    reconcile_guard_hosts: lldap:keycloak
+
+- name: LLDAP (users and groups)
+  ansible.builtin.import_playbook: lldap.yaml
+
+- name: Keycloak (service, realm, federation and clients)
+  ansible.builtin.import_playbook: keycloak.yaml
+
+# Read-only: the realm answers OIDC discovery through Caddy. No cert verification, like the
+# realm/clients calls (keycloak_api_validate_certs): a workstation controller may not trust TinyCA.
+- name: Health-check the identity provider
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Check the realm's OIDC discovery document
+      ansible.builtin.uri:
+        url: "https://keycloak.{{ homelab_domain }}/realms/homelab/.well-known/openid-configuration"
+        validate_certs: false
+        return_content: false
+      register: reconcile_identity_oidc
+      retries: 6
+      delay: 10
+      until: reconcile_identity_oidc.status == 200
