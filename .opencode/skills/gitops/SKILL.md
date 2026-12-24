@@ -46,7 +46,7 @@ k8s/                              # Root for all Kubernetes manifests
 │   ├── falco/
 │   ├── cert-manager/
 │   ├── metallb/
-│   ├── longhorn/
+│   ├── piraeus/
 │   └── ...
 └── platform/                     # Platform services (monitoring, logging, etc.)
     ├── prometheus/

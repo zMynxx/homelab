@@ -15,7 +15,7 @@ description: "Talos Linux Cluster on TuringPi2. Use when working on: talos, talo
 - **Workers**: `192.168.1.32`, `192.168.1.33`
 - **Network interface**: `end0` (RK1 onboard NIC)
 - **Boot disk**: `/dev/mmcblk0` (eMMC)
-- **Data disk**: `/dev/nvme0n1` mounted at `/var/lib/longhorn` for persistent storage
+- **Data disk**: `/dev/nvme0n1` raw partition (`RawVolumeConfig` `piraeus`) backing the Piraeus/LINSTOR `thinpool` for persistent storage
 - **Load Balancer**: MetalLB v0.13.12, IP range `192.168.1.80-192.168.1.90`, pool name `first-pool`
 - **Config paths**: `talos/.talos/talosconfig`, generated configs in `talos/_out/`
 - **Provisioning**: Ansible playbooks in `talos/` with roles: `install-talosctl`, `configure-talosctl`, `configure-cluster`, `apply-config`, `add-workers`
@@ -37,7 +37,7 @@ Control plane patch lives at `talos/_out/cp.patch.yaml`. When modifying machine 
 2. **Patches are layered** — cp.patch.yaml is applied on top of the base config via `talosctl gen config`.
 3. **Secrets bundle** — `talosctl gen config` MUST use `--with-secrets secrets.yaml` where the secrets bundle contains CAs pre-generated from step-ca. Never let Talos auto-generate PKI.
 4. **VIP config** goes under `machine.network.interfaces[].vip` on the control plane only.
-5. **Disk partitions** for longhorn go under `machine.disks[]` — mount NVMe at `/var/lib/longhorn`.
+5. **NVMe for Piraeus** is a `RawVolumeConfig` named `piraeus` (see `infra/talos/patches/nvme-storage.yaml`), not a mounted filesystem. DRBD needs the `siderolabs/drbd` extension in the RK1 schematic plus kernel modules `drbd` (`usermode_helper=disabled`), `drbd_transport_tcp`, `dm_thin_pool`, `dm_snapshot`.
 6. **Extra manifests** are URLs under `cluster.extraManifests[]` — applied at bootstrap time.
 7. **Root CA trust** — the step-ca root certificate is injected via `machine.files[]` so all nodes trust it natively.
 
@@ -69,4 +69,5 @@ talosctl reset --nodes <IP> --graceful
 - Use `talosctl validate` before applying.
 - Keep `talos/inventory/group_vars/all.yaml` as the single source of truth for IPs, versions, and paths.
 - Ansible roles in `talos/roles/` handle the provisioning lifecycle — don't bypass them for one-off operations in production-like flows.
-- The cluster uses Longhorn for storage, which requires the NVMe partition. Never remove the disk config without migrating storage first.
+- The cluster uses Piraeus/LINSTOR (DRBD) for storage, which requires the NVMe `RawVolumeConfig`. Never remove the disk config without migrating storage first.
+- Drain a node before rebooting or upgrading it — the Talos satellite has no `drbd-shutdown-guard`, so unclean reboots risk DRBD split-brain.

@@ -77,7 +77,7 @@ The policy file at `infra/k8s/kyverno/policies/baseline.yaml` uses `exclude.any`
 
 ```
 disk-wipe, kube-system, cert-manager, istio-system, cilium,
-spegel, registry, kyverno, longhorn-system, longhorn-mount
+spegel, registry, kyverno, piraeus-datastore
 ```
 
 If cert-manager or istiod pods ever have `0/1` replicas with no pod appearing at all, check Kyverno admission first:

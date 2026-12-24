@@ -7,7 +7,7 @@ operational runbook) and the skills under `.opencode/skills/`.
 ## Read first
 
 - `CLAUDE.md` — cluster details, bootstrap order, and hard-won pitfalls (Cilium,
-  Istio Ambient, Kyverno, Longhorn, Talos upgrades). Treat its "Critical
+  Istio Ambient, Kyverno, Piraeus/DRBD, Talos upgrades). Treat its "Critical
   Pitfalls" as binding.
 - `.opencode/skills/` — load the matching skill before acting:
   `homelab-conventions`, `talos-cluster`, `gitops`, `pki-certificates`,
@@ -21,7 +21,7 @@ operational runbook) and the skills under `.opencode/skills/`.
 homelab/
 ├── network/   # OPNsense, VLANs, AdGuard, switch/firewall config + runbooks
 ├── infra/     # Talos cluster: docs/, k8s/, opnsense/, talos/, tinyca/
-│   └── k8s/   # Per-component dirs (argocd, cilium, istio, longhorn, kyverno, …)
+│   └── k8s/   # Per-component dirs (argocd, cilium, istio, kyverno, …)
 ├── gitops/    # ArgoCD GitOps workflow docs
 ├── just/      # just recipes (ansible.just, talos.just, observability.just, network.just)
 ├── memory/    # Agent memory (feedback, notes)
@@ -40,7 +40,7 @@ Base new work on this real structure, not the aspirational tree in the
    Decrypt with `SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt <file>`.
 2. **Do not modify `old/`.** It is kept for reference during migration.
 3. **Destructive cluster ops require confirmation.** `talosctl`, `kubectl
-   delete`, node reboots/upgrades, and anything touching Longhorn volumes must be
+   delete`, node reboots/upgrades, and anything touching LINSTOR/DRBD volumes or the NVMe must be
    proposed and confirmed before running — never run speculatively.
 4. **Talos upgrades:** verify the talosctl client cert is valid
    (`talosctl config info`) BEFORE any upgrade, and never re-run an upgrade

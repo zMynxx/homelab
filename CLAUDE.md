@@ -17,8 +17,8 @@ just talos-upgrade v1.x.y # Rolling Talos OS upgrade (one node at a time, --wait
 
 ## Talos Version Tracking
 
-**Target version**: v1.14.7  
-**Schematic**: `2514fe5d294a5f96447ce4ea8ba0ff5cd2939607c4158c5806ade76bd1b076d7` (fuse3, iscsi-tools, nfs-utils, nut-client, nvme-cli, rockchip-rknn, util-linux-tools)
+**Target version**: v1.14.9  
+**RK1 schematic**: `dfa8408ddd1ae467e2d444136ac8a270a38aab521249c6c241f2eb887201ba9f` (drbd, fuse3, iscsi-tools, nfs-utils, nvme-cli, rockchip-rknn, util-linux-tools)
 
 | Node | IP | Role | Where | Status as of 2026-12-08 |
 |---|---|---|---|---|
@@ -38,12 +38,18 @@ Workers show `ROLES=worker` via `just talos-label-workers` (the kubelet cannot s
 BMC: `192.168.30.102` (`turingpi.local`). Hostnames do not match physical slots (turingpi-3 is in slot 4, turingpi-4 in slot 3).
 
 **Upgrade pitfalls (2026-11-30)**:
-- `just talos-upgrade` loops all nodes without health checks — upgrade one node at a time and verify etcd/Longhorn between nodes.
+- `just talos-upgrade` loops all nodes without health checks — upgrade one node at a time and verify etcd + storage (`kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor resource list`) between nodes.
 - Defrag etcd first (`talosctl -n <ip> etcd defrag`, leader last). On eMMC an 880 MB DB caused "slow disk" leader timeouts that failed the drain.
-- A faulted Longhorn volume whose replicas all sit on one node blocks that node's drain (`node-drain-policy: block-if-contains-last-replica`). Temporarily set `always-allow`, then revert.
 - CrowdSec on OPNsense banned a node (`pf-scan-multi_ports`), killing DNS/NTP → 1970 clock → etcd TLS failure → quorum loss. VLAN 30 is now allowlisted (`homelab-internal`).
 
-**Why nodes keep reverting to v1.13.6**:
+**Every extension service needs its config** (fixed 2026-12-24): the RK1 schematic shipped `nut-client` with no
+`ExtensionServiceConfig`. `ext-nut-client` waited forever, the `startAllServices` boot task never finished, and after
+Talos' `BootTimeout` (70 min) every worker rebooted, for weeks. The boot was never marked good, so reboots could fall
+back to the previous A/B slot: the real cause of most "node reverted to an older Talos" incidents. Check with
+`talosctl -n <ip> services` (nothing stuck `Waiting`) and `talosctl -n <ip> logs machined | grep "boot sequence"`
+(`boot sequence: done`). Re-add `nut-client` only together with its `ExtensionServiceConfig`.
+
+**Why nodes keep reverting to v1.13.6** (older cause):
 - The talosctl client certificate in `~/.talos/config` (and `infra/talos/clusterconfig/talosconfig`) expires annually.
 - When the cert is expired, `talosctl upgrade --wait` fails mid-poll with i/o timeout. The node may have already rebooted into the new version, but the user sees the command fail and retries — overwriting the upgrade with a different version (downgrade).
 - Cert expired: 2026-08-23. Regenerated: 2026-09-02. Next expiry: 2027-09-02.
@@ -55,7 +61,8 @@ just talos-upgrade v1.14.7
 ```
 Verify after: `talosctl -n 192.168.30.110,192.168.30.111,192.168.30.112,192.168.30.103,192.168.30.104,192.168.30.105 version | grep -E "NODE|Tag"`
 
-**If a node reverts to v1.13.6 again**:
+**If a node reverts to an older version again**:
+0. Check the boot completed: `talosctl -n <node-ip> logs machined | grep "boot sequence"` must say `done`, not `failed`
 1. Check cert: `talosctl config info` — if expired, regenerate first
 2. Check dmesg: `talosctl -n <node-ip> dmesg | grep -iE "rollback|upgrade"` — A/B rollback messages indicate the new version failed to boot
 3. Check extension versions: `talosctl -n <node-ip> get extensions` — `rockchip-rknn` version must match Talos version
@@ -63,20 +70,8 @@ Verify after: `talosctl -n 192.168.30.110,192.168.30.111,192.168.30.112,192.168.
 
 **After every upgrade — mandatory post-upgrade checklist**:
 1. Uncordon nodes: `kubectl get nodes -o custom-columns=NAME:.metadata.name,UNSCHEDULABLE:.spec.unschedulable` — if `true`, run `kubectl uncordon <node>`
-   - Drain failure (Longhorn rate limiter) leaves nodes cordoned even after reboot. Longhorn mirrors the cordon → `SCHEDULABLE: False` → instance-managers won't start → all volumes on that node fail to attach.
-2. Verify engine binary on NVMe for each rebooted node via disk-mount pod:
-   ```bash
-   MOUNT_POD=$(kubectl get pod -n longhorn-mount --field-selector spec.nodeName=<node> -o jsonpath='{.items[0].metadata.name}')
-   kubectl exec -n longhorn-mount $MOUNT_POD -- ls -lh /host/longhorn/engine-binaries/docker.io-longhornio-longhorn-engine-v1.12.1/longhorn
-   ```
-   Expected: `42M`. If missing, pipe it from the engine-image pod:
-   ```bash
-   TARGET="/host/longhorn/engine-binaries/docker.io-longhornio-longhorn-engine-v1.12.1"
-   ENGINE=$(kubectl get pod -n longhorn-system -l longhorn.io/component=engine-image --field-selector spec.nodeName=<node> -o jsonpath='{.items[0].metadata.name}')
-   kubectl exec -n longhorn-system $ENGINE -- cat /usr/local/bin/longhorn | \
-     kubectl exec -i -n longhorn-mount $MOUNT_POD -- sh -c "mkdir -p $TARGET && cat > $TARGET/longhorn && chmod +x $TARGET/longhorn"
-   ```
-   Then delete errored instance-managers: `kubectl delete instancemanager -n longhorn-system <name>`
+   - A failed drain leaves nodes cordoned even after reboot.
+2. Verify storage: `kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor resource list` — all resources `UpToDate` (or `TieBreaker`/`Diskless`) before touching the next node. See pitfall #6.
 
 ## Critical Pitfalls (learned the hard way)
 
@@ -93,7 +88,7 @@ All policies in `gitops/infrastructure/kyverno-policies/` are `policies.kyverno.
 - `zot-image-rewrite` (MutatingPolicy) rewrites pod images to `zot.opnsense.internal/<registry>/<repo>`; pods only, so Argo sees no drift.
   `require-zot-images` reports (Audit) anything else.
 - Core infrastructure opts out with the namespace label `registry.homelab.internal/rewrite: disabled`
-  (`kyverno`, `istio-system`, `istio-ingress`, `spegel`, `longhorn-system`; `kube-system` by name). Non-core apps live in their own namespaces (`kiali`, `hubble`).
+  (`kyverno`, `istio-system`, `istio-ingress`, `spegel`, `piraeus-datastore`; `kube-system` by name). Non-core apps live in their own namespaces (`kiali`, `hubble`).
 - Nodes reach zot through the Talos mirror for `zot.opnsense.internal` (Spegel, then `http://192.168.30.63:5000`); Argo CD's
   repo-server pulls Helm charts as `oci://zot.opnsense.internal/<registry>/<path>` through Caddy (it trusts Caddy's local CA).
 - New upstream registry → add it to `zot_sync_upstreams` (Ansible) **and** the `upstreams` list in `zot-image-rewrite.yaml`.
@@ -138,12 +133,14 @@ Not a networking or Cilium issue.
 ## Full Documentation
 See `infra/docs/CILIUM_ISTIO_AMBIENT_SETUP.md` for detailed setup guide and troubleshooting.
 
-### 6. Longhorn storage path — UserVolumeConfig on NVMe (Talos v1.13+)
-All nodes have `/dev/nvme0n1` provisioned via `UserVolumeConfig` (see `infra/talos/patches/nvme-storage.yaml`) and mounted at `/var/mnt/longhorn`. The mount is propagated into kubelet via `extraMounts` with `rshared`.
-- Longhorn `defaultDataPath` is `/var/mnt/longhorn` (see `infra/k8s/longhorn/values.yaml`)
-- This resolves the split-namespace problem that previously caused engine binaries to be invisible to the instance-manager when using `/var/lib/longhorn`
-- On Longhorn version upgrade: no special action needed — UserVolumeConfig handles the mount correctly
-- Do NOT revert to `/var/lib/longhorn` — that path is the SD card in kubelet's namespace, not the NVMe
+### 6. Piraeus/LINSTOR storage on Talos (replaced Longhorn, 2026-12)
+Piraeus Operator v2.12.1 (`gitops/infrastructure/wave-0/piraeus/`, namespace `piraeus-datastore`) provides replicated DRBD storage on the RK1 workers. StorageClass `piraeus` (default): 2 replicas + diskless tie-breaker, `WaitForFirstConsumer`.
+- **Disk**: `/dev/nvme0n1` is a raw partition via a Talos `RawVolumeConfig` named `piraeus` (partlabel `r-piraeus`, see `infra/talos/patches/nvme-storage.yaml`). LINSTOR pool `thinpool` is LVM_THIN on it. No filesystem, no kubelet `extraMounts`.
+- **Talos**: RK1 Image Factory schematic needs the `siderolabs/drbd` extension, plus kernel modules `drbd` (`usermode_helper=disabled`), `drbd_transport_tcp`, `dm_thin_pool`, `dm_snapshot`. Changing extensions requires a Talos upgrade to the new installer image.
+- **Satellite**: the Talos override `LinstorSatelliteConfiguration` `talos-loader-override` drops the `drbd-module-loader` (Talos loads the modules) and `drbd-shutdown-guard`.
+- **Drain before reboot/upgrade**: without the shutdown guard, an unclean reboot can cause DRBD split-brain or XFS problems (piraeus-operator #860). Always `kubectl drain` first, and check `linstor resource list` before moving to the next node.
+- Inspect: `kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor {node,storage-pool,resource} list`
+- The `piraeus-datastore` namespace is privileged (PSA), Kyverno-exempt and excluded from Istio Ambient. There is no storage UI.
 
 ## Agent skills
 
