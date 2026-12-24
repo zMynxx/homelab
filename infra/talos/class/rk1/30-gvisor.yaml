@@ -1,0 +1,6 @@
+# gVisor (runsc) on the RK1 workers. The runtime itself comes from the siderolabs/gvisor extension in the
+# RK1 schematic (schematic.yaml.tpl). The extension needs more user namespaces than the Talos/KSPP
+# default (0), so this relaxes that hardening on the RK1s only.
+machine:
+  sysctls:
+    user.max_user_namespaces: "11255"

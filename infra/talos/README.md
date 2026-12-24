@@ -19,7 +19,7 @@ talsecret.sops.yaml    # cluster secrets bundle (SOPS + age); same file the runn
 all/                   # patches for every node (hostname, network, labels, sysctls, registries, ...)
 control-plane/         # control-plane patches (install disk, VIP, API server, etcd member args, etcd encryption, no Flannel)
 worker/                # worker-only patches (keeps the running trustd behaviour, see 90-keep-upgraded-defaults.yaml)
-class/rk1/             # RK1 workers: install disk, Piraeus NVMe RawVolumeConfig, DRBD modules
+class/rk1/             # RK1 workers: install disk, Piraeus NVMe RawVolumeConfig, DRBD modules, gVisor sysctl
 ```
 
 Patches in a folder are merged in file-name order: `all/` → role → `class/<name>/` → `node/<host>/`. `.tpl` files are
