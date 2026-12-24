@@ -11,6 +11,7 @@ helmCharts:
     valuesFile: values.yaml
 resources:
   - namespace.yaml
+  - issuer.yaml
   - linstor-cluster.yaml
   - satellite-talos.yaml
   - storage-pool.yaml

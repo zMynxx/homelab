@@ -1,0 +1,13 @@
+---
+# Self-signed issuer for the operator's webhook serving cert (values.yaml tls.certManagerIssuerRef).
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: piraeus-selfsigned
+  namespace: piraeus-datastore
+  labels:
+    app.kubernetes.io/name: piraeus
+    app.kubernetes.io/part-of: piraeus
+    app.kubernetes.io/managed-by: argocd
+spec:
+  selfSigned: {}
