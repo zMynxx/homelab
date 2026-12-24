@@ -1,0 +1,19 @@
+---
+# S3 API for clients outside the cluster through the Istio ingress gateway.
+# Path-style only (no wildcard bucket host); auth is the S3 identities in seaweedfs-s3-config.
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: s3
+  namespace: seaweedfs
+spec:
+  hosts:
+    - s3.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - route:
+        - destination:
+            host: seaweedfs-s3.seaweedfs.svc.cluster.local
+            port:
+              number: 8333

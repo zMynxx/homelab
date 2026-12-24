@@ -51,6 +51,7 @@
       "matchPackageNames": [
         "cilium",
         "piraeus",
+        "seaweedfs",
         "kyverno",
         "argo-cd",
         "cert-manager",
