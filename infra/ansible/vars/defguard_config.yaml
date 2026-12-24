@@ -153,13 +153,14 @@ defguard_config_vpn_apps: >-
      | list }}
 
 # Hand-written rules for raw (non-Caddy) access, one per target and limited to its admin group
-# (vars/identities.yaml); generated app rules are merged in below
+# (vars/identities.yaml); generated app rules are merged in below. Don't name one after a
+# `vpn: true` route: it would replace that route's generated app rule (hence proxmox-direct).
 defguard_config_acl_static_rules:
   kubernetes:
     locations: [homelab]
     allowed_groups: [kubernetes-admins]
     destinations: [DNS, K8s API]
-  proxmox:
+  proxmox-direct:
     locations: [homelab]
     allowed_groups: [proxmox-admins]
     destinations: [DNS, Proxmox UI]
