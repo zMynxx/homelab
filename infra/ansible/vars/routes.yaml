@@ -195,6 +195,13 @@ caddy_routes:
     sso: true
     sso_groups: [kiali-users, kiali-admins]
 
+  # LINSTOR GUI (/ui/ on the Piraeus controller, VirtualService linstor.<domain>). The same port
+  # is the unauthenticated LINSTOR REST API with full control over volumes: SSO admins only, no VPN.
+  - host: linstor
+    upstream: 192.168.30.201:80
+    sso: true
+    sso_groups: [linstor-admins]
+
   # VictoriaMetrics, VictoriaLogs and Tempo in the cluster through the Istio ingress gateway
   # (VirtualServices metrics.<domain> / logs.<domain> / traces.<domain> in gitops/platform).
   # Alloy agents (roles/alloy) push here and the Grafana LXC queries here (traces: Tempo
