@@ -1,0 +1,18 @@
+---
+# Storage data plane: opts out of the Zot registry rewrite (zot-image-rewrite) so volumes
+# never depend on Zot to attach. LINSTOR satellites and DRBD need privileged pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: piraeus-datastore
+  labels:
+    app.kubernetes.io/name: piraeus
+    app.kubernetes.io/part-of: piraeus
+    app.kubernetes.io/managed-by: argocd
+    registry.homelab.internal/rewrite: disabled
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false
