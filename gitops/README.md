@@ -25,7 +25,7 @@ gitops/
 │   ├── cert-manager-istio-csr.yaml
 │   ├── kyverno.yaml
 │   ├── kyverno-policies.yaml
-│   ├── longhorn.yaml
+│   ├── piraeus.yaml
 │   ├── metrics-server.yaml
 │   ├── externaldns.yaml
 │   ├── spegel.yaml
@@ -43,7 +43,7 @@ gitops/
 │   ├── cilium/                   # CNI + LB IPAM pool
 │   ├── cert-manager/             # cert-manager + istio-csr + step-issuer
 │   ├── kyverno/                  # Kyverno + policies/
-│   ├── longhorn/                 # Storage + nvme-wipe job
+│   ├── piraeus/                  # Piraeus/LINSTOR storage (DRBD)
 │   ├── metrics-server/
 │   ├── externaldns/
 │   ├── spegel/                   # OCI image cache
