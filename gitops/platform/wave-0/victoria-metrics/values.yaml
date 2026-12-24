@@ -8,7 +8,7 @@
 server:
   persistentVolume:
     enabled: true
-    storageClass: piraeus
+    storageClassName: piraeus
     size: 20Gi
 
   retentionPeriod: "14d"
