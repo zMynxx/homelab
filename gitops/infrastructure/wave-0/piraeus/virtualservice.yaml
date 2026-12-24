@@ -17,6 +17,7 @@ spec:
             exact: /
       redirect:
         uri: /ui/
+        scheme: https
     - route:
         - destination:
             host: linstor-controller.piraeus-datastore.svc.cluster.local
