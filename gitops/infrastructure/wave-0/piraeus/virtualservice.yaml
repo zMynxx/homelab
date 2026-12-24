@@ -1,0 +1,24 @@
+---
+# LINSTOR GUI through the Istio ingress gateway. Port 3370 also serves the unauthenticated
+# LINSTOR REST API, so the only way in is Caddy with SSO (infra/ansible/vars/routes.yaml, linstor-admins).
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: linstor
+  namespace: piraeus-datastore
+spec:
+  hosts:
+    - linstor.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - match:
+        - uri:
+            exact: /
+      redirect:
+        uri: /ui/
+    - route:
+        - destination:
+            host: linstor-controller.piraeus-datastore.svc.cluster.local
+            port:
+              number: 3370

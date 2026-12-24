@@ -27,8 +27,8 @@ identity_groups:
   - {name: argocd-admins, members: [lior]}
   - {name: grafana-users, members: []}
   - {name: grafana-admins, members: [lior]}
-  - {name: longhorn-users, members: []}
-  - {name: longhorn-admins, members: [lior]}
+  # LINSTOR GUI has no read-only mode (it is the full REST API), so admins only.
+  - {name: linstor-admins, members: [lior]}
   - {name: zot-users, members: []}
   - {name: zot-admins, members: [lior]}
   - {name: hubble-users, members: []}

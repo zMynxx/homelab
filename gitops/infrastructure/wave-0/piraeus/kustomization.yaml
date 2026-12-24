@@ -19,3 +19,4 @@ resources:
   - storage-pool.yaml
   - storageclass.yaml
   - storageclass-local.yaml
+  - virtualservice.yaml
