@@ -27,6 +27,9 @@ configs:
     repo.server: "argocd-repo-server.argocd.svc.cluster.local:8081"
     # DragonflyDB Redis-compatible cache (3-replica cluster in argocd namespace)
     redis.server: "argocd-cache.argocd.svc.cluster.local:6379"
+    # At most 2 concurrent manifest generations: a cold cache re-renders every Helm app at
+    # once and OOMKilled the repo-server (big CRD charts like piraeus).
+    reposerver.parallelism.limit: "2"
 
   cm:
     url: "https://argocd.opnsense.internal"
@@ -76,10 +79,10 @@ repoServer:
   resources:
     requests:
       cpu: 50m
-      memory: 256Mi
+      memory: 512Mi
     limits:
       cpu: 1
-      memory: 512Mi
+      memory: 1536Mi
 
 # ── other components ──────────────────────────────────────────────────────────
 server:
