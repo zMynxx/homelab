@@ -50,7 +50,8 @@ certs_check_extra_endpoints:
     chain: true
     min_remaining_ratio: 0.1
     severity: fail
-  # Not behind Caddy: pveproxy serves Proxmox's own certificate, not a homelab one
+  # pveproxy directly (:8006) serves Proxmox's own certificate, not a homelab one. The Caddy
+  # route in front of it (proxmox.<domain>) is probed with the routes above.
   - name: pve
     kind: pve
     host: "{{ hostvars['pve'].ansible_host }}"
