@@ -6,7 +6,7 @@
 # Talos control planes: boot the Talos ISO into maintenance mode, then join with
 # `talosctl apply-config --insecure` (infra/talos). Boot order is disk first, so after the
 # install they boot from the disk and the ISO is ignored.
-talos_version: v1.14.7
+talos_version: v1.14.9
 # factory.talos.dev schematic: amd64 + siderolabs/qemu-guest-agent (same as talconfig.yaml)
 talos_schematic: ce4c980550dd2ab1b17bbf2b08801c7eb59418eafe8f279833297925d67c7515
 talos_iso: "talos-{{ talos_version }}-{{ talos_schematic[:8] }}-metal-amd64.iso"
