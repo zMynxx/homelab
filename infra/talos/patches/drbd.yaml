@@ -1,0 +1,13 @@
+---
+# DRBD + LVM thin kernel modules for Piraeus/LINSTOR on the RK1 workers. The modules come
+# from the siderolabs/drbd extension in the RK1 schematic (929926cc…). Talos has no drbdadm,
+# so the kernel usermode helper must be disabled.
+machine:
+  kernel:
+    modules:
+      - name: drbd
+        parameters:
+          - usermode_helper=disabled
+      - name: drbd_transport_tcp
+      - name: dm_thin_pool
+      - name: dm_snapshot
