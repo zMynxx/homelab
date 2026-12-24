@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name cert-manager
     repo: oci://zot.opnsense.internal/quay.io/jetstack/charts
-    version: v1.21.3
+    version: v1.22.0
     releaseName: *name
     namespace: *name
     valuesFile: values.yaml
