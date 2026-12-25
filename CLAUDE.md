@@ -17,17 +17,17 @@ just talos-upgrade v1.x.y # Rolling Talos OS upgrade (one node at a time, --wait
 
 ## Talos Version Tracking
 
-**Target version**: v1.14.9  
+**Target version**: Talos v1.15.0, Kubernetes v1.38.0  
 **RK1 schematic**: `dfa8408ddd1ae467e2d444136ac8a270a38aab521249c6c241f2eb887201ba9f` (drbd, fuse3, iscsi-tools, nfs-utils, nvme-cli, rockchip-rknn, util-linux-tools)
 
-| Node | IP | Role | Where | Status as of 2026-12-08 |
+| Node | IP | Role | Where | Status as of 2026-12-25 |
 |---|---|---|---|---|
-| talos-cp-1 | 192.168.30.110 | control plane | Proxmox VM 110 (pve) | v1.14.7 |
-| talos-cp-2 | 192.168.30.111 | control plane | Proxmox VM 111 (pve) | v1.14.7 |
-| talos-cp-3 | 192.168.30.112 | control plane | Proxmox VM 112 (pve) | v1.14.7 |
-| turingpi-1 | 192.168.30.103 | worker | TuringPi slot 1 | v1.14.7 |
-| turingpi-3 | 192.168.30.104 | worker | TuringPi slot 4 | v1.14.7 |
-| turingpi-4 | 192.168.30.105 | worker | TuringPi slot 3 | v1.14.7 |
+| talos-cp-1 | 192.168.30.110 | control plane | Proxmox VM 110 (pve) | v1.15.0 |
+| talos-cp-2 | 192.168.30.111 | control plane | Proxmox VM 111 (pve) | v1.15.0 |
+| talos-cp-3 | 192.168.30.112 | control plane | Proxmox VM 112 (pve) | v1.15.0 |
+| turingpi-1 | 192.168.30.103 | worker | TuringPi slot 1 | v1.15.0 |
+| turingpi-3 | 192.168.30.104 | worker | TuringPi slot 4 | v1.15.0 |
+| turingpi-4 | 192.168.30.105 | worker | TuringPi slot 3 | v1.15.0 |
 
 Control planes moved from the RK1s to Proxmox VMs on 2026-12-08 (etcd + API server on SSD-backed
 `local-zfs`). The VMs are created by `just ansible-vm` (`infra/ansible/vars/vm.yaml`) and use their own
@@ -41,6 +41,10 @@ BMC: `192.168.30.102` (`turingpi.local`). Hostnames do not match physical slots 
 - `just talos-upgrade` loops all nodes without health checks — upgrade one node at a time and verify etcd + storage (`kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor resource list`) between nodes.
 - Defrag etcd first (`talosctl -n <ip> etcd defrag`, leader last). On eMMC an 880 MB DB caused "slow disk" leader timeouts that failed the drain.
 - CrowdSec on OPNsense banned a node (`pf-scan-multi_ports`), killing DNS/NTP → 1970 clock → etcd TLS failure → quorum loss. VLAN 30 is now allowlisted (`homelab-internal`).
+- From the LAN or Defguard only the K8s API VIP (`192.168.30.99:6443`) is reachable, not apid (`:50000`). Tunnel through pve and use a control plane that isn't being upgraded as the endpoint:
+  `ssh -f -N -L 50010:192.168.30.110:50000 -L 50011:192.168.30.111:50000 ansible@192.168.30.50`, then `talosctl -e 127.0.0.1:50011 -n <ip> …`.
+- Kubernetes upgrades go one minor at a time (`upgrade-k8s --to 1.37.x`, then `--to 1.38.x`); `--dry-run` first.
+- A worker reboot leaves dead `ContainerStatusUnknown` (NodeShutdown) DaemonSet pods; ztunnel's DS then counts 5/6 ready and Argo shows `istio` Progressing until they are cleaned up.
 
 **Every extension service needs its config** (fixed 2026-12-24): the RK1 schematic shipped `nut-client` with no
 `ExtensionServiceConfig`. `ext-nut-client` waited forever, the `startAllServices` boot task never finished, and after
@@ -57,7 +61,7 @@ back to the previous A/B slot: the real cause of most "node reverted to an older
 
 **Upgrade command** (loops all nodes blindly — check each node's version first and prefer per-node `talosctl upgrade`):
 ```bash
-just talos-upgrade v1.14.7
+just talos-upgrade v1.15.0
 ```
 Verify after: `talosctl -n 192.168.30.110,192.168.30.111,192.168.30.112,192.168.30.103,192.168.30.104,192.168.30.105 version | grep -E "NODE|Tag"`
 
