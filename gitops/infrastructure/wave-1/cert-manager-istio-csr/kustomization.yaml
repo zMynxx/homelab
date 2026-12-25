@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name cert-manager-istio-csr
     repo: oci://zot.opnsense.internal/quay.io/jetstack/charts
-    version: v0.19.1
+    version: v0.20.0
     releaseName: *name
     namespace: cert-manager
     valuesFile: values.yaml
