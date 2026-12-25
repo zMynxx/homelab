@@ -3,7 +3,7 @@ kind: Kustomization
 helmCharts:
   - name: &name kiali-server
     repo: https://kiali.org/helm-charts
-    version: 2.35.0
+    version: 2.36.1
     releaseName: kiali
     namespace: kiali
     valuesFile: values.yaml
