@@ -1,0 +1,51 @@
+---
+# ate-system is default-deny for ingress (upstream ate-system-networkpolicies.yaml), and upstream's
+# own `postgres` policy only selects the bundled `app: postgres` pods that this app replaces with
+# CNPG. This allows the CNPG instances (cnpg.io/cluster=substrate-postgres) to be reached by:
+#   - ate-api-server (SQL, 5432)
+#   - the CNPG operator in cnpg-system (instance manager status endpoint 8000, SQL 5432 for
+#     managed roles)
+#   - the other instances of the same cluster (streaming replication 5432, status 8000)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: substrate-postgres
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/name: substrate-postgres
+    app.kubernetes.io/part-of: agent-substrate
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: substrate-postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ate-api-server
+      ports:
+        - port: 5432
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 8000
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: substrate-postgres
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 8000
+          protocol: TCP

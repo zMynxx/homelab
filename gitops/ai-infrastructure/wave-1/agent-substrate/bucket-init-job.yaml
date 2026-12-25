@@ -1,0 +1,60 @@
+---
+# Creates the snapshot bucket in SeaweedFS (nothing else provisions it). Runs after every sync
+# as an Argo CD PostSync hook, so a failure (e.g. the CHANGEME credentials, or SeaweedFS not up
+# yet) shows as a failed sync operation without blocking the rest of the app from applying.
+# Idempotent: head-bucket first. Same logic as upstream's kind/rustfs.yaml bucket-init Job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ate-snapshots-bucket-init
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/name: agent-substrate
+    app.kubernetes.io/part-of: agent-substrate
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ate-snapshots-bucket-init
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      containers:
+        - name: create-bucket
+          image: amazon/aws-cli:2.38.5@sha256:c8156a0e74e13929a42d7e60f0d4e14e7d28d980cd21822505d4bff80e5460c1
+          envFrom:
+            - configMapRef:
+                name: ate-storage-config
+            - secretRef:
+                name: ate-storage-credentials
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              for i in $(seq 1 60); do
+                if aws s3api head-bucket --bucket ate-snapshots 2>/dev/null; then
+                  echo "bucket ate-snapshots already exists"
+                  exit 0
+                fi
+                if aws s3api create-bucket --bucket ate-snapshots 2>/dev/null; then
+                  echo "bucket ate-snapshots created"
+                  exit 0
+                fi
+                echo "waiting for the S3 endpoint... ($i/60)"
+                sleep 5
+              done
+              echo "timed out creating bucket ate-snapshots"
+              exit 1

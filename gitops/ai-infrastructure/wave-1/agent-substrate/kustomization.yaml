@@ -1,0 +1,264 @@
+# Agent Substrate (github.com/agent-substrate/substrate) v1.1.0 — control plane in ate-system.
+#
+# SOURCING (there is no Helm chart): Substrate v1.1.0 publishes no chart, OCI or otherwise
+# (the repo has no Chart.yaml; `ate-setup` is the supported installer). The release images are
+# public at ghcr.io/agent-substrate/substrate/<name>:v1.1.0 (multi-arch, incl. arm64) and the
+# install manifests live in manifests/ate-install/ at the tag. This app consumes those manifests
+# directly: kustomize remote resources pinned to the v1.1.0 tag (raw.githubusercontent.com URLs;
+# a `github.com/...//dir?ref=` base is not possible because base/ reaches outside its own dir),
+# with `ko://` image placeholders mapped to the release images by `images:` below and the
+# per-install tweaks ate-setup applies expressed as patches. Argo CD's repo-server therefore needs
+# outbound HTTPS to raw.githubusercontent.com. Pod images are rewritten to Zot at admission
+# (zot-image-rewrite), so Git keeps the upstream ghcr.io references.
+# To upgrade: bump the tag in every URL + `newTag`, re-read the upstream diff (the JSON6902
+# patches `test` the positions they edit, so a reordered manifest fails the build, not the cluster).
+#
+# WHAT IS GITOPS HERE: CRDs + RBAC, SandboxConfig gvisor-default (+ its admission policy), the
+# podcertificate-controller, ate-api-server, ate-idp-server, ate-controller, atelet (DaemonSet on
+# node-role=heavy), atenet-router, the ate-system NetworkPolicies; plus what ate-setup would create
+# imperatively: ate-api-server env ConfigMap/Secret (DSNs for the CNPG cluster
+# substrate-postgres, defined in this app), ate-api-config, ate-otel-config, S3 ConfigMap/credentials, and the
+# snapshot bucket (PostSync Job).
+#
+# WHAT `ate-setup deploy ate-system` DOES THAT THIS APP DOES NOT (one-time, imperative):
+#  1. Generates key material that must never be in Git in plaintext and has no declarative form:
+#       Secrets actor-id-jwt-pool, actor-id-ca-pool, actor-id-ca-certs          (ns ate-system)
+#       Secrets service-dns-ca-pool, pod-identity-ca-pool, postgres-ca-pool     (ns podcertificate-controller-system)
+#     Until they exist, ate-api-server/ate-idp-server/podcertificate-controller pods sit in
+#     ContainerCreating (they self-heal once created). From a checkout of the v1.1.0 tag, with the
+#     Teleport kube context active:
+#       go run ./cmd/ate-setup create jwt-authority-pool
+#       go run ./cmd/ate-setup create actor-id-ca-pool
+#       go run ./cmd/ate-setup create actor-id-ca-certs
+#       go run ./cmd/ate-setup create podcertificate-controller-cas
+#     (create the podcertificate-controller-system namespace first or sync this app once;
+#     ate-setup also creates missing namespaces itself.) These Secrets are not in Git, so
+#     Argo CD (prune: false) leaves them alone.
+#  2. ConfigMap ate-api-authentication (ate-api-server --authentication-config): the Kubernetes
+#     ServiceAccount JWT provider needs the cluster's exact service-account issuer, which
+#     ate-setup reads from the cluster's OIDC discovery document and cannot be known from Git:
+#       EXPECTED_JWT_ISSUER=<issuer from `kubectl get --raw /.well-known/openid-configuration`> \
+#         go run ./cmd/ate-setup create api-authentication-config
+#     (ate-api-server stays in ContainerCreating until it exists.)
+#  3. `ate-setup` also stamps an env-hash annotation so config changes roll ate-api-server;
+#     here Reloader does it (annotation set by a patch below).
+#  4. NOT INCLUDED, deliberately: atenet-egress + credential provider (actors get no outbound
+#     egress; ate-api-server's --default-egress-gateway-address is dropped as with
+#     `--no-atenet-egress`), the bundled postgres (replaced by CNPG), the GKE-only
+#     PodMonitoring, microVM SandboxConfig, the CSI/NFS setup, demos.
+#  5. Cluster prerequisites: PodCertificateRequest and ClusterTrustBundle(Projection), GA and on by
+#     default since Kubernetes 1.37 (the cluster runs 1.38), so no feature gates are needed. The
+#     podcertificate-controller prefers certificates.k8s.io/v1 and only falls back to v1beta1.
+#
+# Needs from other apps: CNPG operator (infrastructure/wave-0/cnpg), SeaweedFS S3
+# (platform/wave-1/seaweedfs), sops-secrets-operator. The substrate-postgres CNPG cluster (+ its
+# credentials) lives in this app, in ate-system.
+# CHANGEME: ate-storage-credentials.sops.yaml holds placeholder S3 keys until a SeaweedFS identity
+# is put in.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  # Local
+  - config.yaml
+  - ate-api-server-secret-envvars.sops.yaml
+  - ate-storage-credentials.sops.yaml
+  - substrate-postgres-credentials.sops.yaml
+  - substrate-postgres.yaml
+  - substrate-postgres-networkpolicy.yaml
+  - bucket-init-job.yaml
+  # Upstream, pinned to v1.1.0 (manifests/ate-install/)
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/generated/ate.dev_sandboxconfigs.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/generated/ate.dev_workerpools.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/generated/role.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/sandboxconfig-validation.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/sandboxconfig-gvisor.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/pod-certificate-controller.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/ate-api-server.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/ate-idp-server.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/ate-controller.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/atelet.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/atenet-router.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/ate-system-networkpolicies.yaml
+
+# `ko://` placeholders in the manifests -> release images (ate-setup --image-repo/--image-tag).
+# The router's `${ENVOY_DATAPLANE_IMAGE}` placeholder is not an image name kustomize can match;
+# it is set by a patch below.
+images:
+  - name: ko://go.ate.dev/substrate/cmd/ateapi
+    newName: ghcr.io/agent-substrate/substrate/ateapi
+    newTag: v1.1.0
+  - name: ko://go.ate.dev/substrate/cmd/objectstore-plugin
+    newName: ghcr.io/agent-substrate/substrate/objectstore-plugin
+    newTag: v1.1.0
+  - name: ko://go.ate.dev/substrate/cmd/atelet
+    newName: ghcr.io/agent-substrate/substrate/atelet
+    newTag: v1.1.0
+  - name: ko://go.ate.dev/substrate/cmd/atecontroller
+    newName: ghcr.io/agent-substrate/substrate/atecontroller
+    newTag: v1.1.0
+  - name: ko://go.ate.dev/substrate/cmd/ate-idp-server
+    newName: ghcr.io/agent-substrate/substrate/ate-idp-server
+    newTag: v1.1.0
+  - name: ko://go.ate.dev/substrate/cmd/podcertcontroller
+    newName: ghcr.io/agent-substrate/substrate/podcertcontroller
+    newTag: v1.1.0
+  - name: ko://go.ate.dev/substrate/cmd/atenet
+    newName: ghcr.io/agent-substrate/substrate/atenet
+    newTag: v1.1.0
+
+patches:
+  # --- Namespaces: upstream objects, labelled/annotated here ---
+  - path: namespace-patch.yaml
+
+  # --- Apply ordering inside the sync: CRDs, then the admission policy, then SandboxConfig ---
+  - target: {kind: CustomResourceDefinition}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/sync-wave: "-2"
+  - target: {kind: ValidatingAdmissionPolicy}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/sync-wave: "-1"
+  - target: {kind: ValidatingAdmissionPolicyBinding}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/sync-wave: "-1"
+  - target: {kind: SandboxConfig, name: gvisor-default}
+    patch: |-
+      - op: add
+        path: /metadata/annotations/argocd.argoproj.io~1sync-options
+        value: SkipDryRunOnMissingResource=true
+
+  # --- ate-api-server ---
+  # Homelab: one replica (upstream default 2). Reloader rolls it when its ConfigMaps/Secrets change
+  # (replaces ate-setup's env-hash annotation).
+  - target: {kind: Deployment, name: ate-api-server}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ate-api-server
+        namespace: ate-system
+        annotations:
+          reloader.stakater.com/auto: "true"
+      spec:
+        replicas: 1
+        template:
+          spec:
+            initContainers:
+              # S3 (SeaweedFS) instead of GCS; env beats envFrom, so the backend is set here.
+              - name: objectstore-plugin
+                env:
+                  - name: ATE_STORAGE_BACKEND
+                    value: s3
+                envFrom:
+                  - configMapRef:
+                      name: ate-otel-config
+                  - configMapRef:
+                      name: ate-storage-config
+                  - secretRef:
+                      name: ate-storage-credentials
+  # What ate-setup does to the args of a `--no-atenet-egress` install: no egress gateway address
+  # (nothing to dial) and an empty egress gateway role; plus the required bootstrap owner.
+  - target: {kind: Deployment, name: ate-api-server}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: ate-api-server
+      - op: test
+        path: /spec/template/spec/containers/0/args/13
+        value: --default-egress-gateway-address=atenet-egress.ate-system.svc:443
+      - op: remove
+        path: /spec/template/spec/containers/0/args/13
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --egress-gateway-spiffe-id=
+      # Required (>=1). ate-setup's default: the ate-client ServiceAccount (see ate-controller.yaml).
+      # Anyone who can mint a token for it is a global owner; replace with real operator principals.
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  - target: {kind: Deployment, name: ate-idp-server}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+
+  # --- atelet: heavy node only; S3; no kubelet credential provider (Talos has none, as in the
+  # upstream kind overlay) ---
+  - target: {kind: DaemonSet, name: atelet}
+    patch: |-
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: atelet
+        namespace: ate-system
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              node-role: heavy
+            initContainers:
+              - name: objectstore-plugin
+                env:
+                  - name: ATE_STORAGE_BACKEND
+                    value: s3
+                envFrom:
+                  - configMapRef:
+                      name: ate-otel-config
+                  - configMapRef:
+                      name: ate-storage-config
+                  - secretRef:
+                      name: ate-storage-credentials
+            containers:
+              - name: atelet
+                volumeMounts:
+                  - mountPath: /run/image-credential-provider/bin
+                    $patch: delete
+                  - mountPath: /run/image-credential-provider/config.yaml
+                    $patch: delete
+            volumes:
+              - name: image-credential-provider-bin
+                $patch: delete
+              - name: image-credential-provider-config
+                $patch: delete
+  - target: {kind: DaemonSet, name: atelet}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: atelet
+      - op: test
+        path: /spec/template/spec/containers/0/args/0
+        value: --image-credential-provider-config=/run/image-credential-provider/config.yaml
+      - op: remove
+        path: /spec/template/spec/containers/0/args/0
+      - op: test
+        path: /spec/template/spec/containers/0/args/0
+        value: --image-credential-provider-bin-dir=/run/image-credential-provider/bin
+      - op: remove
+        path: /spec/template/spec/containers/0/args/0
+
+  # --- atenet-router: envoy image (placeholder in the manifest) and the clients allowed to reach
+  # actors (empty list = no traffic). Same SPIFFE ID the upstream quickstart uses; adjust to your
+  # actual client ServiceAccount. ---
+  - target: {kind: Deployment, name: atenet-router}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: atenet-router
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
+      - op: test
+        path: /spec/template/spec/containers/1/name
+        value: envoy
+      - op: replace
+        path: /spec/template/spec/containers/1/image
+        value: ghcr.io/agent-substrate/substrate/envoy-dataplane:v1.1.0
