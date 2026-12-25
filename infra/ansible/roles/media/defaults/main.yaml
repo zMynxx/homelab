@@ -38,7 +38,7 @@ media_images:
   prowlarr: zot.opnsense.internal/ghcr.io/linuxserver/prowlarr:3.1.0
   bazarr: zot.opnsense.internal/ghcr.io/lavx/bazarr:2.8.0
   seerr: zot.opnsense.internal/ghcr.io/seerr-team/seerr:v3.5.2
-  goandbypasscloudflare: zot.opnsense.internal/ghcr.io/athuld/goandbypasscloudflare:3.0.0
+  goandbypasscloudflare: zot.opnsense.internal/ghcr.io/athuld/goandbypasscloudflare:3.0.7
 
 # Ports (the host publishes them on the CT's IP, Caddy fronts them: vars/routes.yaml).
 # qBittorrent's is published by gluetun, whose network namespace it shares.
