@@ -7,8 +7,10 @@
 # /var/lib/kubelet/{plugins,device-plugins}, /dev) and added capabilities, so it needs PSA
 # `privileged`. The namespace label overrides the cluster default (baseline enforce), so no
 # change to the Talos PSA exemption list is needed for enforcement.
-# Not enrolled in Istio Ambient (see kyverno-policies/istio-ambient.yaml) and no
-# registry rewrite opt-out: ghcr.io images go through Zot like any non-core app.
+# Not enrolled in Istio Ambient. kyverno-policies/istio-ambient.yaml excludes it, but that
+# MutatingPolicy only fires on CREATE and can lose the race against this app on first sync, so
+# the label opts out explicitly (enrolled, kubelet probes arrive SNATed from 169.254.7.127 and
+# NetworkPolicies drop them). No registry rewrite opt-out: ghcr.io images go through Zot.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -17,6 +19,7 @@ metadata:
     app.kubernetes.io/name: agent-substrate
     app.kubernetes.io/part-of: agent-substrate
     app.kubernetes.io/managed-by: argocd
+    istio.io/dataplane-mode: none
     pod-security.kubernetes.io/enforce: privileged
     pod-security.kubernetes.io/enforce-version: latest
     pod-security.kubernetes.io/audit: privileged
