@@ -1,0 +1,71 @@
+---
+# PostgreSQL for Agent Substrate (ate-api-server), part of this app: reachable in-cluster as
+# substrate-postgres-rw.ate-system.svc:5432, database `substrate`, schema `substrate`.
+#
+# Identity model follows docs/guides/postgres.md ("Operator Provisioned BYO DB"):
+#   substrate_owner / substrate_readwrite             stable NOLOGIN roles (SET ROLE targets)
+#   substrate_owner_user / substrate_readwrite_user   password logins, members of the above
+# ate-api-server migrates through the owner login and serves through the read/write login.
+# Passwords live in the SopsSecret substrate-postgres-credentials; the same values are in the
+# DSNs of ate-api-server-secret-envvars.sops.yaml.
+#
+# 2 instances (streaming replica) on top of Piraeus' 2 DRBD replicas: CNPG failover is much
+# faster than waiting for a pod to reschedule. Drop to 1 if the double replication is too costly.
+#
+# Sync order: Namespace (-3) < credentials SopsSecret + NetworkPolicy (-2) < this Cluster (-1) < Substrate workloads (0),
+# so ate-api-server only starts once the database is up.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: substrate-postgres
+  namespace: ate-system
+  labels:
+    app.kubernetes.io/name: substrate-postgres
+    app.kubernetes.io/part-of: agent-substrate
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  instances: 2
+  enableSuperuserAccess: false
+  storage:
+    size: 5Gi
+    storageClass: piraeus
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+  bootstrap:
+    initdb:
+      database: substrate
+      owner: substrate_owner_user
+      secret:
+        name: substrate-owner-user
+      # Runs once, as the superuser against `substrate`, after the database and its owner exist
+      # (managed roles below are reconciled later, which is why the group roles are made here).
+      # Equivalent of Substrate's pkg/postgressetup/setup.sql with the default names.
+      postInitApplicationSQL:
+        - CREATE ROLE substrate_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+        - CREATE ROLE substrate_readwrite NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+        - GRANT substrate_owner TO substrate_owner_user
+        - CREATE SCHEMA substrate AUTHORIZATION substrate_owner
+        - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+        - REVOKE ALL ON SCHEMA substrate FROM PUBLIC
+        - GRANT USAGE ON SCHEMA substrate TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT EXECUTE ON ROUTINES TO substrate_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE substrate_owner IN SCHEMA substrate GRANT USAGE ON TYPES TO substrate_readwrite
+  managed:
+    roles:
+      - name: substrate_readwrite_user
+        ensure: present
+        login: true
+        inherit: false
+        inRoles:
+          - substrate_readwrite
+        passwordSecret:
+          name: substrate-readwrite-user

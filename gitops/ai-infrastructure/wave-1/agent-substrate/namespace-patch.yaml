@@ -1,0 +1,42 @@
+---
+# Strategic-merge patches for the Namespace objects the upstream manifests already carry
+# (ate-controller.yaml -> ate-system, pod-certificate-controller.yaml ->
+# podcertificate-controller-system): repo labels, PSA and sync annotations.
+#
+# ate-system runs atelet as root with hostPath mounts (/var/lib/ate, /var/lib/atelet,
+# /var/lib/kubelet/{plugins,device-plugins}, /dev) and added capabilities, so it needs PSA
+# `privileged`. The namespace label overrides the cluster default (baseline enforce), so no
+# change to the Talos PSA exemption list is needed for enforcement.
+# Not enrolled in Istio Ambient (see kyverno-policies/istio-ambient.yaml) and no
+# registry rewrite opt-out: ghcr.io images go through Zot like any non-core app.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ate-system
+  labels:
+    app.kubernetes.io/name: agent-substrate
+    app.kubernetes.io/part-of: agent-substrate
+    app.kubernetes.io/managed-by: argocd
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/warn-version: latest
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Delete=false
+---
+# podcertificate-controller: non-root, no capabilities, so the cluster default PSA applies.
+# It is the signer behind every Substrate pod certificate (servicedns, podidentity, postgres).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: podcertificate-controller-system
+  labels:
+    app.kubernetes.io/name: agent-substrate
+    app.kubernetes.io/part-of: agent-substrate
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Delete=false
