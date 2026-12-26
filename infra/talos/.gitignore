@@ -1,5 +1,7 @@
 # Rendered machine configs (`just talos-generate`) — contain the cluster PKI in plaintext
 output/
+# Legacy talosctl gen config output from the pre-VLAN30 cluster (deleted; never re-add)
+_out/
 # Generated client credentials (`just talos-talosconfig`, topf kubeconfig)
 talosconfig
 kubeconfig
