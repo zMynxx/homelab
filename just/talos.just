@@ -1,102 +1,98 @@
-# ── Talos Cluster Management — TuringPi 2 ─────────────────────────────────
+# ── Talos Cluster Management — TuringPi 2 + Proxmox control planes ────────
+# Machine configs are managed with topf (https://github.com/postfinance/topf): infra/talos/topf.yaml plus
+# the patch folders all/, control-plane/, class/<name>/. topf renders, diffs, applies and upgrades itself;
+# nothing generated is committed.
 
 TALOS_DIR      := justfile_directory() + "/infra/talos"
 
-SOPS_FILE      := HOMELAB_DIR + "/infra/tinyca/pki/pki-export/pki-export.sops.yaml"
-TALOSCONFIG    := TALOS_DIR + "/clusterconfig/talosconfig"
+TALOSCONFIG    := TALOS_DIR + "/talosconfig"
 # Control planes: Proxmox VMs (talos-cp-1..3); workers: TuringPi RK1s (turingpi-1/3/4)
 CP_NODES       := "192.168.30.110,192.168.30.111,192.168.30.112"
 WORKER_NODES   := "192.168.30.103,192.168.30.104,192.168.30.105"
 BOOTSTRAP_NODE := "192.168.30.110"
 VIP            := "192.168.30.99"
 KUBE_CONTEXT   := env("KUBE_CONTEXT", "admin@turingpi")
+# topf needs the age key (secrets bundle, SOPS) and control-plane/30-etcd-encryption.yaml.tpl needs the bundle's
+# etcd secretbox key as TALOS_ETCD_SECRETBOX. TOPF expands to shell statements that set both up (nothing is
+# written to disk) and then call topf, so use it as `{{TOPF}} <subcommand> ...` inside a bash recipe with `set -e`.
+ETCD_KEY_CMD   := "sops --decrypt --extract '[\"secrets\"][\"secretboxencryptionsecret\"]' \"" + TALOS_DIR + "/talsecret.sops.yaml\""
+TOPF           := "export SOPS_AGE_KEY_FILE=\"" + AGE_KEY + "\"; TALOS_ETCD_SECRETBOX=\"$(" + ETCD_KEY_CMD + ")\"; export TALOS_ETCD_SECRETBOX; topf --topfconfig \"" + TALOS_DIR + "/topf.yaml\""
 
-# Generate Talos machine configs (decrypts TinyCA root CA + cluster secrets from SOPS, then runs talhelper)
+# Optional: topf apply/upgrade render on their own, this is for inspecting the result.
+# Render the machine config of every node into infra/talos/output/ (gitignored, has secrets) and validate it
 talos-generate:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	TALSECRET_PLAIN="/tmp/talsecret-$$.yaml"
-	trap 'rm -f "$TALSECRET_PLAIN"' EXIT
-
-	echo "Decrypting cluster secrets from SOPS..."
-	SOPS_AGE_KEY_FILE="{{AGE_KEY}}" sops --decrypt \
-	  "{{TALOS_DIR}}/talsecret.sops.yaml" > "$TALSECRET_PLAIN"
-
-	echo "Extracting TinyCA root CA from SOPS..."
-	ROOT_CA=$(SOPS_AGE_KEY_FILE="{{AGE_KEY}}" sops --decrypt \
-	  --extract '["root_ca_crt"]' "{{SOPS_FILE}}")
-
-	echo "Writing patches/custom-ca.yaml..."
-	cat > "{{TALOS_DIR}}/patches/custom-ca.yaml" <<-EOF
-	machine:
-	  files:
-	    - content: |
-	$(echo "$ROOT_CA" | sed 's/^/        /')
-	      path: /etc/ssl/certs/homelab-root-ca.crt
-	      permissions: 0644
-	      op: create
-	EOF
-
-	echo "Running talhelper genconfig..."
-	cd "{{TALOS_DIR}}" && talhelper genconfig \
-	  --secret-file "$TALSECRET_PLAIN" \
-	  --out-dir clusterconfig
-
-	# Talos 1.14 names the secretbox key "key1"; data in etcd is tagged "key2" (pre-1.14
-	# layout). Keep key2 first (used for writes), key1 as an alias, plus identity fallback —
-	# otherwise kube-apiserver cannot decrypt existing Secrets.
-	echo "Fixing KubeEtcdEncryptionConfig key name..."
-	for cfg in "{{TALOS_DIR}}"/clusterconfig/turingpi-*.yaml; do
-	  grep -q '^  type: controlplane' "$cfg" || continue
-	python3 -I - "$cfg" <<-'PY'
-	import re, sys
-	p = sys.argv[1]; s = open(p).read()
-	pat = re.compile(r'(kind: KubeEtcdEncryptionConfig\nconfig:\n  resources:\n    - providers:\n        - secretbox:\n            keys:\n)              - name: key1\n                secret: (\S+)\n(      resources:\n)')
-	def rep(m):
-	    sec = m.group(2)
-	    return (m.group(1)
-	            + f"              - name: key2\n                secret: {sec}\n"
-	            + f"              - name: key1\n                secret: {sec}\n"
-	            + "        - identity: {}\n" + m.group(3))
-	s2, n = pat.subn(rep, s)
-	if n != 1:
-	    sys.exit(f"{p}: KubeEtcdEncryptionConfig layout changed (matches={n}) — fix manually")
-	open(p, "w").write(s2)
-	PY
+	OUT="{{TALOS_DIR}}/output"
+	{{TOPF}} render --output "$OUT"
+	for cfg in "$OUT"/*.yaml; do
+	  talosctl validate --mode metal --config "$cfg"
 	done
 
-	# talhelper 3.1.17 rejects VolumeConfig/ETCD; add it with talosctl (Talos 1.14 machinery).
-	# Running nodes reject it unless etcd already lives on a dedicated partition.
-	echo "Done. Configs written to infra/talos/clusterconfig/"
-
-# Apply machine configs to all nodes (nodes must be in Talos maintenance mode)
-talos-apply:
+# Image factory schematic IDs of all nodes, computed offline. Expect ce4c9805… (VMs) and dfa8408d… (RK1s).
+talos-schematic-ids:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	for pair in talos-cp-1:110 talos-cp-2:111 talos-cp-3:112 turingpi-1:103 turingpi-3:104 turingpi-4:105; do
-	  hostname=${pair%%:*}; ip="192.168.30.${pair##*:}"
-	  cfg="{{TALOS_DIR}}/clusterconfig/turingpi-${hostname}.yaml"
-	  echo "Applying config to $hostname ($ip)..."
-	  talosctl apply-config --insecure --nodes "$ip" --file "$cfg"
-	done
-	echo "Configs applied. Nodes are rebooting — wait ~2 min before bootstrapping."
+	{{TOPF}} schematic-ids
 
-# Label the workers (controlPlane: false in talconfig.yaml) so `kubectl get nodes` shows ROLES=worker.
+# Register new or changed schematics with the image factory (needed once before an upgrade installs a new schematic)
+talos-register-schematics:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	{{TOPF}} schematic-ids --submit-to-factory
+
+# Node status: stage, readiness, running Talos version and schematic (read-only)
+talos-nodes:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	{{TOPF}} nodes
+
+# filter is a regex on the node name, e.g. '^talos-cp-1$'. Exit code 2 from topf (changes found) is not an error here.
+# Show what `talos-apply` would change on the running nodes (read-only)
+talos-diff filter="":
+	#!/usr/bin/env bash
+	set -uo pipefail
+	export TOPF_NODES_FILTER="{{filter}}"
+	{{TOPF}} apply --dry-run
+	rc=$?
+	# topf exits 2 when the dry run found changes
+	[[ $rc -eq 0 || $rc -eq 2 ]] || exit $rc
+
+# Works on nodes in maintenance mode (fresh install) and on running nodes; run `just talos-diff` first.
+# filter is a regex on the node name, e.g. '^turingpi-1$'. For a new cluster bootstrap afterwards (`just talos-bootstrap`).
+# Apply machine configs: control planes one at a time, then workers; shows the diff and asks for confirmation
+talos-apply filter="":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	export TOPF_NODES_FILTER="{{filter}}"
+	{{TOPF}} apply
+
 # The kubelet may not set node-role.kubernetes.io/* itself (NodeRestriction); re-run after a node rejoins.
+# Label the workers (role: worker in topf.yaml) so `kubectl get nodes` shows ROLES=worker
 talos-label-workers:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	python3 -I - "{{TALOS_DIR}}/talconfig.yaml" <<-'PY' | while read -r NODE; do
+	python3 -I - "{{TALOS_DIR}}/topf.yaml" <<-'PY' | while read -r NODE; do
 	import re, sys
 	s = open(sys.argv[1]).read()
-	for host, cp in re.findall(r"- hostname: (\S+).*?\n    controlPlane: (\w+)", s, re.S):
-	    if cp == "false":
+	for host, role in re.findall(r"- host: (\S+)\n(?:.*\n)*?    role: (\S+)", s):
+	    if role == "worker":
 	        print(host)
 	PY
 	  kubectl --context "{{KUBE_CONTEXT}}" label node "$NODE" node-role.kubernetes.io/worker= --overwrite
 	done
 
-# Bootstrap etcd on the first control plane node (run once per cluster lifetime)
+# Needed by the talosctl-based recipes below (bootstrap, health, etcd defrag, reset); topf itself does not use it.
+# Write infra/talos/talosconfig (gitignored): a fresh talosctl client certificate signed by the Talos CA
+talos-talosconfig validity="8760h":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	{{TOPF}} talosconfig --validity "{{validity}}" > "{{TALOSCONFIG}}.new"
+	mv "{{TALOSCONFIG}}.new" "{{TALOSCONFIG}}"
+	chmod 600 "{{TALOSCONFIG}}"
+	echo "Wrote {{TALOSCONFIG}} (valid {{validity}}). Use: export TALOSCONFIG={{TALOSCONFIG}}"
+
+# Bootstrap etcd on the first control plane node (run once per cluster lifetime; needs `just talos-talosconfig`)
 talos-bootstrap:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -106,12 +102,18 @@ talos-bootstrap:
 	  bootstrap
 	echo "Bootstrap initiated. etcd quorum is forming across all 3 nodes."
 
-# Fetch kubeconfig and merge into ~/.kube/config
-talos-kubeconfig:
-	talosctl --talosconfig "{{TALOSCONFIG}}" \
-	  -n {{VIP}} \
-	  kubeconfig --merge
-	@echo "kubeconfig merged. Context: $(kubectl config current-context)"
+# topf signs a short-lived system:masters client certificate (Kubernetes cannot revoke it): re-run when it expires.
+# Merge an admin kubeconfig into ~/.kube/config (context admin@turingpi)
+talos-kubeconfig validity="24h":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	TMP=$(mktemp); trap 'rm -f "$TMP" "$TMP.merged"' EXIT
+	{{TOPF}} kubeconfig --user admin --validity "{{validity}}" > "$TMP"
+	mkdir -p "$HOME/.kube"; touch "$HOME/.kube/config"
+	# the new file comes first so its entries replace an expired admin@turingpi
+	KUBECONFIG="$TMP:$HOME/.kube/config" kubectl config view --flatten > "$TMP.merged"
+	install -m 600 "$TMP.merged" "$HOME/.kube/config"
+	echo "kubeconfig merged (valid {{validity}}). Context: $(kubectl config current-context)"
 
 # Install/upgrade Cilium CNI (run immediately after talos-kubeconfig — nodes won't Ready without it)
 # kube-proxy is disabled in Talos; Cilium replaces it via eBPF (kubeProxyReplacement=true).
@@ -166,24 +168,20 @@ talos-etcd-defrag:
 	done
 	"${TC[@]}" -n {{CP_NODES}} etcd status
 
-# Rolling Talos upgrade, one node at a time, control planes first (usage: just talos-upgrade v1.15.0).
-# Each node uses its own installer image from talconfig.yaml (VMs and RK1s differ).
-# Check `talosctl -n <ip> version` first and never re-run against a node already at target.
-talos-upgrade version:
+# topf compares each node's running version + schematic with the rendered installer image and ONLY upgrades
+# nodes that differ, so re-running against a node already at target is a no-op (no accidental downgrade).
+# Control planes go one at a time, then the workers; each node is checked ready first, drained, rebooted,
+# must stay ready 30s and is uncordoned. The installer image of each node comes from its schematic
+# (VMs and RK1s differ). topf signs its own client certificate, so an expired ~/.talos/config no longer matters.
+# Per node: `just talos-upgrade '^talos-cp-1$'`. Defrag etcd first (`just talos-etcd-defrag`) and check DRBD/LINSTOR storage between nodes.
+# Rolling Talos upgrade to the talosVersion + schematic in topf.yaml (bump them there first); upgrades only nodes that differ
+talos-upgrade filter="":
 	#!/usr/bin/env bash
 	set -euo pipefail
-	python3 -I - "{{TALOS_DIR}}/talconfig.yaml" <<-'PY' | while read -r NODE IMAGE; do
-	import re, sys
-	s = open(sys.argv[1]).read()
-	nodes = re.findall(r"ipAddress: (\S+).*?\n    controlPlane: (\w+).*?talosImageURL: (\S+)", s, re.S)
-	for ip, cp, img in sorted(nodes, key=lambda n: n[1] != "true"):
-	    print(ip, img)
-	PY
-	  echo "Upgrading $NODE ($IMAGE:{{version}})..."
-	  talosctl --talosconfig "{{TALOSCONFIG}}" \
-	    -n "$NODE" upgrade --image "$IMAGE:{{version}}" --wait
-	  echo "$NODE done."
-	done
+	export TOPF_NODES_FILTER="{{filter}}"
+	echo "Nodes that would be upgraded:"
+	{{TOPF}} upgrade --dry-run
+	{{TOPF}} upgrade
 
 # Hard reset all nodes — DESTRUCTIVE, requires 'yes' confirmation
 talos-reset:
@@ -200,7 +198,7 @@ talos-reset:
 	done
 	echo "Reset sent to all nodes. They will reboot into maintenance mode."
 	echo "Run before re-bootstrapping:"
-	echo "  rm -rf infra/talos/clusterconfig infra/talos/talosconfig"
+	echo "  rm -rf infra/talos/output infra/talos/talosconfig"
 
 # ── Post-bootstrap platform components ─────────────────────────────────────
 

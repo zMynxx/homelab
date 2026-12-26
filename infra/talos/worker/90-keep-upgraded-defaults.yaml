@@ -1,0 +1,6 @@
+# Talos 1.15 enables this for NEW worker configs only; the running workers do not have it. It is safe
+# to enable now that every control plane runs 1.15 (the Talos 1.15 release notes say so): delete this
+# file to opt in (trustd then requires the clientAuth extended key usage on client certificates).
+machine:
+  features:
+    trustdCheckExtKeyUsage: false

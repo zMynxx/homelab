@@ -7,6 +7,15 @@ description: "Talos Linux Cluster on TuringPi2. Use when working on: talos, talo
 
 > Trigger: talos, talosctl, machine config, cluster, node, upgrade, turing, rk1, controlplane, worker, kubelet
 
+## Current tooling (supersedes the Ansible-era notes below)
+
+Machine configs live in `infra/talos/` and are managed with **topf** (not talhelper, not the Ansible roles): `topf.yaml`
+(cluster + nodes), patch folders `all/`, `control-plane/`, `worker/`, `class/rk1/`, `schematic.yaml.tpl`, and the SOPS secrets bundle
+`talsecret.sops.yaml`. Use the `just talos-*` recipes (`talos-generate`, `talos-diff`, `talos-apply`, `talos-upgrade`,
+`talos-talosconfig`, `talos-kubeconfig`); never run `topf apply/upgrade` or `talosctl apply-config/upgrade` without the
+user's confirmation. Details: `infra/talos/README.md` and the Talos section of `CLAUDE.md`. The sections below keep the
+original single-node Ansible design for reference; cluster facts there (IPs, versions, paths) are outdated.
+
 ## Environment
 
 - **Hardware**: TuringPi2 board with Turing RK1 compute modules (ARM64/amd64 mixed — current config targets amd64)

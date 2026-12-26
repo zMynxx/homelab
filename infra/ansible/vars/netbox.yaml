@@ -60,7 +60,7 @@ netbox_sync_cluster_types:
 
 netbox_sync_clusters:
   - {name: pve, type: proxmox-ve, description: Proxmox VE host pve (LXCs + Talos control-plane VMs)}
-  - {name: turingpi, type: kubernetes, description: Talos Kubernetes cluster (infra/talos/talconfig.yaml clusterName)}
+  - {name: turingpi, type: kubernetes, description: Talos Kubernetes cluster (infra/talos/topf.yaml clusterName)}
 
 # IPAM roles for IP ranges
 netbox_sync_ipam_roles:
@@ -130,7 +130,7 @@ netbox_sync_devices:
     interfaces:
       - {name: eth0, type: 1000base-t, lease: turingpi, mode: Access, untagged: 30, description: BMC and onboard switch uplink}
 
-  # Slot labels follow infra/talos/talconfig.yaml (zone slot-1/slot-3/slot-4), which is authoritative;
+  # Slot labels follow infra/talos/topf.yaml (zone slot-1/slot-3/slot-4), which is authoritative;
   # CLAUDE.md (turingpi-3 = slot 4, turingpi-4 = slot 3) is stale. RAM from
   # infra/docs/2026-07-12-talos-cluster-design.md.
   - name: turingpi-1
@@ -146,8 +146,8 @@ netbox_sync_devices:
     role: k8s-worker
     platform: talos
     cluster: turingpi
-    description: Talos worker, Turing Pi 2 slot 3 per talconfig.yaml (8 GB, node-role standard)
-    comments: Slot per talconfig.yaml (authoritative); CLAUDE.md lists the slots of turingpi-3/4 swapped and is stale.
+    description: Talos worker, Turing Pi 2 slot 3 per topf.yaml (8 GB, node-role standard)
+    comments: Slot per topf.yaml (authoritative); CLAUDE.md lists the slots of turingpi-3/4 swapped and is stale.
     interfaces:
       - {name: eth0, type: 1000base-t, lease: turingpi-3, mode: Access, untagged: 30}
   - name: turingpi-4
@@ -155,8 +155,8 @@ netbox_sync_devices:
     role: k8s-worker
     platform: talos
     cluster: turingpi
-    description: Talos worker, Turing Pi 2 slot 4 per talconfig.yaml (16 GB, node-role heavy)
-    comments: Slot per talconfig.yaml (authoritative); CLAUDE.md lists the slots of turingpi-3/4 swapped and is stale.
+    description: Talos worker, Turing Pi 2 slot 4 per topf.yaml (16 GB, node-role heavy)
+    comments: Slot per topf.yaml (authoritative); CLAUDE.md lists the slots of turingpi-3/4 swapped and is stale.
     interfaces:
       - {name: eth0, type: 1000base-t, lease: turingpi-4, mode: Access, untagged: 30}
 
@@ -192,6 +192,6 @@ netbox_sync_ip_ranges:
 
 # Floating addresses with no interface (role VIP)
 netbox_sync_vips:
-  - {address: 192.168.30.99, description: "Kubernetes API VIP (infra/talos/talconfig.yaml), floats between the talos-cp nodes"}
+  - {address: 192.168.30.99, description: "Kubernetes API VIP (infra/talos/topf.yaml), floats between the talos-cp nodes"}
   - {address: 192.168.30.201, description: "Istio ingress gateway LoadBalancer (gitops/infrastructure/wave-0/istio-ingress/values.yaml)"}
   - {address: 192.168.30.202, description: "Argo CD LoadBalancer (gitops/bootstrap/argocd/values.yaml)"}

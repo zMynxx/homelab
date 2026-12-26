@@ -1,0 +1,35 @@
+# Talos 1.14/1.15 generate these documents/settings for NEW clusters only (hardening or new-feature
+# defaults); clusters upgraded from older versions do not have them and keep the previous behaviour.
+# This cluster is an upgraded one, so drop/neutralise them to keep the running behaviour unchanged by
+# the topf migration. Delete a block to opt in (each is independent; read the release notes first).
+#
+# Talos 1.14, needs a reboot:
+#  - SecurityProfileConfig: run CRI/kubelet/pods in the `sandboxd` namespace (workload isolation)
+#  - VolumeConfig EPHEMERAL: mount /var with nosuid,nodev
+# Talos 1.15, no reboot:
+#  - DiskSMARTConfig: poll disk SMART data every 30m (new capability)
+#  - WorkloadResourceConfig: reserved.memory is the same as the kubelet default (512Mi control plane,
+#    384Mi worker), so dropping it changes nothing; it is only here as an explicit tuning knob
+#  - KubePrismConfig.readinessCheck: KubePrism checks the API server /readyz instead of a TCP connect
+#    (needs the unauthenticated /readyz, default since 1.14); the running config uses the TCP check
+#    (worker trustdCheckExtKeyUsage: see worker/90-keep-upgraded-defaults.yaml)
+apiVersion: v1alpha1
+kind: SecurityProfileConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: DiskSMARTConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: WorkloadResourceConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubePrismConfig
+readinessCheck: false
