@@ -14,6 +14,6 @@ spec:
   usages:
     - server auth
   issuerRef:
-    name: homelab-ca
+    name: istio-ca
     kind: ClusterIssuer
     group: cert-manager.io

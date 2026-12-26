@@ -1,0 +1,11 @@
+---
+# Homelab CA issuer: a CA ClusterIssuer backed by the `istio-ca` intermediate (cert-manager/istio-ca, signed by
+# the TinyCA Homelab Root CA). It signs istiod (istio-csr), Argo CD Dex and the istio-ingress wildcard.
+# The secret itself is not in Git: it was created by hand and must be restored before this issuer is Ready.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: istio-ca
+spec:
+  ca:
+    secretName: istio-ca

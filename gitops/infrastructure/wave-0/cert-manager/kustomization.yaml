@@ -8,4 +8,5 @@ helmCharts:
     namespace: *name
     valuesFile: values.yaml
 resources:
+  - istio-ca-issuer.yaml
   - step-issuer.yaml
