@@ -20,7 +20,8 @@
 # substrate-postgres, defined in this app), ate-api-config, ate-otel-config, S3 ConfigMap/credentials, and the
 # snapshot bucket (PostSync Job).
 #
-# WHAT `ate-setup deploy ate-system` DOES THAT THIS APP DOES NOT (one-time, imperative):
+# WHAT `ate-setup deploy ate-system` DOES THAT THIS APP DOES NOT (one-time, imperative;
+# steps 1 and 2 are `just substrate-bootstrap`, just/ai.just):
 #  1. Generates key material that must never be in Git in plaintext and has no declarative form:
 #       Secrets actor-id-jwt-pool, actor-id-ca-pool, actor-id-ca-certs          (ns ate-system)
 #       Secrets service-dns-ca-pool, pod-identity-ca-pool, postgres-ca-pool     (ns podcertificate-controller-system)
@@ -53,8 +54,8 @@
 # Needs from other apps: CNPG operator (infrastructure/wave-0/cnpg), SeaweedFS S3
 # (platform/wave-1/seaweedfs), sops-secrets-operator. The substrate-postgres CNPG cluster (+ its
 # credentials) lives in this app, in ate-system.
-# CHANGEME: ate-storage-credentials.sops.yaml holds placeholder S3 keys until a SeaweedFS identity
-# is put in.
+# S3 keys (ate-storage-credentials.sops.yaml) = the `agent-substrate` identity in SeaweedFS's
+# seaweedfs-s3-config, scoped to the bucket ate-snapshots.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 

@@ -1,6 +1,6 @@
 ---
 # Creates the snapshot bucket in SeaweedFS (nothing else provisions it). Runs after every sync
-# as an Argo CD PostSync hook, so a failure (e.g. the CHANGEME credentials, or SeaweedFS not up
+# as an Argo CD PostSync hook, so a failure (e.g. wrong S3 credentials, or SeaweedFS not up
 # yet) shows as a failed sync operation without blocking the rest of the app from applying.
 # Idempotent: head-bucket first. Same logic as upstream's kind/rustfs.yaml bucket-init Job.
 apiVersion: batch/v1

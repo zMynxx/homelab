@@ -7,6 +7,7 @@ import 'just/talos.just'
 import 'just/observability.just'
 import 'just/network.just'
 import 'just/ansible.just'
+import 'just/ai.just'
 
 # default recipe to display help information
 default:

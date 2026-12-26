@@ -75,6 +75,9 @@ s3:
   replicas: 1
   enableAuth: true
   existingConfigSecret: seaweedfs-s3-config
+  # The gateway reads the identities only at startup; Reloader rolls it when the secret changes.
+  annotations:
+    secret.reloader.stakater.com/reload: seaweedfs-s3-config
   # The broker and Lance namespace are not needed for plain S3.
   mqBroker: false
   lancePort: 0
