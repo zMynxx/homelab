@@ -51,6 +51,13 @@ spec:
         - CREATE ROLE substrate_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
         - CREATE ROLE substrate_readwrite NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
         - GRANT substrate_owner TO substrate_owner_user
+        # PUBLIC has no CONNECT on this database, and substrate_readwrite_user is NOINHERIT (a
+        # grant to its group role would not count), so the login gets CONNECT directly. The role
+        # is created here so the grant has a target; the managed role below then adopts it and
+        # sets its password and membership. Initdb-only: on the live cluster the grant was made
+        # by hand on 2026-12-26.
+        - CREATE ROLE substrate_readwrite_user LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+        - GRANT CONNECT ON DATABASE substrate TO substrate_readwrite_user
         - CREATE SCHEMA substrate AUTHORIZATION substrate_owner
         - REVOKE CREATE ON SCHEMA public FROM PUBLIC
         - REVOKE ALL ON SCHEMA substrate FROM PUBLIC

@@ -186,11 +186,18 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  # ate-setup injects --issuer (required); it must equal ATE_API_ACTOR_JWT_ISSUER in config.yaml.
   - target: {kind: Deployment, name: ate-idp-server}
     patch: |-
       - op: replace
         path: /spec/replicas
         value: 1
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: ate-idp-server
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --issuer=https://idp.ate-system.svc
 
   # --- atelet: heavy node only; S3; no kubelet credential provider (Talos has none, as in the
   # upstream kind overlay) ---
