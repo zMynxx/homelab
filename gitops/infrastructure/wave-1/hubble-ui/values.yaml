@@ -19,7 +19,7 @@ hubble:
     backend:
       resources:
         requests:
-          cpu: 25m
+          cpu: 10m
           memory: 32Mi
         limits:
           cpu: 100m
@@ -27,7 +27,7 @@ hubble:
     frontend:
       resources:
         requests:
-          cpu: 25m
+          cpu: 10m
           memory: 32Mi
         limits:
           cpu: 100m

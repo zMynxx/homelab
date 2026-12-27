@@ -18,6 +18,13 @@ backgroundController:
   replicas: 2
 reportsController:
   replicas: 2
+  # The chart default (limit 128Mi) is within 10% of the observed peak (118Mi).
+  resources:
+    limits:
+      memory: 160Mi
+    requests:
+      cpu: 100m
+      memory: 112Mi
 
 resources:
   admissionController:

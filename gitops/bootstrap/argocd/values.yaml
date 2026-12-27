@@ -94,8 +94,8 @@ server:
       lbipam.cilium.io/ips: "192.168.30.202"
   resources:
     requests:
-      cpu: 50m
-      memory: 128Mi
+      cpu: 10m
+      memory: 64Mi
     limits:
       cpu: 500m
       memory: 256Mi
@@ -104,7 +104,7 @@ applicationSet:
   resources:
     requests:
       cpu: 10m
-      memory: 64Mi
+      memory: 88Mi
     limits:
       cpu: 200m
       memory: 128Mi
@@ -115,7 +115,7 @@ notifications:
   resources:
     requests:
       cpu: 10m
-      memory: 64Mi
+      memory: 40Mi
     limits:
       cpu: 200m
       memory: 128Mi
@@ -138,7 +138,7 @@ dex:
   resources:
     requests:
       cpu: 10m
-      memory: 64Mi
+      memory: 80Mi
     limits:
       cpu: 200m
       memory: 256Mi

@@ -87,7 +87,7 @@ s3:
     kubernetes.io/arch: arm64
   resources:
     requests:
-      cpu: 50m
-      memory: 128Mi
+      cpu: 10m
+      memory: 40Mi
     limits:
       memory: 512Mi
