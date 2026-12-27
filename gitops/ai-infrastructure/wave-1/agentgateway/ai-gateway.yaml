@@ -1,0 +1,69 @@
+---
+# Proxy settings for the Gateway below (referenced from its infrastructure.parametersRef).
+# The agentgateway controller generates a Deployment + Service named after the Gateway
+# (ai-gateway); `service.spec` / `deployment.spec` are strategic-merge overlays on those, and
+# `resources` is the proxy container's. The generated Service defaults to LoadBalancer, so the
+# overlay pins ClusterIP: the gateway is reachable in-cluster only, no LAN VIP, until it has
+# authentication.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: ai-gateway
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  service:
+    spec:
+      type: ClusterIP
+  # Explicit for the require-non-root audit; the proxy image runs as a numeric non-root user.
+  deployment:
+    spec:
+      template:
+        spec:
+          securityContext:
+            runAsNonRoot: true
+---
+# Shared AI gateway. In-cluster URL: http://ai-gateway.agentgateway-system (port 80).
+# Only namespaces labelled ai.homelab.internal/gateway-access=true may attach routes.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: ai-gateway
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: ai-gateway
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              ai.homelab.internal/gateway-access: "true"

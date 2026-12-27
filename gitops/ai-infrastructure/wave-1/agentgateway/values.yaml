@@ -1,0 +1,22 @@
+# agentgateway control plane, v1.8.1 (chart defaults except the below).
+
+# Gateway API Inference Extension: lets HTTPRoutes use an InferencePool as backendRef
+# (endpoint-picker routing). Off by default.
+inferenceExtension:
+  enabled: true
+
+# Grant RBAC for Istio ServiceEntry/WorkloadEntry discovery (Istio CRDs exist). This does not
+# turn the mesh integration on for gateways: istio.autoEnabled stays false and the proxy
+# namespace is out of ambient anyway.
+istio:
+  enabled: true
+
+# The Go controller idles at well under 100m / 128Mi. The CPU limit is only there to satisfy
+# the require-resource-limits audit (and sets GOMAXPROCS, which the chart derives from it).
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi

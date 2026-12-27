@@ -1,0 +1,35 @@
+---
+# Routes the OpenAI API (/v1/*) from the shared ai-gateway to the InferencePool `llm-sim`
+# (rendered by the llm-d-router-gateway chart in kustomization.yaml; the pool's endpoint picker
+# is llm-sim-epp:9002). The chart's own httpRoute.create is not used: it hardcodes the parent
+# Gateway name to the release name and matches every path.
+# The namespace must carry ai.homelab.internal/gateway-access=true or the listener's
+# allowedRoutes selector rejects this route (status Accepted=False, NotAllowedByListeners).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: llm-sim
+  namespace: llm
+  labels:
+    app.kubernetes.io/name: llm-sim
+    app.kubernetes.io/part-of: llm-sim
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+      namespace: agentgateway-system
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1
+      backendRefs:
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: llm-sim
+      timeouts:
+        request: 300s

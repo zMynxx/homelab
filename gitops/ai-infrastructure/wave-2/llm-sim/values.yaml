@@ -1,0 +1,26 @@
+# llm-d-router-gateway v1.1.0 (release llm-sim): the endpoint picker (EPP) + InferencePool for
+# the llm-sim Deployment. provider.name stays `none`: the gateway is agentgateway, which needs
+# no provider-specific objects (the istio/gke templates are off).
+router:
+  modelServers:
+    # InferencePool selector: must match the llm-sim pod labels (targetPorts default to 8000).
+    matchLabels:
+      app: llm-sim
+  epp:
+    # Chart default is requests 8 CPU / 8Gi and a 16Gi limit (sized for a real GPU fleet).
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    # The image runs as a numeric non-root user (65532).
+    podSecurityContext:
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
