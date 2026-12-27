@@ -1,6 +1,8 @@
 # Credentials: Secret crossplane-system/proxmox-credentials, key `credentials`, holding JSON:
-#   {"endpoint": "https://192.168.30.50:8006/", "api_token": "<user>@<realm>!<id>=<uuid>",
+#   {"endpoint": "https://proxmox.opnsense.internal/", "api_token": "<user>@<realm>!<id>=<uuid>",
 #    "insecure": "false"}
+# The endpoint goes through Caddy, which serves the API without SSO in front. Its certificate
+# comes from the Homelab Root CA, which the provider trusts (see provider.yaml).
 # Not created yet: it will be a SopsSecret with a dedicated PVE API token. Until then the
 # provider runs, but every managed resource reports a connect error and stays not Ready.
 apiVersion: proxmoxbpg.m.crossplane.io/v1beta1
