@@ -1,0 +1,18 @@
+# Credentials: Secret crossplane-system/proxmox-credentials, key `credentials`, holding JSON:
+#   {"endpoint": "https://proxmox.opnsense.internal/", "api_token": "<user>@<realm>!<id>=<uuid>",
+#    "insecure": "false"}
+# The endpoint goes through Caddy, which serves the API without SSO in front. Its certificate
+# comes from the Homelab Root CA, which the provider trusts (see provider.yaml).
+# It comes from proxmox-credentials.sops.yaml (SopsSecret). The token belongs to crossplane@pve
+# and is created, rotated and revoked by playbooks/pve-crossplane-{token,revoke}.yaml.
+apiVersion: proxmoxbpg.m.crossplane.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: crossplane-system
+      name: proxmox-credentials
+      key: credentials

@@ -1,0 +1,30 @@
+# Proxmox VE as Crossplane managed resources: provider-proxmox-bpg (upjet over
+# bpg/terraform-provider-proxmox) plus the existing guests, imported read-only.
+#
+# OWNERSHIP: Ansible still creates guests (playbooks/lxc.yaml, vm.yaml; vars/lxc.yaml and
+# vars/vm.yaml) and configures what runs inside them. Crossplane only observes them for now;
+# a guest moves to full management (managementPolicies beyond Observe) one at a time, after its
+# observed state has been copied into forProvider and the diff is empty.
+#
+# ORDER: the provider installs its CRDs at runtime, after the MRAP below activates them, so
+# every proxmoxbpg object skips Argo's dry run and syncs after the provider (wave 1).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - provider.yaml
+  - providerconfig.yaml
+  - proxmox-credentials.sops.yaml
+  - crossview-rbac.yaml
+  - containers.yaml
+  - vms.yaml
+patches:
+  - target:
+      group: .*proxmoxbpg.*
+    patch: |-
+      - op: add
+        path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+        value: "1"
+      - op: add
+        path: /metadata/annotations/argocd.argoproj.io~1sync-options
+        value: SkipDryRunOnMissingResource=true

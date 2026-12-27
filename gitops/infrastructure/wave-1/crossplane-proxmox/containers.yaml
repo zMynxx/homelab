@@ -1,0 +1,210 @@
+# LXC containers from infra/ansible/vars/lxc.yaml, observed only. external-name is the CTID
+# (bpg's resource ID); nodeName/vmId let the provider read them.
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: cockpit
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "100"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 100
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: oauth2-proxy
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "102"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 102
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: zot
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "103"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 103
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: defguard
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "104"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 104
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: defguard-edge
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "105"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 105
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: teleport
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "106"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 106
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: semaphore
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "107"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 107
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: homarr
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "108"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 108
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: lldap
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "109"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 109
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: keycloak
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "113"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 113
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: media
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "114"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 114
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: jellyfin
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "115"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 115
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: semaphore-runner
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "116"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 116
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: netbox
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "117"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 117
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: ntfy
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "118"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 118
+---
+apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentContainer
+metadata:
+  name: grafana
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "120"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 120
