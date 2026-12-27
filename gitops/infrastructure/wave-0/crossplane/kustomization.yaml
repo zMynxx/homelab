@@ -17,3 +17,12 @@ helmCharts:
     releaseName: crossplane
     namespace: crossplane-system
     valuesFile: values.yaml
+# The package manager pulls packages itself (not through containerd), from
+# zot.opnsense.internal behind Caddy, so it trusts the Homelab Root CA (public cert).
+configMapGenerator:
+  - name: homelab-root-ca
+    namespace: crossplane-system
+    files:
+      - ca.crt=homelab-root-ca.crt
+    options:
+      disableNameSuffixHash: true

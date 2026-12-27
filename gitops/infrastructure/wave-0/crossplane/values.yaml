@@ -1,4 +1,16 @@
 # Crossplane Helm chart v2.5.0 (app v2.5.0), deploys to crossplane-system.
+
+# No default ManagedResourceActivationPolicy: provider CRDs are only installed for the MRDs a
+# provider app activates with its own MRAP. Every CRD costs kube-apiserver memory on the 5 GiB
+# control planes (infra/ansible/vars/vm.yaml), and providers ship dozens of them.
+provider:
+  defaultActivations: []
+
+# Packages come from zot.opnsense.internal (Caddy, Homelab Root CA); see kustomization.yaml.
+registryCaBundleConfig:
+  name: homelab-root-ca
+  key: ca.crt
+
 # The chart's security contexts lack runAsNonRoot/seccomp/drop ALL, which the Kyverno baseline
 # reports; the overrides below keep the chart's UID/GID and add them.
 podSecurityContextCrossplane:
