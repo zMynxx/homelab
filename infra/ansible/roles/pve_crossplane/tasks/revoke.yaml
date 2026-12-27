@@ -1,0 +1,47 @@
+---
+# Removes everything tasks/main.yaml created. Deleting the user also deletes its tokens, so
+# Crossplane loses PVE access at once (its managed resources go not Ready; nothing is deleted).
+- name: Read the users
+  ansible.builtin.command: pveum user list --output-format json
+  register: pve_crossplane_users
+  changed_when: false
+  check_mode: false
+
+- name: Delete the user and its tokens, {{ pve_crossplane_user }}
+  ansible.builtin.command:
+    argv: [pveum, user, delete, "{{ pve_crossplane_user }}"]
+  changed_when: true
+  when: pve_crossplane_user in (pve_crossplane_users.stdout | from_json | map(attribute='userid') | list)
+
+- name: Read the ACLs
+  ansible.builtin.command: pveum acl list --output-format json
+  register: pve_crossplane_acls
+  changed_when: false
+  check_mode: false
+
+- name: Remove the group ACL on / for {{ pve_crossplane_group }}
+  ansible.builtin.command:
+    argv: [pveum, acl, delete, /, --groups, "{{ pve_crossplane_group }}", --roles, "{{ pve_crossplane_role }}"]
+  changed_when: true
+  when: >-
+    pve_crossplane_acls.stdout | from_json
+    | selectattr('path', 'eq', '/') | selectattr('type', 'eq', 'group')
+    | selectattr('ugid', 'eq', pve_crossplane_group) | selectattr('roleid', 'eq', pve_crossplane_role)
+    | list | length > 0
+
+- name: Read the groups
+  ansible.builtin.command: pveum group list --output-format json
+  register: pve_crossplane_groups
+  changed_when: false
+  check_mode: false
+
+- name: Delete the group {{ pve_crossplane_group }}
+  ansible.builtin.command:
+    argv: [pveum, group, delete, "{{ pve_crossplane_group }}"]
+  changed_when: true
+  when: pve_crossplane_group in (pve_crossplane_groups.stdout | from_json | map(attribute='groupid') | list)
+
+- name: Remove a leftover credentials file
+  ansible.builtin.file:
+    path: "{{ pve_crossplane_credentials_file }}"
+    state: absent

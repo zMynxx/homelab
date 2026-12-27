@@ -91,6 +91,14 @@ ansible-keycloak *ARGS:
 ansible-pve-oidc *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/pve-oidc.yaml --diff {{ARGS}}
 
+# Create the PVE user/group/API token for Crossplane; the secret goes to a root-only file on pve (rotate: -e pve_crossplane_rotate=true)
+ansible-pve-crossplane-token *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/pve-crossplane-token.yaml --diff {{ARGS}}
+
+# Revoke Crossplane's PVE access: delete its user (and token), ACL and group
+ansible-pve-crossplane-revoke *ARGS:
+	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/pve-crossplane-revoke.yaml --diff {{ARGS}}
+
 # Install the os-openid-connect plugin + Keycloak login on the OPNsense web GUI (run ansible-keycloak and ansible-unbound first; local login stays; use --check to preview)
 ansible-opnsense-oidc *ARGS:
 	cd "{{INFRA_ANSIBLE_DIR}}" && SOPS_AGE_KEY_FILE="{{AGE_KEY}}" ansible-playbook playbooks/opnsense-oidc.yaml {{ARGS}}

@@ -1,0 +1,12 @@
+---
+# Revoke Crossplane's PVE access: delete the user (and with it the token), its ACL and group.
+# Recreate with pve-crossplane-token.yaml.
+- name: Revoke the Crossplane API token on Proxmox
+  hosts: proxmox
+  gather_facts: false
+  become: "{{ ansible_user != 'root' }}"
+  tasks:
+    - name: Revoke
+      ansible.builtin.include_role:
+        name: pve_crossplane
+        tasks_from: revoke
