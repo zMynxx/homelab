@@ -115,8 +115,12 @@ Upstream v1.1.0 in `ate-system`, installed from pinned upstream manifests with p
 snapshots to SeaweedFS S3 (`ate-snapshots`). atelet and worker pods run only on `turingpi-4`
 (`node-role=heavy`).
 
-- `atenet-egress` (envoy dataplane, no credential provider) gives actors network access; without
-  it they have none.
+- `atenet-egress` (envoy dataplane) gives actors network access; without it they have none. Its
+  bundled Kubernetes Secrets credential provider (`k8s-credential-provider`, off `turingpi-4`) lets
+  egress rules inject a Secret value as a header (`ate-secret://k8s.io/...`, how kagent agents
+  authenticate to the LLM gateway). Default-deny: only atespace `kagent` may resolve Secrets, in
+  namespace `kagent`, labelled `ate.dev/credential-injection=true`
+  (`k8s-credential-provider-namespace-policy.yaml`).
 - `--preview=PerTemplateSnapshotLocation,GoldenEgressPolicy` and the kagent controller in the
   authz bootstrap owners / router allowlist exist for kagent.
 - WorkerPool `agents` (ns `opencode-actors`, 2 CPU / 4 GiB) is shared by kagent and the planned
