@@ -14,6 +14,7 @@ resources:
   - namespace.yaml
   - provider.yaml
   - providerconfig.yaml
+  - proxmox-credentials.sops.yaml
   - containers.yaml
   - vms.yaml
 patches:
