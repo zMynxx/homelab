@@ -1,0 +1,38 @@
+---
+# How kagent runs its own declarative agents on Substrate: the built-in kagent (Go ADK) runtime
+# (image from the chart's builtin-harness-images.json, golang-adk@sha256, multi-arch) on the
+# shared WorkerPool `agents` (agent-substrate/agents-workerpool.yaml, opencode-actors, gVisor):
+# one pool for opencode and kagent actors, the heavy node has no memory for a second one. The
+# pool carries kagent's kagent.dev/worker-pool-{name,namespace} labels, which every kagent
+# ActorTemplate selects workers by. Capacity: the pool's worker limit is 2 CPU / 4Gi and one
+# opencode actor takes ~1.5 CPU / 3Gi, leaving room for one kagent actor (500m / 512Mi, values.yaml
+# config.runtimeDefaults); without opencode running, four. Raise WorkerPool replicas for more.
+#
+# snapshotPolicy.location: where Substrate stores the actors' snapshots (needs the Substrate
+# preview gate PerTemplateSnapshotLocation). Same bucket and scheme as the cluster-wide location
+# (ATE_API_SNAPSHOT_LOCATION in agent-substrate/config.yaml: SeaweedFS bucket ate-snapshots, S3
+# backend), under its own prefix. The scheme stays `gs://` even on the S3 backend: snapshot
+# prefixes are gs:// throughout (the per-actor storage grants are built from gs:// prefixes only,
+# gcsboundary/boundary.go:86; Substrate's own kind install uses gs://ate-snapshots/ on rustfs), and
+# the S3 backend reads only host (bucket) and path (objectstore.go BucketPrefix). kagent's
+# chart default s3://... is not used. The path segment `kagent` is valid (letters, digits, _, -).
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: kagent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/name: kagent
+    app.kubernetes.io/part-of: kagent
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  kagent: {}
+  substrate:
+    workerPoolRef:
+      name: agents
+      namespace: opencode-actors
+    snapshotPolicy:
+      location: gs://ate-snapshots/kagent/

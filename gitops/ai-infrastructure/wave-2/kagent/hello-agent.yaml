@@ -1,0 +1,27 @@
+---
+# Smoke-test agent: no tools, local model. Becomes Ready only when the whole chain works
+# (kagent controller -> ate-api -> golden actor on pool agents -> egress gateway to the
+# controller's bootstrap service), so its status is the end-to-end check.
+# Needs atenet-egress in agent-substrate (the runtime reaches the controller through it).
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: hello-agent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/name: hello-agent
+    app.kubernetes.io/part-of: kagent
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  harnessRef:
+    name: kagent
+  template:
+    inline:
+      description: Smoke-test agent on the local Qwen model, no tools.
+      modelConfig:
+        name: qwen-local
+      systemPrompt: |
+        You are a concise assistant. Answer in one or two short sentences.

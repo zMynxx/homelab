@@ -1,0 +1,33 @@
+---
+# The local model for kagent agents: Qwen2.5-0.5B-Instruct on vLLM (wave-2/vllm-cpu) through the
+# shared ai-gateway (wave-1/agentgateway). The gateway has no authentication and the OpenAI
+# client sends no Authorization header when no key is configured and a custom baseUrl is set
+# (go/adk/pkg/models/openai.go resolveOpenAIAPIKey), so no apiKeySecret. The gateway picks the
+# backend from the request body's `model`.
+#
+# Egress: nothing to add. The compiler allows the model's own baseUrl origin
+# (http://ai-gateway.agentgateway-system.svc.cluster.local:80) in the actor's egress policy
+# (go/core/internal/translator/adkconfig/builder.go agentConfigDestinations), so no EgressPolicy
+# is needed for it.
+#
+# The chart also renders `default-model-config` (same target, from providers in values.yaml): the
+# UI refers to that name.
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: qwen-local
+  namespace: kagent
+  labels:
+    app.kubernetes.io/name: qwen-local
+    app.kubernetes.io/part-of: kagent
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  provider: OpenAI
+  model: qwen2.5-0.5b-instruct
+  stream: true
+  openAI:
+    baseUrl: http://ai-gateway.agentgateway-system.svc.cluster.local/v1
+    apiFormat: chatCompletions
