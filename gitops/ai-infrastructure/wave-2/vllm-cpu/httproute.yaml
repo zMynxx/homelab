@@ -1,0 +1,42 @@
+---
+# Routes OpenAI requests whose body says "model": "qwen2.5-0.5b-instruct" to the InferencePool
+# `vllm-qwen` (rendered by the llm-d-router-gateway chart in kustomization.yaml; the pool's
+# endpoint picker is vllm-qwen-epp:9002). The header is written from the request body by the
+# PreRouting AgentgatewayPolicy `model-routing` in wave-1/agentgateway, before route matching.
+# The chart's own httpRoute.create is not used: it hardcodes the parent Gateway name to the
+# release name and matches every path.
+# The namespace must carry ai.homelab.internal/gateway-access=true (set by the llm-sim app, which
+# owns the `llm` Namespace) or the listener's allowedRoutes selector rejects this route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: vllm-qwen
+  namespace: llm
+  labels:
+    app.kubernetes.io/name: vllm-qwen
+    app.kubernetes.io/part-of: vllm-cpu
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+      namespace: agentgateway-system
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1
+          headers:
+            - type: Exact
+              name: X-Gateway-Base-Model-Name
+              value: qwen2.5-0.5b-instruct
+      backendRefs:
+        - group: inference.networking.k8s.io
+          kind: InferencePool
+          name: vllm-qwen
+      timeouts:
+        # CPU decode is slow (a few tokens/s); leave room for long completions.
+        request: 600s

@@ -1,0 +1,52 @@
+# vllm-cpu — a real small LLM, Qwen2.5-0.5B-Instruct, served by vLLM on CPU (arm64 RK1 workers)
+# behind the llm-d router (endpoint picker, EPP) as an InferencePool, published through the shared
+# ai-gateway (wave-1/agentgateway) next to wave-2/llm-sim.
+#
+# CLIENT BASE URL (OpenAI-compatible, in-cluster only; the gateway has no LAN VIP):
+#   http://ai-gateway.agentgateway-system/v1      with   "model": "qwen2.5-0.5b-instruct"
+# The same base URL also serves llm-sim's "qwen2.5-0.5b-sim": the gateway picks the InferencePool
+# from the request body's `model` (AgentgatewayPolicy model-routing in wave-1/agentgateway sets
+# X-Gateway-Base-Model-Name; each app's HTTPRoute matches its own model). Example:
+#   curl http://ai-gateway.agentgateway-system/v1/chat/completions -H 'Content-Type: application/json' \
+#     -d '{"model":"qwen2.5-0.5b-instruct","messages":[{"role":"user","content":"Hi"}],"max_tokens":32}'
+#
+# Needs: wave-0/gateway-api-crds, wave-1/agentgateway (Gateway ai-gateway + model-routing) and
+# wave-2/llm-sim, which owns the `llm` Namespace (labels: no Istio ambient, gateway-access=true).
+# This app deliberately does not declare `llm` again; if it syncs first, CreateNamespace makes a
+# bare one and the HTTPRoute is rejected (NotAllowedByListeners) until llm-sim labels it.
+# The InferencePool and HTTPRoute tolerate a sync that races the CRDs; re-sync once they are
+# healthy.
+#
+# SOURCING: the router chart comes from the Zot mirror of ghcr.io (OCI), like llm-sim. Image
+# references stay upstream (ghcr.io/llm-d/..., docker.io/vllm/...); zot-image-rewrite sends the
+# pods through Zot at admission.
+# Rendered by the chart: EPP Deployment + Service + ConfigMap + RBAC and the InferencePool
+# vllm-qwen (EPP vllm-qwen-epp). Release name vllm-qwen keeps its names and its cluster-scoped
+# ClusterRole/Binding apart from llm-sim's.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: llm
+
+helmCharts:
+  - name: llm-d-router-gateway
+    repo: oci://zot.opnsense.internal/ghcr.io/llm-d/charts
+    version: v1.1.0
+    releaseName: vllm-qwen
+    namespace: llm
+    valuesFile: values.yaml
+
+resources:
+  - vllm-qwen.yaml
+  - httproute.yaml
+
+patches:
+  # The chart's InferencePool is a CR from the CRDs app; tolerate a sync that races it.
+  - target: {kind: InferencePool}
+    patch: |-
+      apiVersion: inference.networking.k8s.io/v1
+      kind: InferencePool
+      metadata:
+        name: not-used
+        annotations:
+          argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true

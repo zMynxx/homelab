@@ -1,0 +1,209 @@
+---
+# Qwen2.5-0.5B-Instruct on vLLM, CPU only (arm64 RK1 workers, no GPU): one replica of the
+# upstream vllm/vllm-openai-cpu image. OpenAI API on :8000 plus vLLM's Prometheus metrics on
+# /metrics, which the llm-d router (EPP, from the llm-d-router-gateway chart in kustomization.yaml)
+# reads. The InferencePool selects these pods by `app: vllm-qwen` and targets port 8000; no
+# Service is needed.
+#
+# Weights: pulled from Hugging Face on first start into the PVC below (HF_HOME), then reused. The
+# same PVC holds vLLM's torch.compile cache and the Inductor kernel cache (compiled C++ for the
+# CPU, so the volume must allow exec): on a laptop-class arm64 the engine init took ~115 s cold
+# and ~45 s with that cache. Allow several minutes on the first start: the image is ~1.4 GB
+# compressed (4.3 GB unpacked; the first pull through Zot is slow too), the weights ~1 GB, and
+# the load + compile on RK1 cores is slower than that laptop; the startupProbe is sized for it.
+# Needs egress to huggingface.co (and its xet CDN hosts).
+#
+# Flags and why:
+#   --dtype float32                RK3588 has no bf16 (cpu features: fp asimd fphp asimdhp asimddp),
+#                                  and the model's native dtype is bf16, so `auto` would pick it.
+#                                  fp16 is unproven on vLLM's ARM CPU backend (torch CPU fp16 is
+#                                  documented as unstable): a later experiment for ~half the memory.
+#   --kv-cache-memory-bytes        1 GiB KV cache. The CPU platform otherwise sizes it from
+#                                  --gpu-memory-utilization over the whole node's RAM, so pin it
+#                                  (VLLM_CPU_KVCACHE_SPACE is the legacy spelling of the same).
+#   --max-model-len 4096           bounds the per-sequence KV need.
+#   --max-num-seqs 8               a handful of concurrent sequences is all four cores can serve.
+#
+# Threads: VLLM_CPU_OMP_THREADS_BIND=4-7 pins the four OpenMP threads to cores 4-7 (the
+# Cortex-A76 big cores; 0-3 are A55) via OMP_PLACES/OMP_PROC_BIND set by vLLM itself, i.e. each
+# thread calls sched_setaffinity on itself: no capability needed. The CPU limit (4) is a CFS
+# quota, not a cpuset, so the pod still sees all 8 cores and the binding is what keeps the
+# threads off the little cores. vLLM's `auto` would bind all 8 visible cores (minus one reserved)
+# and put threads on A55s, which stalls every parallel region at the slowest core. The API
+# server/engine processes are unbound and share the same 4-CPU quota.
+#
+# Memory: measured steady state is ~6 GB RSS (worker 4.3 GB = 2.4 GB fp32 weights + 1 GiB KV
+# cache + runtime; API server ~1 GB; engine core ~0.6 GB), so the limit is 8Gi: a 6Gi limit sat
+# at the cgroup ceiling.
+#
+# Privileges: none added. The vLLM CPU docs suggest SYS_NICE + seccomp Unconfined only to silence
+# `get_mempolicy: Operation not permitted` (NUMA memory-binding hints; "functionality is not
+# affected"). SYS_NICE is not allowed by the baseline PSA this namespace is under, so it is not
+# used; the warnings still show in the log (get_mempolicy / set_mempolicy / numa_migrate_pages
+# EPERM) and the server runs unbound by NUMA, which is moot on a single-node RK1. The image has no
+# USER (it runs as root); every path it reads is world-readable, so a numeric non-root user works.
+# Tested with docker on arm64 as uid 1000, --read-only, --cap-drop ALL, tmpfs /tmp (exec!).
+# Writable paths: /tmp (emptyDir; HOME), /dev/shm (emptyDir, memory-backed, engine<->worker IPC)
+# and /cache (PVC: HF weights, vLLM and Inductor caches).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-qwen
+  namespace: llm
+  labels:
+    app: vllm-qwen
+    app.kubernetes.io/name: vllm-qwen
+    app.kubernetes.io/part-of: vllm-cpu
+    app.kubernetes.io/managed-by: argocd
+spec:
+  replicas: 1
+  # The cache PVC is ReadWriteOnce: the old pod must release it before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vllm-qwen
+  template:
+    metadata:
+      labels:
+        app: vllm-qwen
+        app.kubernetes.io/name: vllm-qwen
+        app.kubernetes.io/part-of: vllm-cpu
+    spec:
+      automountServiceAccountToken: false
+      # The image is single-arch arm64 (the control planes are amd64).
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          # turingpi-4 (node-role=heavy) is already loaded; prefer the other workers.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role
+                    operator: NotIn
+                    values: [heavy]
+      containers:
+        - name: vllm
+          image: docker.io/vllm/vllm-openai-cpu:v0.36.0-arm64
+          imagePullPolicy: IfNotPresent
+          # The image's ENTRYPOINT is `vllm serve`; the first argument is the model.
+          args:
+            - Qwen/Qwen2.5-0.5B-Instruct
+            - --served-model-name
+            - qwen2.5-0.5b-instruct
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+            - --dtype
+            - float32
+            - --max-model-len
+            - "4096"
+            - --max-num-seqs
+            - "8"
+            - --kv-cache-memory-bytes
+            - "1073741824"
+          env:
+            - name: VLLM_CPU_OMP_THREADS_BIND
+              value: 4-7
+            - name: HF_HOME
+              value: /cache/huggingface
+            - name: VLLM_CACHE_ROOT
+              value: /cache/vllm
+            - name: TORCHINDUCTOR_CACHE_DIR
+              value: /cache/torchinductor
+            # No passwd entry exists for uid 1000; getpass.getuser() (torch caches) reads $USER.
+            - name: USER
+              value: vllm
+            - name: HOME
+              value: /tmp
+            - name: VLLM_CONFIG_ROOT
+              value: /tmp/vllm-config
+            - name: VLLM_NO_USAGE_STATS
+              value: "1"
+            - name: DO_NOT_TRACK
+              value: "1"
+            - name: HF_HUB_DISABLE_TELEMETRY
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          # /health answers only once the engine is up, i.e. after the weights are downloaded and
+          # loaded. Startup gets 30 minutes (180 x 10s); readiness/liveness take over after.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: "2"
+              memory: 6Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: cache
+              mountPath: /cache
+            - name: tmp
+              mountPath: /tmp
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: vllm-qwen-cache
+        - name: tmp
+          emptyDir: {}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+---
+# Model weights (~1 GB for Qwen2.5-0.5B-Instruct) plus the compile caches, so a restart neither
+# downloads nor recompiles. 5Gi leaves room to try another small model. Piraeus is the default
+# StorageClass (2 replicas, WaitForFirstConsumer).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vllm-qwen-cache
+  namespace: llm
+  labels:
+    app.kubernetes.io/name: vllm-qwen
+    app.kubernetes.io/part-of: vllm-cpu
+    app.kubernetes.io/managed-by: argocd
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: piraeus
+  resources:
+    requests:
+      storage: 5Gi
