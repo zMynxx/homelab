@@ -222,6 +222,14 @@ caddy_routes:
     allowed_cidrs:
       - 192.168.30.0/24
 
+  # opencode web UI + API in the cluster (gitops/ai-infrastructure/wave-3/opencode, VirtualService
+  # opencode.<domain>). No SSO: opencode has its own HTTP Basic auth (user `opencode`), which
+  # oauth2-proxy would collide with. Default networks plus Defguard VPN. Caddy streams SSE
+  # (/api/event) and WebSockets unbuffered.
+  - host: opencode
+    upstream: 192.168.30.201:80
+    vpn: true
+
   # SeaweedFS S3 gateway (VirtualService s3.<domain> in gitops/platform/wave-1/seaweedfs).
   # S3 has its own access keys (SopsSecret seaweedfs-s3-config), so default networks. Path-style only.
   - host: s3

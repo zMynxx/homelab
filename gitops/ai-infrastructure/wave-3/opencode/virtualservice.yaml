@@ -1,0 +1,34 @@
+---
+# opencode.opnsense.internal through the Istio ingress gateway. Path from a client:
+#   browser -> Caddy on OPNsense (TLS, per-VLAN DNS; infra/ansible/vars/routes.yaml, `vpn: true`
+#   for Defguard clients) -> istio-ingress LB 192.168.30.201:80 -> this VirtualService.
+# No SSO in front: opencode has its own HTTP Basic auth (user `opencode`, OPENCODE_PASSWORD), which
+# an oauth2-proxy forward_auth would collide with (same Authorization header).
+#
+# Streaming: GET /api/event is Server-Sent Events and the PTY endpoints are WebSockets (Istio
+# upgrades them by default). `timeout: 0s` disables the route timeout and `retries.attempts: 0`
+# stops Envoy replaying a POST (e.g. a prompt) on a connection reset. opencode sends an SSE
+# `: heartbeat` comment every 15 s, well inside Envoy's stream idle timeout.
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: opencode
+  namespace: opencode
+  labels:
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/part-of: opencode
+    app.kubernetes.io/managed-by: argocd
+spec:
+  hosts:
+    - opencode.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - timeout: 0s
+      retries:
+        attempts: 0
+      route:
+        - destination:
+            host: opencode.opencode.svc.cluster.local
+            port:
+              number: 4096

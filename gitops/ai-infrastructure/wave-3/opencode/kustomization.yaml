@@ -1,0 +1,56 @@
+# opencode — a headless opencode (https://opencode.ai) 2.6.7 server: web UI and HTTP/SSE API for
+# coding agents, backed by the homelab models, running in a gVisor sandbox (StatefulSet `opencode`
+# in namespace `opencode`).
+#
+# URL: https://opencode.opnsense.internal (LAN and Defguard VPN; Caddy route + DNS in
+#      infra/ansible/vars/routes.yaml). Login: HTTP Basic, user `opencode`, password:
+#        kubectl -n opencode get secret opencode-auth -o jsonpath='{.data.OPENCODE_PASSWORD}' | base64 -d
+#      (SopsSecret opencode-auth.sops.yaml; rotate with
+#       `SOPS_AGE_KEY_FILE=key.txt.secret sops set opencode-auth.sops.yaml '["spec"]["secretTemplates"][0]["stringData"]["OPENCODE_PASSWORD"]' '"<new>"'`,
+#       Reloader restarts the pod.)
+#
+# CONFIGURATION, all in Git, mounted read-only, rolled by Reloader on change:
+#   config/opencode.jsonc  -> ConfigMap opencode-config, key opencode.jsonc (OPENCODE_CONFIG). Holds the
+#                             provider (`providers.vllm`, one baseURL), default model, agents, commands and
+#                             MCP servers (`mcp.servers`).
+#   config/skills/*.md     -> ConfigMap opencode-skills, one key per skill; the file name is the skill id.
+#                             Add the file and list it under configMapGenerator opencode-skills below.
+#   State (sessions, credentials) is on PVC `data`, repos you clone on PVC `workspace`.
+#   Agents and commands are deliberately inline in opencode.jsonc: opencode scans agents/ and commands/
+#   directories recursively, so a ConfigMap mount (with its hidden ..data symlink dirs) would list every
+#   one twice.
+#
+# MODELS: provider `vllm` -> the shared ai-gateway (wave-1/agentgateway): qwen2.5-0.5b-instruct (vLLM) and
+# qwen2.5-0.5b-sim (llm-d simulator, for smoke tests).
+#
+# A Substrate-actor variant (an opencode per sandboxed actor on Agent Substrate) is being evaluated
+# separately; this app is the always-on, single-instance server.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: opencode
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - opencode-auth.sops.yaml
+  - service.yaml
+  - statefulset.yaml
+  - virtualservice.yaml
+
+# No name hash: Argo CD runs with prune: false, so hashed ConfigMaps would pile up. The
+# StatefulSet's reloader.stakater.com/auto annotation restarts the pod instead.
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/part-of: opencode
+    app.kubernetes.io/managed-by: argocd
+
+configMapGenerator:
+  - name: opencode-config
+    files:
+      - opencode.jsonc=config/opencode.jsonc
+  - name: opencode-skills
+    files:
+      - config/skills/homelab-gitops.md

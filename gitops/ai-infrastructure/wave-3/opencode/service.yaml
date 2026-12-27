@@ -1,0 +1,22 @@
+---
+# Also the StatefulSet's governing service. Reached by the Istio ingress gateway through the
+# VirtualService in virtualservice.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencode
+  namespace: opencode
+  labels:
+    app: opencode
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/part-of: opencode
+    app.kubernetes.io/managed-by: argocd
+spec:
+  selector:
+    app: opencode
+  ports:
+    - name: http
+      port: 4096
+      targetPort: http
+      protocol: TCP
+      appProtocol: http

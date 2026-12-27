@@ -1,0 +1,56 @@
+// opencode server config (ConfigMap opencode-config, key opencode.jsonc, mounted read-only at
+// /etc/opencode-config and selected with OPENCODE_CONFIG). Schema: https://opencode.ai/config.json
+// Edit here, merge to main: Reloader restarts the pod. Per-project config in a cloned repo
+// (/workspace/<repo>/opencode.json) still merges on top.
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Default model for new sessions: <provider key>/<model key> from `providers` below.
+  "model": "vllm/qwen2.5-0.5b-instruct",
+
+  // Skills: flat <id>.md files (the file name is the skill id) from ConfigMap opencode-skills,
+  // i.e. config/skills/*.md in this app, mounted read-only at /etc/opencode-skills.
+  "skills": ["/etc/opencode-skills"],
+
+  "providers": {
+    "vllm": {
+      "name": "vLLM (homelab)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        // The one place the gateway URL lives. The shared ai-gateway (wave-1/agentgateway) routes
+        // /v1/* by model. If vLLM ends up behind a path prefix instead, change this to
+        // http://ai-gateway.agentgateway-system.svc.cluster.local/qwen/v1
+        "baseURL": "http://ai-gateway.agentgateway-system.svc.cluster.local/v1"
+      },
+      // No `discovery`: the gateway has no GET /v1/models route, so models are listed here.
+      "models": {
+        "qwen2.5-0.5b-instruct": { "name": "Qwen2.5 0.5B Instruct (vLLM)" },
+        "qwen2.5-0.5b-sim": { "name": "Qwen2.5 0.5B (llm-d simulator)" }
+      }
+    }
+  },
+
+  // Agents (subagents are callable from a session, primary ones are selectable).
+  "agents": {
+    "reviewer": {
+      "description": "Reviews a diff or a file for bugs, risky changes and missing tests. Read-only.",
+      "mode": "subagent",
+      "system": "You are a careful code reviewer. Read the code, report concrete problems with file and line, and rank them by severity. Do not edit files."
+    }
+  },
+
+  // Slash commands.
+  "commands": {
+    "smoke": {
+      "description": "Provider smoke test: the model must answer with a single word.",
+      "template": "Reply with exactly one word: pong"
+    }
+  },
+
+  // MCP servers (remote or local). Example, add under "servers":
+  //   "docs": { "type": "remote", "url": "http://<service>.<ns>.svc.cluster.local:<port>/mcp" }
+  // A local server runs inside this gVisor pod, so its command must exist in the image.
+  "mcp": {
+    "servers": {}
+  }
+}
