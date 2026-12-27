@@ -5,21 +5,19 @@ Declarative homelab on TuringPi 2 (3x RK1 ARM64). Talos Linux cluster, Cilium CN
 
 ## Key Commands
 ```bash
-just talos-cilium         # Install/upgrade Cilium (reads gitops/infrastructure/cilium/values.yaml)
-just talos-kyverno        # Install Kyverno + baseline policies
+just talos-cilium         # Bootstrap-only: install Cilium before ArgoCD (version + values from gitops/infrastructure/cilium/)
 just talos-generate       # Render + validate Talos machine configs with topf into infra/talos/output (gitignored, plaintext secrets)
 just talos-diff           # Show what talos-apply would change on the running nodes (read-only)
 just talos-apply          # Apply configs via topf (diff + confirm; control planes one at a time, then workers)
 just talos-bootstrap      # Bootstrap etcd (once per cluster lifetime)
 just talos-kubeconfig     # Merge a short-lived admin kubeconfig (context admin@turingpi)
-just talos-spegel         # Install Spegel P2P image mirror
 just talos-upgrade        # Rolling Talos OS upgrade to talosVersion/schematic in infra/talos/topf.yaml (only differing nodes, one at a time)
 ```
 
 ## Talos Version Tracking
 
 **Target version**: Talos v1.15.0, Kubernetes v1.38.0  
-**RK1 schematic**: `dfa8408ddd1ae467e2d444136ac8a270a38aab521249c6c241f2eb887201ba9f` (drbd, fuse3, iscsi-tools, nfs-utils, nvme-cli, rockchip-rknn, util-linux-tools)
+**RK1 schematic** (target, from `infra/talos/schematic.yaml.tpl`): `33d0b178…` (drbd, fuse3, gvisor, iscsi-tools, nfs-utils, nvme-cli, rockchip-rknn, util-linux-tools; gvisor added in #189). Get the full ID with `just talos-schematic-ids`; verify running nodes with `talosctl get extensions` / `just talos-nodes` (not confirmed from the repo that the workers have been upgraded to it; the previous ID was `dfa8408d…`, without gvisor).
 
 | Node | IP | Role | Where | Status as of 2026-12-25 |
 |---|---|---|---|---|
@@ -115,6 +113,15 @@ If `istiod-tls` Secret never gets created, check: `kubectl get certificate istio
 Root cause chain: `istiod-tls` Secret missing → istiod reads empty optional mount → `could not decode pem` → istiod never starts gRPC TLS on :15012 → ztunnel can't connect.
 Not a networking or Cilium issue.
 
+### 6. Piraeus/LINSTOR storage on Talos (replaced Longhorn, 2026-12)
+Piraeus Operator v2.12.1 (`gitops/infrastructure/wave-0/piraeus/`, namespace `piraeus-datastore`) provides replicated DRBD storage on the RK1 workers. StorageClass `piraeus` (default): 2 replicas + diskless tie-breaker, `WaitForFirstConsumer`.
+- **Disk**: `/dev/nvme0n1` is a raw partition via a Talos `RawVolumeConfig` named `piraeus` (partlabel `r-piraeus`, see `infra/talos/class/rk1/10-nvme-storage.yaml`). LINSTOR pool `thinpool` is LVM_THIN on it. No filesystem, no kubelet `extraMounts`.
+- **Talos**: RK1 Image Factory schematic needs the `siderolabs/drbd` extension, plus kernel modules `drbd` (`usermode_helper=disabled`), `drbd_transport_tcp`, `dm_thin_pool`, `dm_snapshot`. Changing extensions requires a Talos upgrade to the new installer image.
+- **Satellite**: the Talos override `LinstorSatelliteConfiguration` `talos-loader-override` drops the `drbd-module-loader` (Talos loads the modules) and `drbd-shutdown-guard`.
+- **Drain before reboot/upgrade**: without the shutdown guard, an unclean reboot can cause DRBD split-brain or XFS problems (piraeus-operator #860). Always `kubectl drain` first, and check `linstor resource list` before moving to the next node.
+- Inspect: `kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor {node,storage-pool,resource} list`
+- The `piraeus-datastore` namespace is privileged (PSA), Kyverno-exempt and excluded from Istio Ambient. There is no storage UI.
+
 ## Bootstrap Order
 1. Cilium (nodes need CNI to become Ready)
 2. Kyverno (must be before cert-manager — policies must be in place)
@@ -140,15 +147,6 @@ Not a networking or Cilium issue.
 ## Full Documentation
 See `infra/docs/CILIUM_ISTIO_AMBIENT_SETUP.md` for detailed setup guide and troubleshooting.
 
-### 6. Piraeus/LINSTOR storage on Talos (replaced Longhorn, 2026-12)
-Piraeus Operator v2.12.1 (`gitops/infrastructure/wave-0/piraeus/`, namespace `piraeus-datastore`) provides replicated DRBD storage on the RK1 workers. StorageClass `piraeus` (default): 2 replicas + diskless tie-breaker, `WaitForFirstConsumer`.
-- **Disk**: `/dev/nvme0n1` is a raw partition via a Talos `RawVolumeConfig` named `piraeus` (partlabel `r-piraeus`, see `infra/talos/class/rk1/10-nvme-storage.yaml`). LINSTOR pool `thinpool` is LVM_THIN on it. No filesystem, no kubelet `extraMounts`.
-- **Talos**: RK1 Image Factory schematic needs the `siderolabs/drbd` extension, plus kernel modules `drbd` (`usermode_helper=disabled`), `drbd_transport_tcp`, `dm_thin_pool`, `dm_snapshot`. Changing extensions requires a Talos upgrade to the new installer image.
-- **Satellite**: the Talos override `LinstorSatelliteConfiguration` `talos-loader-override` drops the `drbd-module-loader` (Talos loads the modules) and `drbd-shutdown-guard`.
-- **Drain before reboot/upgrade**: without the shutdown guard, an unclean reboot can cause DRBD split-brain or XFS problems (piraeus-operator #860). Always `kubectl drain` first, and check `linstor resource list` before moving to the next node.
-- Inspect: `kubectl -n piraeus-datastore exec deploy/linstor-controller -- linstor {node,storage-pool,resource} list`
-- The `piraeus-datastore` namespace is privileged (PSA), Kyverno-exempt and excluded from Istio Ambient. There is no storage UI.
-
 ## Agent skills
 
 ### Issue tracker
@@ -157,4 +155,4 @@ Issues and specs for this repo live as GitHub issues, tracked via the `gh` CLI. 
 
 ### Domain docs
 
-Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+No `CONTEXT.md` or `docs/adr/` exists yet; decisions and designs live in `docs/plans/` (dated `YYYY-MM-DD-<topic>.md`), cluster runbooks in this file and `infra/docs/`. See `docs/agents/domain.md` for how skills consume domain docs (missing files are skipped silently).

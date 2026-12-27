@@ -1,6 +1,6 @@
 ---
 components: [ai-infrastructure, agentgateway, keycloak, kagent, vllm]
-status: unverified
+status: current
 updated: 2026-12-27
 ---
 # Plan: agentgateway as the team's AI front door

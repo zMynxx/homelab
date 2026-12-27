@@ -1,8 +1,10 @@
 ---
 components: [opnsense, 2fa, recovery]
 status: historical
-updated: 2026-04-22
+updated: 2026-12-28
 ---
+> **Historical.** Record of the April 2026 lockout. The safe rollout procedure is in [OPNSENSE_2FA_BEST_PRACTICES.md](./OPNSENSE_2FA_BEST_PRACTICES.md); the single-user-mode recovery steps below remain valid as break-glass.
+
 # OPNsense 2FA Authentication Lockout - Recovery Documentation
 
 **Date:** April 21, 2026  
@@ -390,7 +392,7 @@ OPNsense's "AFTER" position means TOTP is validated after password validation in
 - **Fixed Config:** `/tmp/opnsense-config.xml`
 - **Original Backup:** `/tmp/opnsense-config-backup.xml`
 - **Recovery Script:** `/tmp/fix-auth.sh`
-- **This Document:** `/Users/develeap/Desktop/Projects/homelab/network/OPNSENSE_2FA_RECOVERY.md`
+- **This Document:** `network/OPNSENSE_2FA_RECOVERY.md`
 
 ---
 

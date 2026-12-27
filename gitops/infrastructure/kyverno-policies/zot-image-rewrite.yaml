@@ -1,7 +1,7 @@
 ---
 # Pull every workload image through Zot (LXC 103): <registry>/<repo> becomes
 # zot.opnsense.internal/<registry>/<repo>. Talos routes that hostname to the LXC
-# (infra/talos/patches/all-nodes.yaml). Keep `upstreams` in sync with zot_sync_upstreams
+# (infra/talos/all/10-all-nodes.yaml). Keep `upstreams` in sync with zot_sync_upstreams
 # (infra/ansible/roles/zot/defaults/main.yaml); images from other registries are left
 # as they are and show up in the require-zot-images report.
 #

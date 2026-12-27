@@ -1,8 +1,10 @@
 ---
 components: [opnsense, qfeeds, ids, suricata, firewall]
-status: unverified
-updated: 2026-04-22
+status: historical
+updated: 2026-12-28
 ---
+> **Historical.** The `Ingress QFeeds` rules and aliases are now declared in `infra/ansible/vars/firewall.yaml`, and Q-Feeds / CrowdSec settings in `infra/ansible/vars/security.yaml` (`just ansible-security`). The Suricata IDS state recorded below is not tracked in the repo and was not re-verified.
+
 # OPNsense qfeeds and IDS Setup
 
 **Date:** April 22, 2026  

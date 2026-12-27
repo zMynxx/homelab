@@ -1,8 +1,10 @@
 ---
 components: [opnsense, ssh]
-status: unverified
-updated: 2026-04-22
+status: historical
+updated: 2026-12-28
 ---
+> **Historical.** Replaced by the `ansible` user (key-based SSH + sudo) set up in `infra/ansible/docs/opnsense-bootstrap.md`; Ansible reaches OPNsense at `192.168.30.1`. The root-key / `192.168.10.1` setup below is not how access works today.
+
 # OPNsense SSH Key-Based Authentication Setup
 
 **Date:** April 22, 2026  

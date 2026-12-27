@@ -1,8 +1,10 @@
 ---
 components: [opnsense, vlans, network]
 status: historical
-updated: 2026-04-22
+updated: 2026-12-28
 ---
+> **Historical.** April 2026 rollout summary. Current config: `infra/ansible/vars/vlans.yaml`, `interfaces.yaml`, `firewall.yaml`; index in [README.md](./README.md).
+
 # VLAN Implementation Summary
 
 **Date Completed**: April 21, 2026  

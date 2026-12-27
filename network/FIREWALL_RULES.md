@@ -1,8 +1,10 @@
 ---
 components: [opnsense, firewall, vlans, qfeeds, tinyca]
-status: unverified
-updated: 2026-04-23
+status: historical
+updated: 2026-12-28
 ---
+> **Historical.** Rules, aliases and NAT are now owned exclusively by Ansible: see `infra/ansible/vars/firewall.yaml` (apply with `just ansible-firewall`). This April 2026 rule matrix predates the Defguard, Caddy and CrowdSec rules and is not maintained.
+
 # Firewall Rules Configuration
 
 **Last Updated**: April 23, 2026  

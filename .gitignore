@@ -1,9 +1,7 @@
+# Secret-bearing patterns kept defensively (incl. Terraform leftovers: no Terraform lives in this repo anymore)
 **/**/*.tfvars
 **/**/*.pub
 **/**/logs
-**/**/.terraform
-**/**/.terraform.lock
-**/**/.terraform.lock.hcl
 **/**/terraform.tfstate
 **/**/terraform.tfstate.backup
 **/**/*secret*
@@ -11,17 +9,14 @@
 !**/**/*.sops.bin
 !gitops/infrastructure/wave-0/sops-secrets-operator
 !gitops/infrastructure/wave-0/sops-secrets-operator/**
-Ansible/00-Init/ansible
-Ansible/01-Passthrough/ansible
 
 # Local tooling sessions
 .sisyphus/
 .weave/
 
-# Old/archived files
-justfile.old
-old/
-
 # Network binaries and backups
 network/*.dmg
 network/unifi-switch-backups/
+
+# kustomize --enable-helm render cache (ArgoCD renders charts itself)
+gitops/**/charts/

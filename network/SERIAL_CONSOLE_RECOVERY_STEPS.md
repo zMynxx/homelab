@@ -1,8 +1,10 @@
 ---
 components: [opnsense, recovery, serial-console]
 status: historical
-updated: 2026-04-22
+updated: 2026-12-28
 ---
+> **Historical.** One-off walkthrough from the April 2026 lockout. Current guidance: [OPNSENSE_2FA_BEST_PRACTICES.md](./OPNSENSE_2FA_BEST_PRACTICES.md); Ansible access is set up per `infra/ansible/docs/opnsense-bootstrap.md`.
+
 # OPNsense Serial Console Recovery - Step by Step
 
 **Serial Device:** `/dev/cu.usbserial-FTM0J3ER`  
@@ -223,7 +225,7 @@ Once you're back in the web UI:
 
 ## Next: Proper 2FA Setup
 
-See `/Users/develeap/Desktop/Projects/homelab/network/OPNSENSE_2FA_RECOVERY.md` section "Prevention - Proper 2FA Setup Procedure" for the correct way to enable 2FA without locking yourself out.
+See `network/OPNSENSE_2FA_RECOVERY.md` section "Prevention - Proper 2FA Setup Procedure" for the correct way to enable 2FA without locking yourself out.
 
 **Key points:**
 1. Keep auth server as "Local Database"
@@ -238,5 +240,5 @@ See `/Users/develeap/Desktop/Projects/homelab/network/OPNSENSE_2FA_RECOVERY.md` 
 
 - **Fixed config:** `/tmp/opnsense-config.xml`
 - **Connection script:** `/tmp/opnsense-serial-connect.sh`
-- **This guide:** `/Users/develeap/Desktop/Projects/homelab/network/SERIAL_CONSOLE_RECOVERY_STEPS.md`
-- **Full recovery doc:** `/Users/develeap/Desktop/Projects/homelab/network/OPNSENSE_2FA_RECOVERY.md`
+- **This guide:** `network/SERIAL_CONSOLE_RECOVERY_STEPS.md`
+- **Full recovery doc:** `network/OPNSENSE_2FA_RECOVERY.md`

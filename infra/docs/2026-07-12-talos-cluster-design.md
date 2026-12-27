@@ -3,6 +3,8 @@ components: [talos, turingpi, talhelper, bootstrap]
 status: historical
 updated: 2026-08-31
 ---
+> Historical (talhelper era). Current: `infra/talos/README.md`, `infra/docs/ARCHITECTURE.md` (replaced by topf; paths and `just` recipes named below no longer exist).
+
 # Talos Cluster Design — TuringPi 2
 
 **Date:** 2026-07-12

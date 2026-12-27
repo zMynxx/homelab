@@ -1,4 +1,5 @@
 # ── OPNsense Network Management ───────────────────────────────────────────────
+# Legacy flow (network/ansible); infra/ansible (just/ansible.just, `just ansible-firewall` etc.) is the primary flow.
 
 ANSIBLE_DIR   := HOMELAB_DIR + "/network/ansible"
 

@@ -1,8 +1,10 @@
 ---
 components: [opnsense, firewall, vlans, management]
-status: unverified
-updated: 2026-11-30
+status: historical
+updated: 2026-12-28
 ---
+> **Historical.** The management-VLAN isolation plan below was written in April 2026 with migrations still pending. Current rules live in `infra/ansible/vars/firewall.yaml`, interface addressing in `infra/ansible/vars/interfaces.yaml`, and switch/AP management IPs in [UNIFI_MAIN_SWITCH_MIGRATION.md](./UNIFI_MAIN_SWITCH_MIGRATION.md).
+
 # Management Interface Access Security
 
 **Last Updated**: April 21, 2026  

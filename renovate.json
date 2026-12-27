@@ -7,7 +7,6 @@
     "schedule:weekly"
   ],
   "labels": ["dependencies"],
-  "ignorePaths": ["old/**", "infra/talos/roles/**", "infra/talos/inventory/**"],
   "kubernetes": {
     "managerFilePatterns": ["/^gitops/.+\\.yaml$/"]
   },

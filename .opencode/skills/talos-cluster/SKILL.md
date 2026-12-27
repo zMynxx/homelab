@@ -30,8 +30,6 @@ Use the `just talos-*` recipes (`just/talos.just`): `talos-generate`, `talos-dif
 `talos-nodes`, `talos-talosconfig`, `talos-kubeconfig`, `talos-health`, `talos-etcd-defrag`. Never run
 `topf apply/upgrade` or `talosctl apply-config/upgrade/reset` without the user's confirmation.
 
-`infra/talos/roles/`, `inventory/` and `collections/` are the old Ansible provisioning (pre-topf). They are superseded; do not extend them.
-
 ## Environment
 
 - **Control planes**: `talos-cp-1..3` are Proxmox VMs on `pve`, created by `just ansible-vm` (`infra/ansible/vars/vm.yaml`), joined with topf. They are tainted; workloads run on the workers. A pve reboot takes the whole control plane down.

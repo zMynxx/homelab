@@ -1,8 +1,10 @@
 ---
 components: [unifi, switch, vlans, network]
 status: historical
-updated: 2026-11-30
+updated: 2026-12-28
 ---
+> **Historical.** Migration is complete. Firewall/VLAN/DHCP config is now in `infra/ansible/vars/` (`vlans.yaml`, `interfaces.yaml`, `dhcp.yaml`, `firewall.yaml`); this doc remains the reference for UniFi port mapping and controller adoption.
+
 # UniFi Main Switch & CUDY Removal — Migration
 
 **Status**: Complete — CUDY removed, Ruckus on PoE injector, UniFi is sole switch

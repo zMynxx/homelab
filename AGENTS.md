@@ -44,8 +44,8 @@ live in `gitops/`), and no Terraform.
 
 ## Hard rules
 
-1. **Secrets — never commit plaintext.** Anything matching `*secret*`,
-   `*.tfvars`, or containing keys/tokens/passwords stays out of Git. Only
+1. **Secrets — never commit plaintext.** Anything matching `*secret*`
+   or containing keys/tokens/passwords stays out of Git. Only
    `*.sops.yaml` / `*.sops.bin` (SOPS + age encrypted) may be committed. The age
    key `key.txt.secret` is gitignored — never print, move, or commit it.
    Decrypt with `SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt <file>`.
@@ -75,7 +75,7 @@ Pitfall numbers refer to the "Critical Pitfalls" in `CLAUDE.md`.
 | Storage (Piraeus/LINSTOR) | `CLAUDE.md` pitfall #6; `gitops/infrastructure/wave-0/piraeus/`; `infra/talos/class/rk1/10-nvme-storage.yaml` | `talos-cluster` |
 | PKI / step-ca / TinyCA | `infra/tinyca/README.md`; `infra/tinyca/REBUILD.md`; `docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md`; `gitops/infrastructure/wave-0/cert-manager/` | `pki-certificates` |
 | Identity / SSO (Keycloak, LLDAP) | `infra/ansible/README.md`; `infra/ansible/roles/keycloak/`; `infra/ansible/roles/lldap/`; `infra/ansible/vars/keycloak.yaml`; `infra/ansible/vars/identities.yaml` | `lxc-app` |
-| OPNsense / firewall / VLANs | `network/README.md`; `network/FIREWALL_RULES.md`; `network/NETWORK_SETUP.md`; `infra/ansible/docs/opnsense-bootstrap.md`; `infra/ansible/vars/firewall.yaml`; `infra/ansible/vars/vlans.yaml` | `infrastructure` |
+| OPNsense / firewall / VLANs | `network/README.md`; `infra/ansible/docs/opnsense-bootstrap.md`; `infra/ansible/vars/firewall.yaml`; `infra/ansible/vars/vlans.yaml` | `infrastructure` |
 | AdGuard / DNS | `network/ADGUARD_SETUP.md`; `infra/ansible/roles/adguard/`; `infra/ansible/vars/adguard.yaml`; `infra/ansible/vars/unbound.yaml`; `gitops/infrastructure/wave-0/externaldns/` | `infrastructure` |
 | VPN (Defguard) | `network/DEFGUARD_VPN.md`; `infra/ansible/roles/defguard/`; `infra/ansible/roles/defguard_edge/`; `infra/ansible/vars/defguard_config.yaml` | `infrastructure` |
 | Ansible / LXC apps | `infra/ansible/README.md`; `infra/ansible/playbooks/lxc.yaml`; `infra/ansible/vars/lxc.yaml`; `just/ansible.just` | `lxc-app` |
@@ -101,6 +101,8 @@ updated: YYYY-MM-DD
 - `current` — referenced paths and components exist today.
 - `historical` — about replaced tech or a one-off past state; do not follow as instructions.
 - `unverified` — not yet checked against the repo; confirm before relying on it.
+- For `docs/plans/`, `current` means the plan is still the design in force (it
+  may be only partly implemented); `historical` means superseded or abandoned.
 - `updated` — last git commit date of the file, not a review date.
 
 Filter with grep, e.g. `grep -l "status: historical" -r network infra docs` or
