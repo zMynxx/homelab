@@ -1,0 +1,102 @@
+# kagent chart 1.1.1 on the existing Agent Substrate (wave-1/agent-substrate). Only the values
+# that differ from the chart defaults are set.
+
+# --- Database: CNPG cluster kagent-postgres (kagent-postgres.yaml). The chart takes one full
+# connection string per login from a Secret key. CNPG generates the Secret kagent-postgres-app
+# with the application login's `uri`; both references use it (the controller assumes
+# kagent_owner / kagent_readwrite with SET ROLE after connecting). Secret changes need a
+# controller restart. ---
+database:
+  postgres:
+    ownerConnectionStringSecretRef:
+      name: kagent-postgres-app
+      key: uri
+    readWriteConnectionStringSecretRef:
+      name: kagent-postgres-app
+      key: uri
+
+config:
+  database:
+    owner:
+      role: kagent_owner
+    readWrite:
+      role: kagent_readwrite
+    schema: kagent
+  # The existing Substrate in ate-system (the chart defaults, spelled out). The controller dials
+  # ate-api and the router with its own pod certificate (controller.substrateClientCertificate)
+  # and verifies ate-api and the idp (actor JWT discovery) against the ServiceDNS trust bundle.
+  substrate:
+    apiEndpoint: dns:///api.ate-system.svc:443
+    routerUrl: https://atenet-router.ate-system.svc:443
+    actorJwtIssuer: https://idp.ate-system.svc
+  # Per-agent actor limits (chart default 1 CPU / 1 GiB). Substrate requires both.
+  runtimeDefaults:
+    cpu: 500m
+    memory: 512Mi
+
+controller:
+  # Rotating Substrate PodIdentity (client certificate, SPIFFE ID
+  # spiffe://cluster.local/ns/kagent/sa/kagent-controller) + ServiceDNS trust bundle. That
+  # SPIFFE ID must be a bootstrap owner of ate-api-server and an allowed ingress client of
+  # atenet-router (see the header of kustomization.yaml).
+  substrateClientCertificate:
+    enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  # Keep off the heavy node (Substrate, vLLM) when a standard node has room.
+  affinity: &preferStandard
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role
+                operator: NotIn
+                values: [heavy]
+
+ui:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  affinity: *preferStandard
+
+# --- Model: the chart renders ModelConfig `default-model-config` from providers.default (the
+# name is fixed by the chart and the UI refers to it). Point it at the in-cluster AI gateway
+# (wave-1/agentgateway; vllm-cpu serves the model) instead of api.openai.com: no key. The
+# ModelConfig `qwen-local` in model-config.yaml is the same target under its own name. ---
+providers:
+  default: openAI
+  openAI:
+    provider: OpenAI
+    model: qwen2.5-0.5b-instruct
+    apiKeySecretRef: ""
+    apiKeySecretKey: ""
+    config:
+      baseUrl: http://ai-gateway.agentgateway-system.svc.cluster.local/v1
+      apiFormat: chatCompletions
+
+# --- Not used here ---
+# kagent-tools is a Kubernetes/Helm/Istio/Argo tool server; its chart default (rbac.readOnly
+# false) binds it to cluster-admin. Off until there is authentication in front of kagent.
+kagent-tools:
+  enabled: false
+oauth2-proxy:
+  enabled: false
+# The Harness is harness.yaml. No pool of its own: the chart would create one in the release
+# namespace, but worker pods need a privileged namespace; the shared `agents` pool is used.
+substrateWorkerPool:
+  create: false
+harnesses:
+  enabled: false
+examples:
+  enabled: false

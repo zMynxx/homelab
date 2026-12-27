@@ -48,6 +48,11 @@ metadata:
     app.kubernetes.io/managed-by: argocd
     # Matched by the ActorTemplate's workerSelector.
     workload: agents
+    # Matched by kagent's ActorTemplates (wave-2/kagent): it selects workers by the name and
+    # namespace of the WorkerPool its Harness references (kagent go/core/internal/substrate/
+    # actor_template.go workerSelectorForPool). Substrate copies a pool's labels onto its workers.
+    kagent.dev/worker-pool-name: agents
+    kagent.dev/worker-pool-namespace: opencode-actors
   annotations:
     # The CRD is in this app (wave -2), but a fresh cluster's dry-run runs before it exists.
     argocd.argoproj.io/sync-wave: "1"

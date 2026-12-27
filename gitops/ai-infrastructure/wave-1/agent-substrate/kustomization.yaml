@@ -58,7 +58,12 @@
 #     cluster-wide Secret reader we have no use for yet; a rule whose effects need an injection is
 #     simply denied), the bundled postgres (replaced by CNPG), the GKE-only
 #     PodMonitoring, microVM SandboxConfig, the CSI/NFS setup, demos.
-#  5. Cluster prerequisites: PodCertificateRequest and ClusterTrustBundle(Projection), GA and on by
+#  5. Preview gates PerTemplateSnapshotLocation and GoldenEgressPolicy are on (--preview on
+#     ate-api-server, ate-controller, atelet), and the kagent controller
+#     (spiffe://cluster.local/ns/kagent/sa/kagent-controller, wave-2/kagent) is a bootstrap owner
+#     of ate-api-server and an allowed ingress client of atenet-router: kagent needs all three.
+#     The `agents` pool also carries kagent's worker-selector labels.
+#  6. Cluster prerequisites: PodCertificateRequest and ClusterTrustBundle(Projection), GA and on by
 #     default since Kubernetes 1.37 (the cluster runs 1.38), so no feature gates are needed. The
 #     podcertificate-controller prefers certificates.k8s.io/v1 and only falls back to v1beta1.
 #
@@ -185,7 +190,7 @@ patches:
   # manifest's --default-egress-gateway-address=atenet-egress.ate-system.svc:443 is already the
   # ate-setup default, and --egress-gateway-spiffe-id is left to ate-api-server's default
   # (spiffe://cluster.local/ns/ate-system/sa/atenet-egress), so both are kept as upstream ships
-  # them; the test pins the address. Plus the required bootstrap owner.
+  # them; the test pins the address. Plus the required bootstrap owners and the preview gates.
   - target: {kind: Deployment, name: ate-api-server}
     patch: |-
       - op: test
@@ -196,9 +201,29 @@ patches:
         value: --default-egress-gateway-address=atenet-egress.ate-system.svc:443
       # Required (>=1). ate-setup's default: the ate-client ServiceAccount (see ate-controller.yaml).
       # Anyone who can mint a token for it is a global owner; replace with real operator principals.
+      # Second owner: the kagent controller (wave-2/kagent). A client certificate's principal is its
+      # first URI SAN, the SPIFFE ID, and bootstrap owners are matched against that string as is
+      # (apiauthn.go mtlsPeerIdentity, authz_util.go parseBootstrapOwners / Authorizer.Check), so
+      # the SPIFFE form is the one that matches, not system:serviceaccount:kagent:kagent-controller
+      # (that is the principal of a ServiceAccount *token*).
       - op: add
         path: /spec/template/spec/containers/0/args/-
-        value: --authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+        value: --authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client,spiffe://cluster.local/ns/kagent/sa/kagent-controller
+      # Per-template snapshot locations (kagent's Harness snapshotPolicy.location) and golden
+      # actor egress policies (kagent's runtime bootstrap) are preview gates in v1.1.0
+      # (internal/preview/preview.go); the manifest has no --preview arg.
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --preview=PerTemplateSnapshotLocation,GoldenEgressPolicy
+  # Same gates on ate-controller (it hands --preview to every worker it creates).
+  - target: {kind: Deployment, name: ate-controller}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: ate-controller
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --preview=PerTemplateSnapshotLocation,GoldenEgressPolicy
   # ate-setup injects --issuer (required); it must equal ATE_API_ACTOR_JWT_ISSUER in config.yaml.
   - target: {kind: Deployment, name: ate-idp-server}
     patch: |-
@@ -265,10 +290,14 @@ patches:
         value: --image-credential-provider-bin-dir=/run/image-credential-provider/bin
       - op: remove
         path: /spec/template/spec/containers/0/args/0
+      # Same preview gates as ate-api-server (atelet has its own --preview flag, cmd/atelet/main.go).
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --preview=PerTemplateSnapshotLocation,GoldenEgressPolicy
 
   # --- atenet-router: envoy image (placeholder in the manifest) and the clients allowed to reach
-  # actors (empty list = no traffic). Same SPIFFE ID the upstream quickstart uses; adjust to your
-  # actual client ServiceAccount. ---
+  # actors (empty list = no traffic). The SPIFFE ID the upstream quickstart uses, plus the kagent
+  # controller (wave-2/kagent), which calls its agents through the router. ---
   - target: {kind: Deployment, name: atenet-router}
     patch: |-
       - op: test
@@ -276,7 +305,7 @@ patches:
         value: atenet-router
       - op: add
         path: /spec/template/spec/containers/0/args/-
-        value: --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
+        value: --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client,spiffe://cluster.local/ns/kagent/sa/kagent-controller
       - op: test
         path: /spec/template/spec/containers/1/name
         value: envoy

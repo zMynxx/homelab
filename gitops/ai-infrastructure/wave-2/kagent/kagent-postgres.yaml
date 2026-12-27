@@ -1,0 +1,72 @@
+---
+# PostgreSQL for kagent (controller + UI backend), reachable in-cluster as
+# kagent-postgres-rw.kagent.svc:5432, database `kagent`, schema `kagent`.
+#
+# kagent wants two roles (docs: helm/README.md "Preparing your own database"): kagent_owner
+# (owns the schema, runs migrations) and kagent_readwrite (runtime queries), which the controller
+# assumes with SET ROLE after connecting. Here both connection strings are the same login, the
+# CNPG application user `kagent`, a member of both roles. CNPG generates that login's password
+# and the Secret kagent-postgres-app (key `uri` = full connection string), which values.yaml
+# references for both; nothing secret is in Git. Trade-off: the read/write connection could
+# SET ROLE kagent_owner itself, so the owner/read-write split is not a privilege boundary here.
+# The upstream flow uses two logins; do that (managed role + passwordSecret as in
+# agent-substrate/substrate-postgres.yaml) if the separation matters.
+#
+# 1 instance on Piraeus' 2 DRBD replicas (kagent state is sessions/agent revisions, not precious).
+#
+# Sync order: Namespace (-3) < this Cluster (-1) < kagent workloads (0), so the controller (which
+# runs migrations at startup) finds the database up.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: kagent-postgres
+  namespace: kagent
+  labels:
+    app.kubernetes.io/name: kagent-postgres
+    app.kubernetes.io/part-of: kagent
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  instances: 1
+  enableSuperuserAccess: false
+  storage:
+    size: 2Gi
+    storageClass: piraeus
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  # Keep off the heavy node (Substrate, vLLM) when a standard node has room.
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role
+                operator: NotIn
+                values: [heavy]
+  bootstrap:
+    initdb:
+      database: kagent
+      owner: kagent
+      # Runs once, as the superuser against `kagent`, after the database and its owner exist.
+      # Equivalent of kagent's go/core/pkg/postgressetup/setup.sql with the default names, minus
+      # the second login.
+      postInitApplicationSQL:
+        - CREATE ROLE kagent_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+        - CREATE ROLE kagent_readwrite NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION
+        - GRANT kagent_owner TO kagent
+        - GRANT kagent_readwrite TO kagent
+        - CREATE SCHEMA kagent AUTHORIZATION kagent_owner
+        - REVOKE CREATE ON SCHEMA public FROM PUBLIC
+        - REVOKE ALL ON SCHEMA kagent FROM PUBLIC
+        - GRANT USAGE ON SCHEMA kagent TO kagent_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE kagent_owner IN SCHEMA kagent GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO kagent_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE kagent_owner IN SCHEMA kagent GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO kagent_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE kagent_owner IN SCHEMA kagent GRANT EXECUTE ON ROUTINES TO kagent_readwrite
+        - ALTER DEFAULT PRIVILEGES FOR ROLE kagent_owner IN SCHEMA kagent GRANT USAGE ON TYPES TO kagent_readwrite

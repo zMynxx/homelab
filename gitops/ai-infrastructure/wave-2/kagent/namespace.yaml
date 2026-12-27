@@ -1,0 +1,25 @@
+---
+# kagent control plane, UI and database. Non-root, no privileges: the cluster default PSA
+# (baseline enforce) applies. The privileged parts (the WorkerPool that runs the agent sandboxes)
+# live in opencode-actors (WorkerPool `agents`, agent-substrate).
+#
+# ate.dev/api-access=true: Substrate's NetworkPolicy admits ate-api-server (443) only from its own
+# components and from namespaces carrying this label; the kagent controller dials it.
+# Not enrolled in Istio Ambient. kyverno-policies/istio-ambient.yaml excludes the namespace, but
+# that MutatingPolicy only fires on CREATE and can lose the race against this app on first sync,
+# so the label opts out explicitly. The controller speaks mTLS with its own Pod Certificates to
+# ate-api / atenet-router (ate-system is not meshed either) and agents reach it from Substrate's
+# egress gateway over plain HTTP, so ztunnel redirection would only get in the way.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kagent
+  labels:
+    app.kubernetes.io/name: kagent
+    app.kubernetes.io/part-of: kagent
+    app.kubernetes.io/managed-by: argocd
+    istio.io/dataplane-mode: none
+    ate.dev/api-access: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Delete=false

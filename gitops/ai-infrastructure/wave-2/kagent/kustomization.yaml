@@ -1,0 +1,97 @@
+# kagent (kagent.dev) v1.1.1 — an agent platform (controller, UI, Go ADK runtime) that runs its
+# agents as Agent Substrate actors. This app installs kagent ONLY, on the EXISTING Substrate of
+# wave-1/agent-substrate (upstream v1.1.0, ate-system). It does not install a second Substrate:
+# kagent's own `kagent install` CLI would (a fork, kagent-dev/substrate v1.1.0, plus its own
+# podcert and postgres), and the chart itself installs none ("does not install Substrate").
+#
+# HOW IT REUSES THE SUBSTRATE IN ate-system
+# The controller dials ate-api at dns:///api.ate-system.svc:443 over mTLS with a podidentity Pod
+# Certificate (client identity spiffe://cluster.local/ns/kagent/sa/kagent-controller) and the
+# servicedns trust bundle (controller.substrateClientCertificate in values.yaml), reads actor
+# JWTs from the idp (https://idp.ate-system.svc) and calls atenet-router. The gRPC API is the
+# fork's own unchanged: the fork's v1.1.0 differs from upstream's in P-384 key types, an
+# --atelet-insecure flag and an actor workflow deadline, not in api/ateapi/v1 protos.
+# Agents run on the shared WorkerPool `agents` (agent-substrate, opencode-actors, gVisor), which
+# carries kagent's worker-selector labels.
+#
+# CHART: oci://zot.opnsense.internal/ghcr.io/kagent-dev/kagent/helm/{kagent-crds,kagent} 1.1.1
+# (Zot mirror of ghcr.io; the kagent chart also depends on kagent-tools 0.3.2 and oauth2-proxy,
+# both disabled and not rendered). Images stay upstream (ghcr.io/kagent-dev/kagent/{controller,
+# ui}:1.1.1, runtime golang-adk@sha256, multi-arch incl. arm64); zot-image-rewrite sends the pods
+# through Zot at admission. The actor runtime image is pulled by atelet, not by a pod.
+#
+# WHAT IS HERE: kagent CRDs (api.kagent.dev/v1alpha3; applied first, Prune/Delete=false),
+# controller + UI, CNPG cluster kagent-postgres (credentials = the CNPG-generated Secret, none in
+# Git), ModelConfigs default-model-config (chart) and qwen-local (Qwen2.5-0.5B via ai-gateway,
+# no key), the WorkerPool, the Harness `kagent` and the smoke-test Agent hello-agent.
+# EXPOSURE: ClusterIP only; kagent's auth mode is `insecure` and there is no login. Use
+#   kubectl -n kagent port-forward svc/kagent-ui 8080:8080
+# and do not put it behind a Gateway/VirtualService before authentication exists.
+#
+# SUBSTRATE SETTINGS THIS APP DEPENDS ON (all in wave-1/agent-substrate, already applied there):
+#  1. ate-api-server --authz-bootstrap-owners includes
+#       spiffe://cluster.local/ns/kagent/sa/kagent-controller
+#     (the controller must be a global owner to create atespaces/templates/actors).
+#  2. --preview=PerTemplateSnapshotLocation,GoldenEgressPolicy on ate-api-server, ate-controller
+#     and atelet (Harness snapshotPolicy.location and kagent's golden egress policy).
+#  3. atenet-router --ingress-allowed-spiffe-ids includes the controller's SPIFFE ID.
+#  4. atenet-egress enabled with its egress-mitm-ca-pool Secret (actors reach the controller and
+#     the ai-gateway through it and get their actor JWT injected there).
+#  5. WorkerPool `agents` (opencode-actors) carries the kagent.dev/worker-pool-{name,namespace}
+#     labels; Harness `kagent` references it (shared with opencode, see harness.yaml).
+#
+# Needs from other apps: CNPG operator, agent-substrate (wave-1), agentgateway + vllm-cpu for the
+# model. Namespace kagent is labelled ate.dev/api-access=true (Substrate's NetworkPolicy).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+helmCharts:
+  - name: kagent-crds
+    repo: oci://zot.opnsense.internal/ghcr.io/kagent-dev/kagent/helm
+    version: 1.1.1
+    releaseName: kagent-crds
+    namespace: kagent
+  - name: kagent
+    repo: oci://zot.opnsense.internal/ghcr.io/kagent-dev/kagent/helm
+    version: 1.1.1
+    releaseName: kagent
+    namespace: kagent
+    valuesFile: values.yaml
+
+resources:
+  - namespace.yaml
+  - kagent-postgres.yaml
+  - model-config.yaml
+  - harness.yaml
+  - hello-agent.yaml
+
+patches:
+  # CRDs first, and never pruned/deleted (deleting a CRD deletes every Agent/ModelConfig).
+  - target: {kind: CustomResourceDefinition}
+    patch: |-
+      apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata:
+        name: not-used
+        annotations:
+          argocd.argoproj.io/sync-wave: "-2"
+          argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  # The chart's own custom resources: tolerate a dry-run that races the CRDs.
+  - target: {kind: ModelConfig, name: default-model-config}
+    patch: |-
+      apiVersion: api.kagent.dev/v1alpha3
+      kind: ModelConfig
+      metadata:
+        name: not-used
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
+          argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  - target: {kind: RemoteMCPServer}
+    patch: |-
+      apiVersion: api.kagent.dev/v1alpha3
+      kind: RemoteMCPServer
+      metadata:
+        name: not-used
+        annotations:
+          argocd.argoproj.io/sync-wave: "1"
+          argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
