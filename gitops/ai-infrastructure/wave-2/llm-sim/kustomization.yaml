@@ -1,0 +1,43 @@
+# llm-sim — a routed, simulated LLM: 3 llm-d-inference-sim replicas behind the llm-d router
+# (endpoint picker, EPP) as an InferencePool, published through the shared ai-gateway
+# (wave-1/agentgateway) at http://ai-gateway.agentgateway-system/v1/... . Exercises the whole AI
+# gateway lane (Gateway API + Inference Extension + agentgateway) without a GPU.
+#
+# Needs: wave-0/gateway-api-crds (Gateway, HTTPRoute, InferencePool, llm-d.ai CRDs) and
+# wave-1/agentgateway (controller, Gateway ai-gateway). The InferencePool and HTTPRoute are
+# applied with SkipDryRunOnMissingResource-style tolerance for a sync that races those apps; if
+# it does, re-sync once they are healthy.
+#
+# SOURCING: the router chart comes from the Zot mirror of ghcr.io (OCI). Image references stay
+# upstream (ghcr.io/llm-d/..., multi-arch); zot-image-rewrite sends the pods through Zot.
+# Rendered by the chart: EPP Deployment + Service + ConfigMap + RBAC (the Role/ClusterRole it
+# needs to read pods, the InferencePool and llm-d.ai objects) and the InferencePool llm-sim.
+# Its ClusterRole/Binding are named after release+namespace, so they cannot clash.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: llm
+
+helmCharts:
+  - name: llm-d-router-gateway
+    repo: oci://zot.opnsense.internal/ghcr.io/llm-d/charts
+    version: v1.1.0
+    releaseName: llm-sim
+    namespace: llm
+    valuesFile: values.yaml
+
+resources:
+  - namespace.yaml
+  - llm-sim.yaml
+  - httproute.yaml
+
+patches:
+  # The chart's InferencePool is a CR from the CRDs app; tolerate a sync that races it.
+  - target: {kind: InferencePool}
+    patch: |-
+      apiVersion: inference.networking.k8s.io/v1
+      kind: InferencePool
+      metadata:
+        name: not-used
+        annotations:
+          argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true

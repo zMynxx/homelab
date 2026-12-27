@@ -1,0 +1,136 @@
+---
+# Three replicas of llm-d-inference-sim (a vLLM look-alike: OpenAI API on :8000 plus vLLM
+# Prometheus metrics on /metrics) — the model servers the llm-d router (EPP, from the
+# llm-d-router-gateway chart in kustomization.yaml) schedules across. The InferencePool selects
+# these pods by `app: llm-sim` and targets port 8000; no Service is needed.
+#
+# What the flags buy:
+#   --latency-calculator per-token + prefill-*  TTFT = overhead + uncached prompt tokens x 2ms,
+#                                               so a prefix-cache hit is visibly faster
+#   --inter-token-latency                       decode speed, ~50 tokens/s with jitter
+#   --max-num-seqs / --time-factor-under-load   more than 8 concurrent requests per pod queue
+#                                               (vllm:num_requests_waiting) and run 1.5x slower
+#   --enable-kvcache                            vllm:kv_cache_usage_perc and prefix-cache hit/query
+#                                               counters, which the EPP scorers read. It also
+#                                               publishes KV events over ZMQ (needs POD_IP); nothing
+#                                               subscribes, the default EPP config scores from
+#                                               /metrics only.
+# No --render-url: the in-process simulated tokenizer is used (a dummy model name, no HuggingFace).
+# Responses carry X-Inference-Pod / -Namespace headers (POD_NAME / POD_NAMESPACE), which is how
+# you see which replica the EPP picked.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-sim
+  namespace: llm
+  labels:
+    app: llm-sim
+    app.kubernetes.io/name: llm-sim
+    app.kubernetes.io/part-of: llm-sim
+    app.kubernetes.io/managed-by: argocd
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: llm-sim
+  template:
+    metadata:
+      labels:
+        app: llm-sim
+        app.kubernetes.io/name: llm-sim
+        app.kubernetes.io/part-of: llm-sim
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          # turingpi-4 (node-role=heavy) is already loaded; prefer the other workers.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role
+                    operator: NotIn
+                    values: [heavy]
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: llm-sim
+      containers:
+        - name: llm-sim
+          image: ghcr.io/llm-d/llm-d-inference-sim:v1.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - --model
+            - qwen2.5-0.5b-sim
+            - --port
+            - "8000"
+            - --max-model-len
+            - "4096"
+            - --max-num-seqs
+            - "8"
+            - --latency-calculator
+            - per-token
+            - --prefill-overhead
+            - 50ms
+            - --prefill-time-per-token
+            - 2ms
+            - --prefill-time-std-dev
+            - 5ms
+            - --inter-token-latency
+            - 20ms
+            - --inter-token-latency-std-dev
+            - 5ms
+            - --time-factor-under-load
+            - "1.5"
+            - --enable-kvcache
+            - --kv-cache-size
+            - "1024"
+            - --block-size
+            - "16"
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

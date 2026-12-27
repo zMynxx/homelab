@@ -1,0 +1,44 @@
+# Gateway API + Gateway API Inference Extension CRDs — the single owner of these CRDs for the
+# whole cluster. Neither the Istio charts nor the agentgateway charts may install them
+# (agentgateway-crds only ships agentgateway.dev CRDs; Istio's base chart ships none).
+#
+# VERSIONS (all pinned to release assets, fetched by Argo CD's repo-server over HTTPS from github.com):
+#   Gateway API v1.6.1, standard channel      the version Istio 1.32 is tested against, and inside
+#                                             the 1.5-1.7 range agentgateway v1.8 supports.
+#                                             Includes the safe-upgrades ValidatingAdmissionPolicy
+#                                             (refuses downgrades and experimental-over-standard).
+#   Gateway API Inference Extension v1.6.2    InferencePool (inference.networking.k8s.io/v1) and
+#                                             InferencePoolImport (x-k8s.io/v1alpha1).
+#   llm-d-router v1.1.0                       InferenceObjective + InferenceModelRewrite
+#                                             (llm-d.ai); the llm-d EPP RBAC watches them.
+# To upgrade: bump the URL, read the release notes, and keep Gateway API inside what both Istio
+# and agentgateway support. Never mix standard and experimental channels.
+#
+# Side effect: once the Gateway API CRDs exist, istiod starts reconciling them and auto-creates
+# its own GatewayClasses (istio, istio-remote, istio-waypoint, ...). Harmless: they only matter
+# for Gateways that reference them.
+#
+# APPLY: the Gateway API CRDs are big (httproutes ~242 KB, gateways ~119 KB as JSON); with
+# client-side apply the last-applied-configuration annotation pushes the larger ones against the
+# 262144-byte annotation limit, so every object here is applied server-side. Delete=false /
+# Prune=false protect against an accidental Application delete or prune cascading into every
+# Gateway/HTTPRoute/InferencePool in the cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml
+  - https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.6.2/manifests.yaml
+  - https://github.com/llm-d/llm-d-router/releases/download/v1.1.0/manifests.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: gateway-api-crds
+      app.kubernetes.io/part-of: gateway-api
+      app.kubernetes.io/managed-by: argocd
+    includeSelectors: false
+
+# Added next to the upstream annotations (gateway.networking.k8s.io/bundle-version and channel,
+# which the safe-upgrades policy reads), not instead of them.
+commonAnnotations:
+  argocd.argoproj.io/sync-options: ServerSideApply=true,Prune=false,Delete=false

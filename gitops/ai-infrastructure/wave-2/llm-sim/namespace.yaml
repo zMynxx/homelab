@@ -1,0 +1,21 @@
+---
+# Simulated LLM backend (llm-d-inference-sim) behind the llm-d router (EPP), reached through the
+# shared ai-gateway in agentgateway-system. Non-root, no privileges: cluster default PSA applies.
+# Not enrolled in Istio Ambient (istio/istio#62618). kyverno-policies/istio-ambient.yaml
+# excludes the namespace, but that MutatingPolicy only fires on CREATE and can lose the race
+# against this app on first sync, so the label opts out explicitly.
+# ai.homelab.internal/gateway-access=true is what the ai-gateway listener's allowedRoutes selector
+# matches: without it the HTTPRoute here is rejected.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: llm
+  labels:
+    app.kubernetes.io/name: llm
+    app.kubernetes.io/part-of: llm-sim
+    app.kubernetes.io/managed-by: argocd
+    istio.io/dataplane-mode: none
+    ai.homelab.internal/gateway-access: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Delete=false
