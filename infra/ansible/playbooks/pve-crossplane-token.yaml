@@ -1,0 +1,10 @@
+---
+# Create the PVE user, group, ACL and API token for Crossplane's provider-proxmox-bpg. The token
+# secret lands in a root-only file on pve (see roles/pve_crossplane/defaults); rotate with
+# -e pve_crossplane_rotate=true. Undo with pve-crossplane-revoke.yaml.
+- name: Crossplane API token on Proxmox
+  hosts: proxmox
+  gather_facts: false
+  become: "{{ ansible_user != 'root' }}"
+  roles:
+    - pve_crossplane

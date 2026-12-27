@@ -1,0 +1,16 @@
+---
+# PVE API access for Crossplane's provider-proxmox-bpg
+# (gitops/infrastructure/wave-1/crossplane-proxmox): a dedicated pve-realm user in its own
+# group, and an API token with privsep=0, so the token has exactly the group's permissions.
+pve_crossplane_group: crossplane
+pve_crossplane_user: crossplane@pve
+pve_crossplane_role: Administrator
+pve_crossplane_token_id: provider
+# PVE shows a token's secret only once, at creation. The play writes it here as the JSON the
+# provider expects, root-only, and never logs it, so it stays out of Semaphore's task log.
+# Read it into the SopsSecret for crossplane-system/proxmox-credentials, then delete the file.
+pve_crossplane_credentials_file: /root/crossplane-proxmox-credentials.json
+pve_crossplane_endpoint: "https://proxmox.{{ homelab_domain }}/"
+# An existing token can't be read back. Set to true to replace it with a new one; this
+# invalidates the old token immediately.
+pve_crossplane_rotate: false

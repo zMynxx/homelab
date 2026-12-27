@@ -1,0 +1,123 @@
+---
+- name: Read the groups
+  ansible.builtin.command: pveum group list --output-format json
+  register: pve_crossplane_groups
+  changed_when: false
+  check_mode: false
+
+- name: Create the group {{ pve_crossplane_group }}
+  ansible.builtin.command:
+    argv: [pveum, group, add, "{{ pve_crossplane_group }}", --comment, "Crossplane provider-proxmox-bpg (managed by Ansible)"]
+  changed_when: true
+  when: pve_crossplane_group not in (pve_crossplane_groups.stdout | from_json | map(attribute='groupid') | list)
+
+- name: Read the ACLs
+  ansible.builtin.command: pveum acl list --output-format json
+  register: pve_crossplane_acls
+  changed_when: false
+  check_mode: false
+
+- name: Grant the role on / to the group {{ pve_crossplane_group }}
+  ansible.builtin.command:
+    argv: [pveum, acl, modify, /, --groups, "{{ pve_crossplane_group }}", --roles, "{{ pve_crossplane_role }}"]
+  changed_when: true
+  when: >-
+    pve_crossplane_acls.stdout | from_json
+    | selectattr('path', 'eq', '/') | selectattr('type', 'eq', 'group')
+    | selectattr('ugid', 'eq', pve_crossplane_group) | selectattr('roleid', 'eq', pve_crossplane_role)
+    | list | length == 0
+
+- name: Read the users
+  ansible.builtin.command: pveum user list --output-format json
+  register: pve_crossplane_users
+  changed_when: false
+  check_mode: false
+
+- name: Find the user {{ pve_crossplane_user }}
+  ansible.builtin.set_fact:
+    pve_crossplane_user_entry: "{{ pve_crossplane_users.stdout | from_json | selectattr('userid', 'eq', pve_crossplane_user) | first | default({}) }}"
+
+# No password: the user can't log in to the web UI, only its token authenticates
+- name: Create the user {{ pve_crossplane_user }}
+  ansible.builtin.command:
+    argv:
+      [pveum, user, add, "{{ pve_crossplane_user }}", --groups, "{{ pve_crossplane_group }}", --comment, "Crossplane provider-proxmox-bpg (managed by Ansible)"]
+  changed_when: true
+  when: pve_crossplane_user_entry | length == 0
+
+- name: Add the user to the group {{ pve_crossplane_group }}
+  ansible.builtin.command:
+    argv: [pveum, user, modify, "{{ pve_crossplane_user }}", --groups, "{{ pve_crossplane_group }}", --append, "1"]
+  changed_when: true
+  when:
+    - pve_crossplane_user_entry | length > 0
+    - pve_crossplane_group not in ((_groups is string) | ternary(_groups.split(','), _groups))
+  vars:
+    _groups: "{{ pve_crossplane_user_entry.groups | default('') }}"
+
+- name: Read the tokens of {{ pve_crossplane_user }}
+  ansible.builtin.command:
+    argv: [pveum, user, token, list, "{{ pve_crossplane_user }}", --output-format, json]
+  register: pve_crossplane_tokens
+  changed_when: false
+  check_mode: false
+  when: pve_crossplane_user_entry | length > 0
+
+- name: Check for the token {{ pve_crossplane_token_id }}
+  ansible.builtin.set_fact:
+    pve_crossplane_token_exists: >-
+      {{ pve_crossplane_user_entry | length > 0 and pve_crossplane_token_id in
+         (pve_crossplane_tokens.stdout | from_json | map(attribute='tokenid') | list) }}
+
+- name: Remove the old token for rotation
+  ansible.builtin.command:
+    argv: [pveum, user, token, remove, "{{ pve_crossplane_user }}", "{{ pve_crossplane_token_id }}"]
+  changed_when: true
+  when: pve_crossplane_token_exists | bool and pve_crossplane_rotate | bool
+
+- name: Create the token {{ pve_crossplane_token_id }}
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - user
+      - token
+      - add
+      - "{{ pve_crossplane_user }}"
+      - "{{ pve_crossplane_token_id }}"
+      - --privsep
+      - "0"
+      - --comment
+      - Crossplane provider-proxmox-bpg (managed by Ansible)
+      - --output-format
+      - json
+  register: pve_crossplane_token
+  changed_when: true
+  no_log: true
+  when: not (pve_crossplane_token_exists | bool) or pve_crossplane_rotate | bool
+
+- name: Write the provider credentials to {{ pve_crossplane_credentials_file }}
+  ansible.builtin.copy:
+    dest: "{{ pve_crossplane_credentials_file }}"
+    content: "{{ _credentials | to_nice_json }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: pve_crossplane_token is not skipped
+  vars:
+    _token: "{{ pve_crossplane_token.stdout | from_json }}"
+    _credentials:
+      endpoint: "{{ pve_crossplane_endpoint }}"
+      api_token: "{{ _token['full-tokenid'] }}={{ _token.value }}"
+      insecure: "false"
+
+- name: Next step
+  when: not ansible_check_mode
+  ansible.builtin.debug:
+    msg: >-
+      {{ ('New token ' ~ pve_crossplane_user ~ '!' ~ pve_crossplane_token_id ~ ' written to ' ~
+          pve_crossplane_credentials_file ~ ' on ' ~ inventory_hostname ~ ' (root-only). Put its content in the
+          SopsSecret crossplane-system/proxmox-credentials (key: credentials), then delete the file.')
+         if pve_crossplane_token is not skipped else
+         ('Token ' ~ pve_crossplane_user ~ '!' ~ pve_crossplane_token_id ~ ' already exists; its secret
+          cannot be read back. Re-run with -e pve_crossplane_rotate=true for a new one.') }}
