@@ -6,6 +6,8 @@ This directory will contain all Kubernetes applications managed via ArgoCD in a 
 
 ```
 gitops/
+├── ai-infrastructure/            # AI stack: ApplicationSet apps/ai-infrastructure.yaml syncs
+│                                 # wave-N/<app>; see ai-infrastructure/README.md
 ├── bootstrap/                    # ArgoCD self-management
 │   ├── root.yaml                 # Root app-of-apps (apply once to bootstrap)
 │   └── argocd/
