@@ -6,8 +6,9 @@
 # an oauth2-proxy forward_auth would collide with (same Authorization header).
 #
 # Streaming: GET /api/event is Server-Sent Events and the PTY endpoints are WebSockets (Istio
-# upgrades them by default). `timeout: 0s` disables the route timeout and `retries.attempts: 0`
-# stops Envoy replaying a POST (e.g. a prompt) on a connection reset. opencode sends an SSE
+# upgrades them by default). No `timeout`: an Istio route has none unless set (and the CRD
+# rejects 0s). `retries.attempts: 0` stops Envoy replaying a POST (e.g. a prompt) on a
+# connection reset. opencode sends an SSE
 # `: heartbeat` comment every 15 s, well inside Envoy's stream idle timeout.
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -24,8 +25,7 @@ spec:
   gateways:
     - istio-ingress/main
   http:
-    - timeout: 0s
-      retries:
+    - retries:
         attempts: 0
       route:
         - destination:
