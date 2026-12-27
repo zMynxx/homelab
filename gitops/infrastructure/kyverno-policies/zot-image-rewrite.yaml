@@ -40,7 +40,8 @@ spec:
     - name: upstreams
       expression: >-
         ['docker.io', 'ghcr.io', 'quay.io', 'registry.k8s.io',
-         'docker.dragonflydb.io', 'gcr.io', 'reg.kyverno.io', 'public.ecr.aws']
+         'docker.dragonflydb.io', 'gcr.io', 'reg.kyverno.io', 'public.ecr.aws',
+         'cr.agentgateway.dev']
   mutations:
     - patchType: ApplyConfiguration
       applyConfiguration:
