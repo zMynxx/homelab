@@ -1,0 +1,14 @@
+# The infrastructure ApplicationSet sets no destination namespace, so CreateNamespace=true has
+# nothing to create and every app ships its own Namespace. Enrolled in Istio Ambient by
+# kyverno-policies/istio-ambient.yaml (webhooks work there, as for cnpg-system and cert-manager).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: crossplane-system
+  labels:
+    app.kubernetes.io/name: crossplane
+    app.kubernetes.io/part-of: crossplane
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Delete=false
