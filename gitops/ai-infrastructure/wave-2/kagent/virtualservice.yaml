@@ -1,0 +1,40 @@
+---
+# kagent.opnsense.internal through the Istio ingress gateway. Path from a client:
+#   browser -> Caddy on OPNsense (TLS, per-VLAN DNS, SSO gate: oauth2-proxy + Keycloak groups
+#   kagent-admins / kagent-users, vpn: true for Defguard clients; infra/ansible/vars/routes.yaml)
+#   -> istio-ingress LB 192.168.30.201:80 -> this VirtualService -> kagent-ui:8080.
+#
+# Only the UI is routed. Its nginx proxies /api, /a2a and /mcp to kagent-controller:8083
+# server-side, so the browser never talks to the controller directly and the controller needs
+# no route (do not add one: in auth mode `insecure` the controller trusts an X-User-Id header).
+#
+# Identity: kagent's auth mode is `insecure`. The Caddy gate is the only authentication and kagent
+# sees no user. `trusted-proxy` would need a bearer JWT (Authorization header) that this Caddy +
+# oauth2-proxy setup does not forward, and the UI would then fail every API call.
+#
+# Streaming: /a2a (chat) is Server-Sent Events and /api upgrades to WebSocket (Istio allows
+# upgrades by default). No `timeout`: an Istio route has none unless set (and the CRD rejects
+# 0s). `retries.attempts: 0` stops Envoy replaying a POST (e.g. a chat message) on a connection
+# reset.
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: kagent
+  namespace: kagent
+  labels:
+    app.kubernetes.io/name: kagent
+    app.kubernetes.io/part-of: kagent
+    app.kubernetes.io/managed-by: argocd
+spec:
+  hosts:
+    - kagent.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - retries:
+        attempts: 0
+      route:
+        - destination:
+            host: kagent-ui.kagent.svc.cluster.local
+            port:
+              number: 8080

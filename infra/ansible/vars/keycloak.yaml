@@ -46,13 +46,15 @@ keycloak_clients:
     redirect_uris: [https://grafana.opnsense.internal/login/generic_oauth]
     access_groups: [grafana-users, grafana-admins]
   # Shared oauth2-proxy (LXC 102): forward_auth for argocd and the media UIs (Caddy sso: true)
-  # and the in-cluster UIs (hubble, kiali, linstor). Any of those apps' groups may sign in.
+  # and the in-cluster UIs (hubble, kiali, linstor, kagent, agentgateway). Any of those apps' groups
+  # may sign in. agentgateway-users is not listed: it is reserved and opens no UI.
   - client_id: oauth2-proxy
     name: OAuth2 Proxy
     root_url: https://oauth2proxy.opnsense.internal
     redirect_uris: [https://oauth2proxy.opnsense.internal/oauth2/callback]
     access_groups: [argocd-users, argocd-admins, linstor-admins,
-                    hubble-users, hubble-admins, kiali-users, kiali-admins, media-admins]
+                    hubble-users, hubble-admins, kiali-users, kiali-admins, media-admins,
+                    kagent-users, kagent-admins, agentgateway-admins]
   # Argo CD's Dex OIDC connector (gitops/bootstrap/argocd)
   - client_id: argocd
     name: Argo CD

@@ -58,6 +58,16 @@ identity_groups:
   # Watch + request: may sign in to Jellyfin (LDAP login, roles/jellyfin) and, over the VPN, reach
   # it. media-admins also sign in to Jellyfin, as Jellyfin admins.
   - {name: media-users, members: []}
+  # kagent UI (kagent.<domain>, in-cluster, gitops/ai-infrastructure/wave-2/kagent): kagent has no
+  # login of its own (auth mode insecure), so Caddy sso: true (oauth2-proxy + Keycloak) is the only
+  # gate and either group may open it; no per-role mapping inside kagent.
+  - {name: kagent-users, members: []}
+  - {name: kagent-admins, members: [lior]}
+  # agentgateway admin UI (agentgateway.<domain>, gitops/ai-infrastructure/wave-1/agentgateway):
+  # the UI can read the full gateway config, so only -admins pass the Caddy gate. agentgateway-users
+  # is reserved for future (API) access to the gateway itself and gates nothing yet.
+  - {name: agentgateway-users, members: []}
+  - {name: agentgateway-admins, members: [lior]}
   # OPNsense web GUI (os-openid-connect plugin, vars/opnsense_oidc.yaml): the group names are also the
   # local OPNsense group names the `groups` claim maps to
   - {name: opnsense-users, members: []}

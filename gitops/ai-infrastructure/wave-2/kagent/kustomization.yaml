@@ -24,9 +24,12 @@
 # controller + UI, CNPG cluster kagent-postgres (credentials = the CNPG-generated Secret, none in
 # Git), ModelConfigs default-model-config (chart) and qwen-local (Qwen2.5-0.5B via ai-gateway,
 # no key), the WorkerPool, the Harness `kagent` and the smoke-test Agent hello-agent.
-# EXPOSURE: ClusterIP only; kagent's auth mode is `insecure` and there is no login. Use
-#   kubectl -n kagent port-forward svc/kagent-ui 8080:8080
-# and do not put it behind a Gateway/VirtualService before authentication exists.
+# EXPOSURE: https://kagent.opnsense.internal (virtualservice.yaml): Caddy on OPNsense with SSO
+# (oauth2-proxy + Keycloak, groups kagent-admins / kagent-users) -> Istio ingress -> kagent-ui.
+# kagent's auth mode stays `insecure` (no login of its own, no per-user identity): the Caddy gate is
+# the only authentication, and only the UI is routed (its nginx proxies /api, /a2a, /mcp to the
+# controller). The Services stay ClusterIP; the controller must never get a route of its own.
+# Without the route: kubectl -n kagent port-forward svc/kagent-ui 8080:8080
 #
 # SUBSTRATE SETTINGS THIS APP DEPENDS ON (all in wave-1/agent-substrate, already applied there):
 #  1. ate-api-server --authz-bootstrap-owners includes
@@ -64,6 +67,7 @@ resources:
   - model-config.yaml
   - harness.yaml
   - hello-agent.yaml
+  - virtualservice.yaml
 
 patches:
   # CRDs first, and never pruned/deleted (deleting a CRD deletes every Agent/ModelConfig).

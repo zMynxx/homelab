@@ -18,9 +18,11 @@
 # are wave 1 with SkipDryRunOnMissingResource, so a sync that races the Gateway API CRDs of
 # wave-0 fails on those objects only and the controller keeps running.
 #
-# EXPOSURE: ClusterIP only — in-cluster clients (opencode, Substrate) use
+# EXPOSURE: the data plane is ClusterIP only — in-cluster clients (opencode, Substrate) use
 # http://ai-gateway.agentgateway-system. See ai-gateway.yaml for how, and do not add LAN exposure
-# before the gateway has authentication.
+# before the gateway has authentication. The admin UI is the one exception: it is published at
+# https://agentgateway.opnsense.internal behind Caddy SSO (group agentgateway-admins) through
+# ai-gateway-admin.yaml, whose NetworkPolicy admits port 15000 from the Istio ingress gateway only.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -42,6 +44,7 @@ helmCharts:
 resources:
   - namespace.yaml
   - ai-gateway.yaml
+  - ai-gateway-admin.yaml
   - model-routing.yaml
 
 patches:
