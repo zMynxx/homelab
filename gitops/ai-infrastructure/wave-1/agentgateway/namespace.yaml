@@ -5,6 +5,8 @@
 # MutatingPolicy only fires on CREATE and can lose the race against this app on first sync, so
 # the label opts out explicitly (see also istio/istio#62618). The data plane is plain
 # HTTP/gRPC in-cluster and the gateway is not meshed.
+# ai.homelab.internal/gateway-access=true: the Gateway's listener only admits routes from labelled
+# namespaces, and the cloud-model / models-list routes (llm-cloud.yaml) live in this one.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -14,6 +16,7 @@ metadata:
     app.kubernetes.io/part-of: agentgateway
     app.kubernetes.io/managed-by: argocd
     istio.io/dataplane-mode: none
+    ai.homelab.internal/gateway-access: "true"
   annotations:
     argocd.argoproj.io/sync-wave: "-3"
     argocd.argoproj.io/sync-options: Delete=false

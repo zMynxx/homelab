@@ -72,15 +72,16 @@ ui:
 
 # --- Model: the chart renders ModelConfig `default-model-config` from providers.default (the
 # name is fixed by the chart and the UI refers to it). Point it at the in-cluster AI gateway
-# (wave-1/agentgateway; vllm-cpu serves the model) instead of api.openai.com: no key. The
+# (wave-1/agentgateway; vllm-cpu serves the model) instead of api.openai.com, with the gateway
+# service key `svc-kagent` (SopsSecret kagent-llm-key, kagent-llm-key.sops.yaml). The
 # ModelConfig `qwen-local` in model-config.yaml is the same target under its own name. ---
 providers:
   default: openAI
   openAI:
     provider: OpenAI
     model: qwen2.5-0.5b-instruct
-    apiKeySecretRef: ""
-    apiKeySecretKey: ""
+    apiKeySecretRef: kagent-llm-key
+    apiKeySecretKey: LLM_API_KEY
     config:
       baseUrl: http://ai-gateway.agentgateway-system.svc.cluster.local/v1
       apiFormat: chatCompletions

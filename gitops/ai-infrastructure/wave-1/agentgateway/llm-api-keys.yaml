@@ -1,0 +1,30 @@
+---
+# Virtual keys for the ai-gateway (policy llm-access.yaml): one entry per key holder, SHA-256 hashes
+# only, so this file is safe in Git (the keys are 32 random bytes; a hash of one cannot be
+# reversed). A client sends the raw key as `Authorization: Bearer <key>`.
+#   data key   = free identifier (the user id)
+#   keyHash    = "sha256:" + hex SHA-256 of the raw key, no trailing newline
+#   user_id    = identity for rate limits and later metrics/access logs: the LLDAP username for
+#                people, `svc-<consumer>` for in-cluster consumers (vars/identities.yaml)
+#   groups     = agentgateway-users: local models; agentgateway-cloud: cloud models too
+# Edit with `just ai-key-create <user> <groups>` / `just ai-key-revoke <user>` (they rewrite the
+# entries below, one single-line JSON object per key; keep that layout). Raw keys are printed to a
+# 0600 file once and are not stored anywhere else; service keys also live in SopsSecrets
+# (opencode/opencode-llm-key, kagent/kagent-llm-key).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llm-api-keys
+  namespace: agentgateway-system
+  labels:
+    agentgateway.dev/apikey: "true"
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+data:
+  lior.dux: |
+    {"keyHash":"sha256:e8ea77427244dcad3b52388521e14471d642cfec55c89335106cc3aaf43ea377","metadata":{"user_id":"lior.dux","groups":["agentgateway-users","agentgateway-cloud"]}}
+  svc-opencode: |
+    {"keyHash":"sha256:e0171337457fb1a8b2412b86d25e7615aca8a2c1267aa7f2b9f35791294e7d2e","metadata":{"user_id":"svc-opencode","groups":["agentgateway-users"]}}
+  svc-kagent: |
+    {"keyHash":"sha256:d7f1bb4594984b42da4c911786324a35b1065cd0f7a6b782f95faaef2d4416d4","metadata":{"user_id":"svc-kagent","groups":["agentgateway-users"]}}

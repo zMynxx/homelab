@@ -1,6 +1,6 @@
 # Plan: agentgateway as the team's AI front door
 
-**Status:** approved — phase 1 in progress
+**Status:** approved — phase 1 implemented (`feat/ai-front-door`), awaiting merge and live verification
 **Date:** 2026-12-27
 **Owner:** Lior
 **Scope:** `gitops/ai-infrastructure/wave-1/agentgateway`, Keycloak/LLDAP groups, Caddy route,
@@ -100,7 +100,9 @@ Groups: `agentgateway-users` (local models), `agentgateway-cloud` (cloud models,
 
 ## 4. Open questions / unverified
 
-- Field placement of auth + authz + rate limit next to the `model-routing` PreRouting policy.
+- Field placement of auth + authz + rate limit next to the `model-routing` PreRouting policy: implemented as a
+  second, PostRouting policy `llm-access` on the Gateway (phases are independent; CEL and ordering
+  verified with the agentgateway 1.8.1 binary in standalone mode, controller translation to be verified live).
 - Local `rateLimit` `tokens` semantics (docs conflict) — use the global service for token budgets.
 - Claude Code `count_tokens` on a Completions-only custom backend.
 - opencode, Cursor and OpenChamber remote-MCP OAuth support.

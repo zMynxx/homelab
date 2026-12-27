@@ -18,9 +18,16 @@
 # are wave 1 with SkipDryRunOnMissingResource, so a sync that races the Gateway API CRDs of
 # wave-0 fails on those objects only and the controller keeps running.
 #
-# EXPOSURE: the data plane is ClusterIP only — in-cluster clients (opencode, Substrate) use
-# http://ai-gateway.agentgateway-system. See ai-gateway.yaml for how, and do not add LAN exposure
-# before the gateway has authentication. The admin UI is the one exception: it is published at
+# ACCESS: every request to the data plane needs a per-user API key (llm-access.yaml: apiKeyAuthentication
+# with hashes in llm-api-keys.yaml, model access by group, request rate limit per user). Keys:
+# `just ai-key-create <user> <groups>` / `just ai-key-revoke <user>`; in-cluster consumers (opencode,
+# kagent) hold service keys in SopsSecrets. Cloud models (Anthropic, OpenAI; llm-cloud.yaml) are
+# AgentgatewayBackends whose provider keys are SopsSecrets (anthropic-api-key.sops.yaml,
+# openai-api-key.sops.yaml); rotate with
+#   SOPS_AGE_KEY_FILE=key.txt.secret sops set <file> '["spec"]["secretTemplates"][0]["stringData"]["Authorization"]' '"<provider key>"'
+# EXPOSURE: in-cluster clients use http://ai-gateway.agentgateway-system (ClusterIP, see
+# ai-gateway.yaml); people use https://ai.opnsense.internal/v1 (ai-gateway-ingress.yaml: Caddy, LAN +
+# VPN, no SSO, the gateway authenticates). The admin UI is published separately at
 # https://agentgateway.opnsense.internal behind Caddy SSO (group agentgateway-admins) through
 # ai-gateway-admin.yaml, whose NetworkPolicy admits port 15000 from the Istio ingress gateway only.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -45,7 +52,13 @@ resources:
   - namespace.yaml
   - ai-gateway.yaml
   - ai-gateway-admin.yaml
+  - ai-gateway-ingress.yaml
   - model-routing.yaml
+  - llm-access.yaml
+  - llm-api-keys.yaml
+  - llm-cloud.yaml
+  - anthropic-api-key.sops.yaml
+  - openai-api-key.sops.yaml
 
 patches:
   - target: {kind: CustomResourceDefinition}

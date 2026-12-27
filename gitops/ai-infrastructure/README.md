@@ -22,7 +22,8 @@ ai-infrastructure/
 │   ├── agent-substrate/      # Agent Substrate v1.1.0 (ns ate-system) + CNPG substrate-postgres,
 │   │                         # atenet-egress, WorkerPool agents (ns opencode-actors)
 │   └── agentgateway/         # agentgateway v1.8.1 controller + Gateway ai-gateway (ClusterIP :80),
-│                             # model-routing policy, admin UI service
+│                             # model-routing + llm-access policies, API-key ConfigMap, cloud backends,
+│                             # ai.opnsense.internal ingress, admin UI service
 ├── wave-2/
 │   ├── llm-sim/              # ns llm: 3x llm-d-inference-sim + llm-d EPP, model qwen2.5-0.5b-sim
 │   ├── vllm-cpu/             # ns llm: vLLM CPU, Qwen2.5-0.5B-Instruct + llm-d EPP
@@ -39,15 +40,17 @@ for charts; Kyverno `zot-image-rewrite` rewrites pod images, Git keeps upstream 
 
 ```mermaid
 flowchart LR
-  laptop[Laptop LAN / phone VPN] -->|TLS| caddy[Caddy on OPNsense<br/>SSO for kagent / agentgateway]
+  laptop[Laptop LAN / phone VPN] -->|TLS| caddy[Caddy on OPNsense<br/>SSO for kagent / agentgateway admin]
   caddy --> ing[istio-ingress 192.168.30.201]
+  ing -->|ai.opnsense.internal<br/>Bearer key| gw
   ing --> oc[opencode<br/>gVisor]
   ing --> kui[kagent UI]
   ing --> agwadmin[agentgateway admin UI]
-  oc --> gw[ai-gateway<br/>agentgateway-system]
+  oc -->|svc-opencode key| gw[ai-gateway<br/>agentgateway-system]
   kui --> kctl[kagent-controller] -->|mTLS gRPC| api[ate-api-server]
   api --> actor[kagent agent actors<br/>gVisor, WorkerPool agents]
-  actor -->|atenet-egress| gw
+  actor -->|atenet-egress, svc-kagent key| gw
+  gw -->|model = claude-* / gpt-5.5<br/>group agentgateway-cloud| cloud[Anthropic / OpenAI]
   gw -->|model = qwen2.5-0.5b-instruct| p1[InferencePool vllm-qwen] --> vllm[vLLM CPU]
   gw -->|model = qwen2.5-0.5b-sim| p2[InferencePool llm-sim] --> sim[3x simulator]
   p1 -. picks endpoint .-> epp1[EPP vllm-qwen-epp]
@@ -61,10 +64,13 @@ flowchart LR
 | opencode web UI + API | `https://opencode.opnsense.internal` | LAN + VPN; Basic auth user `opencode`, password: `kubectl -n opencode get secret opencode-auth -o jsonpath='{.data.OPENCODE_PASSWORD}' \| base64 -d` |
 | kagent UI | `https://kagent.opnsense.internal` | LAN + VPN; Keycloak SSO, groups `kagent-admins`, `kagent-users` |
 | agentgateway admin UI (read-only) | `https://agentgateway.opnsense.internal` | LAN + VPN; Keycloak SSO, group `agentgateway-admins` |
-| OpenAI-compatible LLM API | `http://ai-gateway.agentgateway-system.svc.cluster.local/v1` | in-cluster only, no auth |
+| Model API (OpenAI-compatible; local + cloud models) | `https://ai.opnsense.internal/v1` | LAN + VPN; `Authorization: Bearer <personal key>` (see [Onboarding a developer](#onboarding-a-developer)), no SSO |
+| Model API, in-cluster | `http://ai-gateway.agentgateway-system.svc.cluster.local/v1` | in-cluster; service key required (opencode: `svc-opencode`, kagent: `svc-kagent`) |
 | kagent A2A | `http://kagent-controller.kagent:8083/agents/<ns>/<agent>` | in-cluster only |
 
-`agentgateway-users` exists but is reserved for future (authenticated) gateway API access.
+Model access is by group, carried in the API key's metadata (not by Keycloak): `agentgateway-users`
+= local models, `agentgateway-cloud` = also the cloud models. Both also get the Defguard VPN rule `ai`.
+`agentgateway-admins` = admin UI.
 
 > **Known gap — [#208](https://github.com/zMynxx/homelab/issues/208):** SSO is enforced only at
 > Caddy. Clients that can reach the Istio ingress `192.168.30.201` directly (all of VLAN 30) can
@@ -77,7 +83,20 @@ flowchart LR
 - **ai-gateway** (agentgateway, own controller, GatewayClass `agentgateway`; Istio's Gateway API
   support is untouched). The `model-routing` AgentgatewayPolicy (PreRouting) copies the request
   body's `model` into `X-Gateway-Base-Model-Name`; each model's HTTPRoute matches that header, so
-  all models share one `/v1` base URL. Unknown model or `GET /v1/models` → 404.
+  all models share one `/v1` base URL. Unknown model → 404; `GET /v1/models` is answered by the
+  gateway itself with a static list of all five models (not filtered by group).
+- **llm-access** (second AgentgatewayPolicy on the Gateway, PostRouting phase): every request needs a
+  per-user API key (`apiKeyAuthentication`, sha256 hashes in the ConfigMap `llm-api-keys`, 401
+  otherwise); a `Require` rule on `X-Gateway-Base-Model-Name` + the key's groups (403); a local
+  request rate limit per `apiKey.user_id` (60/min local models, 20/min cloud models; 429). The header
+  is the one `model-routing` writes before routing, so a client can't reach a backend its group
+  doesn't cover. `model-routing` (PreRouting) and `llm-access` (PostRouting) set disjoint fields in
+  independent phases and don't overwrite each other.
+- **Cloud models** (`llm-cloud.yaml`): AgentgatewayBackends `anthropic` (`claude-sonnet-5-5`,
+  `claude-haiku-5-5`) and `openai` (`gpt-5.5`), routed on the same header; `/v1/chat/completions`
+  only (agentgateway translates it to Anthropic's Messages API). Provider keys are SopsSecrets
+  `anthropic-api-key` / `openai-api-key` (key `Authorization`); API keys of the providers' platforms
+  only, never a personal subscription.
 - **vllm-cpu**: `vllm/vllm-openai-cpu:v0.36.0-arm64`, `Qwen/Qwen2.5-0.5B-Instruct` served as
   `qwen2.5-0.5b-instruct`. `--dtype float32` (RK3588 has no bf16), `--max-model-len 32768`,
   1 GiB KV cache, `--enable-auto-tool-choice --tool-call-parser hermes` (required by coding
@@ -110,7 +129,8 @@ snapshots to SeaweedFS S3 (`ate-snapshots`). atelet and worker pods run only on 
 kagent 1.1.1 reusing the Substrate above (no second install; kagent's fork has an identical API).
 Agents are YAML (`Agent`, `AgentTemplate`, `ModelConfig`, `RemoteMCPServer`, … in
 `api.kagent.dev/v1alpha3`); each runs as a Substrate actor that is suspended when idle.
-ModelConfig `qwen-local` (and the chart's `default-model-config`) point at ai-gateway.
+ModelConfig `qwen-local` (and the chart's `default-model-config`) point at ai-gateway with the service
+key `svc-kagent` (SopsSecret `kagent-llm-key`).
 `hello-agent` is the smoke-test agent. Auth mode is `insecure`: kagent cannot tell users apart
 (see #208 for the follow-up).
 
@@ -119,19 +139,80 @@ ModelConfig `qwen-local` (and the chart's `default-model-config`) point at ai-ga
 opencode 2.6.7 `serve` as a StatefulSet under `runtimeClassName: gvisor`, non-root, read-only
 root filesystem. State on PVCs (`/data`, `/workspace`). Configuration lives in Git:
 
-- `wave-3/opencode/config/opencode.jsonc` → providers, default model, agents, commands, MCP servers
+- `wave-3/opencode/config/opencode.jsonc` → providers (gateway key `svc-opencode` via
+  `{env:OPENCODE_LLM_API_KEY}`, local models only), default model, agents, commands, MCP servers
 - `wave-3/opencode/config/skills/<id>.md` → skills
 
 Merging a change restarts the pod (Reloader). The model `limit` in the config must match vLLM's
 `--max-model-len`. A 0.5B model proves the plumbing; it is not a useful coding model.
 
+## Onboarding a developer
+
+Everyone keeps their own harness; the platform gives them one model endpoint,
+`https://ai.opnsense.internal/v1` (OpenAI-compatible, LAN or Defguard VPN), authenticated by a
+personal API key.
+
+1. **Identity.** Add the person to `infra/ansible/vars/identities.yaml` (`agentgateway-users`,
+   plus `agentgateway-cloud` if they may use the cloud models) so they get the VPN rule `ai` and
+   an LLDAP username.
+2. **Key.** On a machine with the repo: `just ai-key-create <lldap-username> agentgateway-users[,agentgateway-cloud]`.
+   It writes the raw key once to a `0600` file under `$TMPDIR/ai-keys/` (only the path is printed) and
+   adds the hash to `wave-1/agentgateway/llm-api-keys.yaml`. Commit and merge that file (the
+   gateway reloads it without a restart), hand the key over through a password manager, delete the
+   file. Revoke or rotate with `just ai-key-revoke <user>` / `ai-key-create` again.
+3. **Laptop.** Export the key and add a provider to the opencode config (`~/.config/opencode/opencode.jsonc`
+   or a project's `opencode.jsonc`):
+
+   ```sh
+   export AGW_API_KEY=agw_...   # your personal key
+   ```
+
+   ```jsonc
+   {
+     "providers": {
+       "homelab": {
+         "name": "Homelab AI gateway",
+         "package": "@opencode/ai/providers/openai-compatible",
+         "settings": {
+           "baseURL": "https://ai.opnsense.internal/v1",
+           "apiKey": "{env:AGW_API_KEY}"
+         },
+         "models": {
+           "qwen2.5-0.5b-instruct": { "name": "Qwen2.5 0.5B (local)", "limit": { "context": 32768, "output": 4096 } },
+           // cloud models: only with group agentgateway-cloud, otherwise 403
+           "claude-sonnet-5-5": { "name": "Claude Sonnet 5.5" },
+           "claude-haiku-5-5": { "name": "Claude Haiku 5.5" },
+           "gpt-5.5": { "name": "GPT-5.5" }
+         }
+       }
+     }
+   }
+   ```
+
+   Any other OpenAI-compatible harness works the same way: base URL `https://ai.opnsense.internal/v1`,
+   key as bearer token, model name as listed by `GET /v1/models`. The `limit` of a local model must
+   match its server (see opencode above). Anthropic `/v1/messages` (Claude Code) and OpenAI
+   `/v1/responses` (Codex) are not routed yet.
+4. **Limits.** 60 requests/min on local models and 20/min on cloud models per user (HTTP 429 with
+   `Retry-After`); a request to a model outside your groups gets 403, a missing or revoked key 401.
+
 ## Operations
 
 ```sh
-# Smoke test the LLM path from inside the cluster
+# Smoke test the LLM path from inside the cluster (needs a key, e.g. your personal one: $AGW_API_KEY)
 kubectl -n llm run curl --rm -i --restart=Never --image=curlimages/curl:8.11.1 -- \
   curl -s http://ai-gateway.agentgateway-system/v1/chat/completions -H 'content-type: application/json' \
+  -H "Authorization: Bearer $AGW_API_KEY" \
   -d '{"model":"qwen2.5-0.5b-instruct","max_tokens":20,"messages":[{"role":"user","content":"hi"}]}'
+
+# Access matrix against the public endpoint (expect 401 / 200 / 403 / 429)
+curl -s -o /dev/null -w '%{http_code}\n' https://ai.opnsense.internal/v1/chat/completions \
+  -H 'content-type: application/json' -d '{"model":"qwen2.5-0.5b-instruct","messages":[]}'            # 401, no key
+curl -s https://ai.opnsense.internal/v1/models -H "Authorization: Bearer $AGW_API_KEY"                 # model list
+
+# Keys (hashes live in wave-1/agentgateway/llm-api-keys.yaml; commit + merge after each)
+just ai-key-create alice agentgateway-users            # add `,agentgateway-cloud` for cloud models
+just ai-key-revoke alice
 
 # Talk to a kagent agent (A2A v1, insecure auth mode)
 curl -s http://kagent-controller.kagent:8083/agents/kagent/hello-agent \
@@ -165,5 +246,6 @@ kubectl -n agentgateway-system logs deploy/ai-gateway -f
 
 - opencode as a Substrate actor (idle snapshots): needs a template/actor reconciler, a suspend
   driver, an mTLS front proxy for browsers, and proof that Bun survives a gVisor memory snapshot.
-- Cloud providers (Anthropic/OpenAI) on ai-gateway with SOPS-held keys and token rate limits.
-- Authenticated gateway API access (`agentgateway-users`), real kagent auth, and #208.
+- Token budgets per user (global rate-limit service) and usage metrics/access logs with `user_id`
+  (plan `docs/plans/2026-12-27-team-ai-gateway.md`, phase 2); MCP front door (phase 3).
+- Real kagent auth, and #208.

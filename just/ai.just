@@ -24,3 +24,72 @@ substrate-bootstrap:
 	kubectl --context "{{KUBE_CONTEXT}}" -n ate-system get secret actor-id-jwt-pool actor-id-ca-pool actor-id-ca-certs egress-mitm-ca-pool
 	kubectl --context "{{KUBE_CONTEXT}}" -n ate-system get configmap ate-api-authentication
 	kubectl --context "{{KUBE_CONTEXT}}" -n podcertificate-controller-system get secret service-dns-ca-pool pod-identity-ca-pool postgres-ca-pool
+
+AI_KEYS_FILE := HOMELAB_DIR + "/gitops/ai-infrastructure/wave-1/agentgateway/llm-api-keys.yaml"
+
+# Create (or rotate) a user's API key for the AI gateway (https://ai.opnsense.internal/v1). `user` is the LLDAP username (or svc-<consumer> for an in-cluster service), `groups` a comma-separated list of agentgateway-users (local models) and/or agentgateway-cloud (cloud models; keep in line with vars/identities.yaml). Generates a 32-byte random key, writes the raw key ONCE to a 0600 file under $TMPDIR (only the path is printed) and sets the sha256 hash entry in llm-api-keys.yaml. Commit and merge that file; the gateway picks the change up without a restart. Usage: just ai-key-create alice agentgateway-users,agentgateway-cloud
+ai-key-create user groups:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	dir="${TMPDIR:-/tmp}/ai-keys"
+	keyfile="$dir/{{user}}.key"
+	mkdir -p "$dir" && chmod 700 "$dir"
+	[ ! -e "$keyfile" ] || { echo "$keyfile exists: delete it first (it holds an earlier raw key) if you really want to rotate" >&2; exit 1; }
+	umask 077
+	python3 -I - "{{AI_KEYS_FILE}}" "$keyfile" "{{user}}" "{{groups}}" <<'PY'
+	import hashlib, json, os, re, secrets, sys
+	path, keyfile, user, groups = sys.argv[1:5]
+	groups = [g for g in groups.split(",") if g]
+	allowed = ("agentgateway-users", "agentgateway-cloud")
+	if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", user):
+	    sys.exit("invalid user id " + repr(user) + " (LLDAP username: lowercase letters, digits, . _ -)")
+	if not groups or any(g not in allowed for g in groups):
+	    sys.exit("groups must be a comma-separated subset of " + ", ".join(allowed))
+	text = open(path).read()
+	head, sep, body = text.partition("\ndata:\n")
+	if not sep:
+	    sys.exit("no `data:` section in " + path)
+	entries = {}
+	rest = re.sub(r"^  ([A-Za-z0-9._-]+): \|\n    (\{.*\})\n", lambda m: entries.__setitem__(m.group(1), m.group(2)) or "", body, flags=re.M)
+	if rest.strip():
+	    sys.exit("unexpected content in the data section (expected one single-line JSON object per key); fix by hand")
+	key = "agw_" + secrets.token_urlsafe(32)
+	entry = {"keyHash": "sha256:" + hashlib.sha256(key.encode()).hexdigest(), "metadata": {"user_id": user, "groups": groups}}
+	existed = user in entries
+	entries[user] = json.dumps(entry, separators=(",", ":"))
+	fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+	with os.fdopen(fd, "w") as f:
+	    f.write(key)
+	out = head + sep + "".join("  %s: |\n    %s\n" % (k, v) for k, v in entries.items())
+	open(path, "w").write(out)
+	print("%s key for %s (groups: %s)" % ("rotated" if existed else "created", user, ",".join(groups)))
+	PY
+	echo "raw key (shown nowhere else): $keyfile"
+	echo "next: git add {{AI_KEYS_FILE}} && git commit && merge; hand the key over, then delete $keyfile"
+	case "{{user}}" in
+	  svc-opencode) echo "also: SOPS_AGE_KEY_FILE=key.txt.secret sops set gitops/ai-infrastructure/wave-3/opencode/opencode-llm-key.sops.yaml '[\"spec\"][\"secretTemplates\"][0][\"stringData\"][\"OPENCODE_LLM_API_KEY\"]' \"\\\"\$(cat $keyfile)\\\"\"" ;;
+	  svc-kagent) echo "also: SOPS_AGE_KEY_FILE=key.txt.secret sops set gitops/ai-infrastructure/wave-2/kagent/kagent-llm-key.sops.yaml '[\"spec\"][\"secretTemplates\"][0][\"stringData\"][\"LLM_API_KEY\"]' \"\\\"\$(cat $keyfile)\\\"\"" ;;
+	esac
+
+# Revoke a user's API key for the AI gateway: removes the entry from llm-api-keys.yaml. Commit and merge it; the key stops working at the gateway within seconds (401). Also remove the person from the agentgateway-* groups in infra/ansible/vars/identities.yaml. Usage: just ai-key-revoke alice
+ai-key-revoke user:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	python3 -I - "{{AI_KEYS_FILE}}" "{{user}}" <<'PY'
+	import re, sys
+	path, user = sys.argv[1:3]
+	text = open(path).read()
+	head, sep, body = text.partition("\ndata:\n")
+	if not sep:
+	    sys.exit("no `data:` section in " + path)
+	entries = {}
+	rest = re.sub(r"^  ([A-Za-z0-9._-]+): \|\n    (\{.*\})\n", lambda m: entries.__setitem__(m.group(1), m.group(2)) or "", body, flags=re.M)
+	if rest.strip():
+	    sys.exit("unexpected content in the data section (expected one single-line JSON object per key); fix by hand")
+	if user not in entries:
+	    sys.exit("no key for " + repr(user) + " (have: " + ", ".join(entries) + ")")
+	del entries[user]
+	open(path, "w").write(head + sep + "".join("  %s: |\n    %s\n" % (k, v) for k, v in entries.items()))
+	print("revoked " + user)
+	PY
+	echo "next: git add {{AI_KEYS_FILE}} && git commit && merge"

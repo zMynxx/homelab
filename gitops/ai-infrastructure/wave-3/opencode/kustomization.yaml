@@ -21,7 +21,11 @@
 #   one twice.
 #
 # MODELS: provider `vllm` -> the shared ai-gateway (wave-1/agentgateway): qwen2.5-0.5b-instruct (vLLM) and
-# qwen2.5-0.5b-sim (llm-d simulator, for smoke tests).
+# qwen2.5-0.5b-sim (llm-d simulator, for smoke tests). The gateway needs an API key: service key
+# `svc-opencode` (group agentgateway-users: local models only, no cloud models), SopsSecret
+# opencode-llm-key.sops.yaml -> env OPENCODE_LLM_API_KEY -> `{env:...}` in config/opencode.jsonc. Its hash is
+# in wave-1/agentgateway/llm-api-keys.yaml; rotate with `just ai-key-create svc-opencode agentgateway-users`
+# and `sops set` of the new raw key into the SopsSecret (Reloader restarts the pod).
 #
 # A Substrate-actor variant (an opencode per sandboxed actor on Agent Substrate) is being evaluated
 # separately; this app is the always-on, single-instance server.
@@ -34,6 +38,7 @@ resources:
   - namespace.yaml
   - serviceaccount.yaml
   - opencode-auth.sops.yaml
+  - opencode-llm-key.sops.yaml
   - service.yaml
   - statefulset.yaml
   - virtualservice.yaml

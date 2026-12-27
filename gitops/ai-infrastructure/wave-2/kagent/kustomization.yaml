@@ -22,8 +22,8 @@
 #
 # WHAT IS HERE: kagent CRDs (api.kagent.dev/v1alpha3; applied first, Prune/Delete=false),
 # controller + UI, CNPG cluster kagent-postgres (credentials = the CNPG-generated Secret, none in
-# Git), ModelConfigs default-model-config (chart) and qwen-local (Qwen2.5-0.5B via ai-gateway,
-# no key), the WorkerPool, the Harness `kagent` and the smoke-test Agent hello-agent.
+# Git), ModelConfigs default-model-config (chart) and qwen-local (Qwen2.5-0.5B via ai-gateway, with the
+# gateway service key `svc-kagent` from SopsSecret kagent-llm-key.sops.yaml), the WorkerPool, the Harness `kagent` and the smoke-test Agent hello-agent.
 # EXPOSURE: https://kagent.opnsense.internal (virtualservice.yaml): Caddy on OPNsense with SSO
 # (oauth2-proxy + Keycloak, groups kagent-admins / kagent-users) -> Istio ingress -> kagent-ui.
 # kagent's auth mode stays `insecure` (no login of its own, no per-user identity): the Caddy gate is
@@ -64,6 +64,7 @@ helmCharts:
 resources:
   - namespace.yaml
   - kagent-postgres.yaml
+  - kagent-llm-key.sops.yaml
   - model-config.yaml
   - harness.yaml
   - hello-agent.yaml

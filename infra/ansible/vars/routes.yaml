@@ -224,12 +224,22 @@ caddy_routes:
 
   # agentgateway admin UI in the cluster (gitops/ai-infrastructure/wave-1/agentgateway,
   # VirtualService agentgateway.<domain> -> Service ai-gateway-admin:15000). The UI reads the whole
-  # gateway config, so admins only. agentgateway-users is reserved for future access to the
-  # gateway's API and is deliberately not listed here.
+  # gateway config, so admins only. agentgateway-users / -cloud use the model API on `ai` below, not
+  # this UI, and are deliberately not listed here.
   - host: agentgateway
     upstream: 192.168.30.201:80
     sso: true
     sso_groups: [agentgateway-admins]
+    vpn: true
+
+  # The team's model endpoint (https://ai.<domain>/v1): the shared ai-gateway (agentgateway, ns
+  # agentgateway-system, VirtualService ai.<domain> -> Service ai-gateway:80). No SSO: harnesses
+  # send a static bearer key (`just ai-key-create`), and the gateway authenticates and authorizes
+  # every request itself (apiKeyAuthentication, groups agentgateway-users / agentgateway-cloud).
+  # Default networks plus Defguard VPN; vars/defguard_config.yaml rule `ai` gives those groups the
+  # VPN path to Caddy (reverse_proxy streams SSE).
+  - host: ai
+    upstream: 192.168.30.201:80
     vpn: true
 
   # VictoriaMetrics, VictoriaLogs and Tempo in the cluster through the Istio ingress gateway

@@ -1,0 +1,32 @@
+---
+# ai.opnsense.internal: the shared ai-gateway as the team's model endpoint (https://ai.opnsense.internal/v1).
+#   client -> Caddy on OPNsense (TLS, per-VLAN DNS, LAN + Defguard VPN, `vpn: true` and NO sso:
+#   infra/ansible/vars/routes.yaml) -> istio-ingress LB 192.168.30.201:80 -> VirtualService below
+#   -> Service ai-gateway:80 -> the proxy.
+# No SSO cookie in front: harnesses (opencode, Claude Code, Cursor, ...) send a static bearer key,
+# and the gateway authenticates and authorizes every request itself (llm-access.yaml; no key = 401).
+# That also makes the Caddy-only SSO bypass (#208) irrelevant for this host.
+# No `timeout` (an Istio route has none unless set; the CRD rejects 0s): completions stream (SSE)
+# and cloud models can think for minutes. `retries.attempts: 0` so a POST is never replayed.
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: ai
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+spec:
+  hosts:
+    - ai.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - retries:
+        attempts: 0
+      route:
+        - destination:
+            host: ai-gateway.agentgateway-system.svc.cluster.local
+            port:
+              number: 80
