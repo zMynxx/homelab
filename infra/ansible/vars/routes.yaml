@@ -195,6 +195,14 @@ caddy_routes:
     sso: true
     sso_groups: [kiali-users, kiali-admins]
 
+  # Crossview, the read-only Crossplane UI (VirtualService crossview.<domain> in
+  # gitops/infrastructure/wave-1/crossview). It has no login of its own, so SSO is the only gate.
+  - host: crossview
+    upstream: 192.168.30.201:80
+    sso: true
+    sso_groups: [crossview-users, crossview-admins]
+    vpn: true
+
   # LINSTOR GUI (/ui/ on the Piraeus controller, VirtualService linstor.<domain>). The same port
   # is the unauthenticated LINSTOR REST API with full control over volumes: SSO admins only, no VPN.
   - host: linstor
