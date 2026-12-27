@@ -1,0 +1,76 @@
+# Worker pool hosting the opencode actors.
+#
+# ATESPACE vs NAMESPACE: they are unrelated. An atespace is a Substrate API object (created with
+# `kubectl ate create atespace`, not a CRD); only a WorkerPool is a Kubernetes object, and its
+# namespace is just where its worker pods run. Templates reach a pool through `workerSelector`
+# labels ("a pool's namespace and RBAC do not limit which templates can select it", api-guide.md),
+# so any atespace's actors can land here. The upstream demos name both the same by habit.
+# The namespace must exist (ate-controller does not create it); it creates the `ateworker`
+# ServiceAccount, the Deployment and the per-pool NetworkPolicy (ingress: atenet-router only;
+# egress: atenet-egress + DNS) itself.
+#
+# WORKER PODS (workerpool_apply.go): root, not `privileged`, but with added capabilities
+# (NET_ADMIN, SYS_ADMIN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, CHOWN, NET_RAW, SETFCAP, IPC_LOCK),
+# seccomp + AppArmor Unconfined (runsc pivot_root()s and mounts) and a hostPath /var/lib/ate shared
+# with atelet (unix sockets, snapshots), so they need PSA `privileged` (the cluster default,
+# baseline, would reject them) and must run on a node where atelet runs: node-role=heavy.
+# Not enrolled in Istio Ambient: ztunnel redirection would interfere with atunnel's nftables
+# redirect and the router/egress mTLS; the explicit label is needed because kyverno-policies'
+# add-istio-ambient-label would otherwise stamp `ambient` on creation (the namespace is also
+# listed in its exclusions). Registry rewrite to Zot applies to the worker image as usual.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opencode-actors
+  labels:
+    app.kubernetes.io/name: opencode-actors
+    app.kubernetes.io/part-of: agent-substrate
+    app.kubernetes.io/managed-by: argocd
+    istio.io/dataplane-mode: none
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/warn-version: latest
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Delete=false
+---
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: agents
+  namespace: opencode-actors
+  labels:
+    app.kubernetes.io/name: agents
+    app.kubernetes.io/part-of: agent-substrate
+    app.kubernetes.io/managed-by: argocd
+    # Matched by the ActorTemplate's workerSelector.
+    workload: agents
+  annotations:
+    # The CRD is in this app (wave -2), but a fresh cluster's dry-run runs before it exists.
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  replicas: 1
+  workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.1.0
+  # No configRef: follows the class default (gvisor-default).
+  sandboxClasses:
+    - name: gvisor
+  template:
+    # atelet only runs on the heavy node (see kustomization.yaml); the worker talks to it over
+    # hostPath, so the pod has to be there too.
+    nodeSelector:
+      node-role: heavy
+    # Per-worker capacity: what the actors on this worker share (one opencode actor, ~1.5 CPU /
+    # 3Gi). Capacity comes from the limits; the kube-scheduler packs by the requests, so CPU is
+    # requested low. Memory request < limit leaves the worker burstable on a 16Gi node that is
+    # about 22% requested; raise it to 4Gi to make it guaranteed.
+    resources:
+      limits:
+        cpu: "2"
+        memory: 4Gi
+      requests:
+        cpu: 500m
+        memory: 2Gi
