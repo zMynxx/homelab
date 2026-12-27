@@ -1,0 +1,35 @@
+---
+# Model-based routing on the shared ai-gateway: before any HTTPRoute is evaluated (PreRouting),
+# copy the OpenAI request body's `model` into the X-Gateway-Base-Model-Name header. Each LLM
+# backend's HTTPRoute then matches its own model name on that header (see wave-2/llm-sim and
+# wave-2/vllm-cpu), so several InferencePools share one /v1 base URL. This is agentgateway's
+# native content-based routing: no ext-proc Body-Based-Router hop. The header name is the one
+# agentgateway's "multiple inference pools" guide uses. No model->pool map lives here, so adding a
+# backend never touches this file.
+# A request without a JSON body or `model` (e.g. GET /v1/models) is expected to get no header and
+# therefore match no route (404).
+# PreRouting policies must target the Gateway (or a Listener) in its own namespace.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: model-routing
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+  traffic:
+    phase: PreRouting
+    transformation:
+      request:
+        set:
+          - name: X-Gateway-Base-Model-Name
+            value: string(json(request.body).model)

@@ -1,7 +1,8 @@
 # agentgateway (agentgateway.dev) v1.8.1 — the AI gateway: Gateway API data plane with Inference
 # Extension support. This app owns the control plane in agentgateway-system, the agentgateway.dev
 # CRDs and the shared Gateway `ai-gateway`; LLM backends attach with HTTPRoutes from namespaces
-# labelled ai.homelab.internal/gateway-access=true (see wave-2/llm-sim).
+# labelled ai.homelab.internal/gateway-access=true (see wave-2/llm-sim, wave-2/vllm-cpu). Backends
+# share one /v1 base URL and are picked by the request body's `model` (model-routing.yaml).
 #
 # SOURCING: both charts come from the Zot mirror of cr.agentgateway.dev (OCI). Image references
 # stay upstream (cr.agentgateway.dev/controller:v1.8.1, .../agentgateway:v1.8.1, multi-arch);
@@ -41,6 +42,7 @@ helmCharts:
 resources:
   - namespace.yaml
   - ai-gateway.yaml
+  - model-routing.yaml
 
 patches:
   - target: {kind: CustomResourceDefinition}
