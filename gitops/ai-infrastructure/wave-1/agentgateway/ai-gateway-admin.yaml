@@ -1,0 +1,124 @@
+---
+# agentgateway.opnsense.internal: the admin UI (/ui) of the shared proxy `ai-gateway`.
+#   browser -> Caddy on OPNsense (TLS, per-VLAN DNS, SSO gate: oauth2-proxy + Keycloak group
+#   agentgateway-admins, vpn: true; infra/ansible/vars/routes.yaml) -> istio-ingress LB
+#   192.168.30.201:80 -> VirtualService below -> Service ai-gateway-admin:15000 -> proxy pods.
+# The proxy binds its admin listener to 0.0.0.0:15000 (ADMIN_ADDR in ai-gateway.yaml). The
+# controller-generated Service `ai-gateway` only carries the Gateway's data-plane port 80, so the
+# admin port gets a Service of its own. agentgateway-users is reserved for future API access to
+# the gateway and opens nothing here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-gateway-admin
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway-admin
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: ai-gateway
+    app.kubernetes.io/name: ai-gateway
+    gateway.networking.k8s.io/gateway-name: ai-gateway
+  ports:
+    - name: admin
+      port: 15000
+      targetPort: 15000
+      protocol: TCP
+---
+# Port 15000 is reachable only from the Istio ingress gateway pods. The admin API behind it has
+# unauthenticated POST /quitquitquit (shuts the proxy down) and /logging, plus /config_dump and
+# the pprof/trace endpoints, so it must not be open to the rest of the cluster.
+#
+# Selecting the proxy pods flips them to default-deny for ingress, so everything the pods already
+# serve is listed again:
+#   80     data plane (Gateway listener `http`): in-cluster LLM clients (opencode, kagent agents
+#          through Substrate's egress gateway, ...) from anywhere, as before
+#   15020  Prometheus metrics
+#   15021  readiness probe (/healthz/ready); the kubelet is let in by Cilium anyway
+#   15000  admin UI/API: istio-ingress gateway pods only
+# Egress is not restricted (policyTypes: Ingress): the proxy still dials the xDS controller on 9978
+# and the model backends.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-gateway
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+spec:
+  podSelector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: ai-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: 80
+          protocol: TCP
+        - port: 15020
+          protocol: TCP
+        - port: 15021
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-ingress
+          podSelector:
+            matchLabels:
+              istio: ingressgateway
+      ports:
+        - port: 15000
+          protocol: TCP
+---
+# Only the paths the admin UI needs are routed; everything else on the admin listener 404s at the
+# gateway (no default route). Not routed: /quitquitquit, /logging, /debug/* (pprof, trace),
+# /memory. `/` redirects to the UI (the proxy would 301 there itself).
+#   /ui/...        the single-page app and its assets
+#   /api/...       runtime info, config read, logs, costs, budgets (config writes are off: the proxy
+#                  runs with UI_READ_ONLY=true)
+#   /cel           CEL expression evaluation for the UI's playground (also /api/cel)
+#   /config_dump   the proxy's live config as JSON (the UI's "config dump" view)
+# No `timeout` (an Istio route has none unless set, and the CRD rejects 0s): /api/logs/tail streams.
+# `retries.attempts: 0` so a POST is never replayed.
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: agentgateway
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: agentgateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+spec:
+  hosts:
+    - agentgateway.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - match:
+        - uri:
+            exact: /
+      redirect:
+        uri: /ui/
+        redirectCode: 302
+    - match:
+        - uri:
+            prefix: /ui
+        - uri:
+            prefix: /api/
+        - uri:
+            exact: /cel
+        - uri:
+            exact: /config_dump
+      retries:
+        attempts: 0
+      route:
+        - destination:
+            host: ai-gateway-admin.agentgateway-system.svc.cluster.local
+            port:
+              number: 15000

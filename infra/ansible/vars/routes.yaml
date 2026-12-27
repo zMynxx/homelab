@@ -202,6 +202,28 @@ caddy_routes:
     sso: true
     sso_groups: [linstor-admins]
 
+  # kagent UI in the cluster (gitops/ai-infrastructure/wave-2/kagent, VirtualService
+  # kagent.<domain> -> kagent-ui:8080). kagent runs auth mode `insecure` (no login of its own), so
+  # this gate is the only one: kagent-users/-admins both get in, with the same rights inside. The
+  # UI's nginx proxies /api, /a2a and /mcp to the controller server-side, so the controller is not
+  # exposed separately. oauth2-proxy does not hand an identity to kagent (see the VirtualService).
+  # Caddy streams SSE unbuffered.
+  - host: kagent
+    upstream: 192.168.30.201:80
+    sso: true
+    sso_groups: [kagent-admins, kagent-users]
+    vpn: true
+
+  # agentgateway admin UI in the cluster (gitops/ai-infrastructure/wave-1/agentgateway,
+  # VirtualService agentgateway.<domain> -> Service ai-gateway-admin:15000). The UI reads the whole
+  # gateway config, so admins only. agentgateway-users is reserved for future access to the
+  # gateway's API and is deliberately not listed here.
+  - host: agentgateway
+    upstream: 192.168.30.201:80
+    sso: true
+    sso_groups: [agentgateway-admins]
+    vpn: true
+
   # VictoriaMetrics, VictoriaLogs and Tempo in the cluster through the Istio ingress gateway
   # (VirtualServices metrics.<domain> / logs.<domain> / traces.<domain> in gitops/platform).
   # Alloy agents (roles/alloy) push here and the Grafana LXC queries here (traces: Tempo
