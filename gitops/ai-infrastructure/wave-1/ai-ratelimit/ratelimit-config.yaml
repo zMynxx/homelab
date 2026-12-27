@@ -1,0 +1,51 @@
+---
+# Limits of the ai-gateway's global rate limit (envoyproxy/ratelimit config, domain `ai-gateway` =
+# `global.domain` of the policy llm-access). The proxy sends, per request, one descriptor
+# [user_id=<apiKey.user_id>, model_class=<cloud|local>] with `unit: Tokens`, so `requests_per_unit`
+# below is a number of TOKENS per UTC day and per user (a `user_id` entry without `value` is a
+# wildcard: every user gets its own counter).
+#
+#   cloud   200,000 tokens/day/user   Anthropic + OpenAI, the models that cost money
+#   local   2,000,000 tokens/day/user vLLM / llm-sim; NOT ENFORCED YET: agentgateway only counts
+#                                     tokens for LLM-aware backends (AgentgatewayBackend), and the
+#                                     local pools are InferencePools, so no token descriptor is ever
+#                                     sent for them. The entry is here so that it applies the day the
+#                                     local routes become LLM-aware (README, Budgets).
+#
+# A model_class this file does not list (anything but cloud/local) has no limit. A user needs a
+# different budget? Add a `value: <user_id>` entry next to the wildcard, nested the same way:
+#   - key: user_id
+#     value: lior.dux
+#     descriptors:
+#       - key: model_class
+#         value: cloud
+#         rate_limit: {unit: day, requests_per_unit: 1000000}
+# (an entry with a value wins over the wildcard of the same key).
+#
+# The class values must match the constants in llm-access.yaml, and the cloud model list there
+# decides which class a request belongs to.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-ratelimit-config
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-ratelimit
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+data:
+  config.yaml: |
+    domain: ai-gateway
+    descriptors:
+      - key: user_id
+        descriptors:
+          - key: model_class
+            value: cloud
+            rate_limit:
+              unit: day
+              requests_per_unit: 200000
+          - key: model_class
+            value: local
+            rate_limit:
+              unit: day
+              requests_per_unit: 2000000

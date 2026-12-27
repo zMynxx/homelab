@@ -19,17 +19,35 @@
 # `llm.requestModel` because the local pools are InferencePools, not AI backends, so the LLM
 # fields are not populated for them.
 #
-# RATE LIMIT: local (in-memory, per proxy replica; one replica today), per user (`key:
-# apiKey.user_id`), in requests: 60/min for local models, 20/min for cloud models. Request counts
-# do not protect the provider bill; that is what the agentgateway-cloud group is for. Token
-# budgets need the global rate-limit service (plan phase 2). Exceeding -> 429.
+# RATE LIMITS (`rateLimit.conditional`, first matching entry wins; `conditional` cannot be mixed
+# with top-level `local`/`global`, but each entry's policy may carry both):
+#   - local (in-memory, per proxy replica; one replica today), per user (`key: apiKey.user_id`),
+#     in requests: 20/min for cloud models, 60/min for local models (429, Retry-After).
+#   - global (envoyproxy/ratelimit + Dragonfly, wave-1/ai-ratelimit), per user, in TOKENS per UTC day:
+#     the descriptor [user_id, model_class] goes to the service (domain `ai-gateway`), which holds
+#     the budgets (cloud 200,000, local 2,000,000 tokens/day/user, ratelimit-config.yaml). The tokens
+#     of a response are billed after it completed, so the request that crosses the budget succeeds
+#     and the following ones get 429 until 00:00 UTC.
+#   Cloud class = the model list in the first condition (keep it equal to the authorization rule
+#   above and the HTTPRoutes in llm-cloud.yaml); everything else is class local.
+#   FAILURE MODE if the rate-limit service or its Dragonfly is down: cloud is FailClosed (the
+#   requests that cost money get a 500 rather than served without a budget); local is
+#   FailOpen (free CPU inference should not stop because a counter store restarts).
+#   LOCAL TOKEN BUDGET IS NOT ENFORCED YET: the proxy only knows token counts of LLM-aware backends
+#   (AgentgatewayBackend ai: the cloud models). The local pools are InferencePools reached as plain
+#   HTTP backends, so no `Tokens` descriptor is produced for them (verified: their requests carry
+#   protocol=http and no gen_ai_* metrics). The local `global` block below is dormant until the local
+#   routes go through an AgentgatewayBackend with provider.custom.backendRef -> InferencePool
+#   (README, Budgets); until then local models are limited by the 60/min request limit only.
+#   Request counts do not protect the provider bill; the budgets and the agentgateway-cloud group do.
 #
 # WHY THIS DOES NOT COLLIDE WITH model-routing: both policies target the Gateway, but policies
 # merge per field (not deep), and PreRouting and PostRouting are independent execution phases
 # ("`PreRouting` and `PostRouting` rules do not merge together"). model-routing is PreRouting and
 # sets only `transformation`; this policy is PostRouting (the default, `phase` unset) and sets
 # only apiKeyAuthentication, authorization and rateLimit. No field is set by both policies, so
-# neither can overwrite the other, and the PreRouting header is already written when the
+# neither can overwrite the other (nor can ai-gateway-observability.yaml, which sets only
+# `frontend`, a different policy family), and the PreRouting header is already written when the
 # PostRouting rules run. Verify after a change with
 #   kubectl -n agentgateway-system get agentgatewaypolicy   (both ACCEPTED/ATTACHED)
 # and the curl matrix in gitops/ai-infrastructure/README.md. Do not add a `phase` here, and do not
@@ -78,9 +96,41 @@ spec:
                 unit: Minutes
                 burst: 5
                 key: apiKey.user_id
+            global:
+              domain: ai-gateway
+              backendRef:
+                group: ""
+                kind: Service
+                name: ai-ratelimit
+                namespace: agentgateway-system
+                port: 8081
+              failureMode: FailClosed
+              descriptors:
+                - entries:
+                    - name: user_id
+                      expression: apiKey.user_id
+                    - name: model_class
+                      expression: '"cloud"'
+                  unit: Tokens
         - policy:
             local:
               - requests: 60
                 unit: Minutes
                 burst: 20
                 key: apiKey.user_id
+            global:
+              domain: ai-gateway
+              backendRef:
+                group: ""
+                kind: Service
+                name: ai-ratelimit
+                namespace: agentgateway-system
+                port: 8081
+              failureMode: FailOpen
+              descriptors:
+                - entries:
+                    - name: user_id
+                      expression: apiKey.user_id
+                    - name: model_class
+                      expression: '"local"'
+                  unit: Tokens
