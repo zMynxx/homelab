@@ -87,6 +87,12 @@ spec:
                 secretKeyRef:
                   name: opencode-auth
                   key: OPENCODE_PASSWORD
+            # Gateway key `svc-opencode` for the model provider (config/opencode.jsonc, settings.apiKey).
+            - name: OPENCODE_LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-llm-key
+                  key: OPENCODE_LLM_API_KEY
             - name: OPENCODE_CONFIG
               value: /etc/opencode-config/opencode.jsonc
             - name: OPENCODE_DISABLE_AUTOUPDATE

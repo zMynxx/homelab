@@ -1,0 +1,179 @@
+---
+# Cloud models behind the same /v1 base URL as the local pools: Anthropic (claude-sonnet-5-5,
+# claude-haiku-5-5) and OpenAI (gpt-5.5). Only API-key access to the providers' platform APIs
+# (Anthropic Console / OpenAI Platform) sits here, never a personal subscription. The providers'
+# keys are SopsSecrets (anthropic-api-key.sops.yaml, openai-api-key.sops.yaml, key
+# `Authorization`); clients never see them, they hold a gateway key (llm-access.yaml) instead.
+# Who may call these models: group agentgateway-cloud only (llm-access.yaml).
+#
+# Routing is the same as for the local pools: PreRouting `model-routing` copies the request body's
+# `model` into X-Gateway-Base-Model-Name and each rule below matches one model name on it.
+# The backends set no `model` override: the model of the request goes to the provider as is.
+# Only /v1/chat/completions is routed (what opencode and kagent speak); agentgateway translates
+# it to Anthropic's Messages API for the anthropic provider. /v1/messages (Claude Code) and
+# /v1/responses (Codex) are deliberately not routed yet; open them by adding the paths to the
+# `routes` of the backend and a match below.
+#
+# The HTTPRoute lives in agentgateway-system, which therefore carries the
+# ai.homelab.internal/gateway-access=true label (namespace.yaml) like the model namespaces.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: anthropic
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: anthropic
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ai:
+    provider:
+      anthropic: {}
+  policies:
+    auth:
+      secretRef:
+        name: anthropic-api-key
+    ai:
+      routes:
+        "/v1/chat/completions": Completions
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: openai
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: openai
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ai:
+    provider:
+      openai: {}
+  policies:
+    auth:
+      secretRef:
+        name: openai-api-key
+    ai:
+      routes:
+        "/v1/chat/completions": Completions
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: cloud-models
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: cloud-models
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/chat/completions
+          headers:
+            - type: Exact
+              name: X-Gateway-Base-Model-Name
+              value: claude-sonnet-5-5
+        - path:
+            type: PathPrefix
+            value: /v1/chat/completions
+          headers:
+            - type: Exact
+              name: X-Gateway-Base-Model-Name
+              value: claude-haiku-5-5
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: anthropic
+      timeouts:
+        request: 600s
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1/chat/completions
+          headers:
+            - type: Exact
+              name: X-Gateway-Base-Model-Name
+              value: gpt-5.5
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: openai
+      timeouts:
+        request: 600s
+---
+# GET /v1/models, answered by the gateway itself (no backend): a static OpenAI-style list so that
+# harnesses with model discovery (opencode `discovery: {format: openai}`) can list models. The
+# list is NOT filtered by group: callers without agentgateway-cloud see the cloud models too and
+# get a 403 when they use one. Keep it equal to the routes (local: wave-2/llm-sim, wave-2/vllm-cpu;
+# cloud: cloud-models above). The Gateway-wide llm-access policy still applies (key required).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: models-list
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: models-list
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /v1/models
+          method: GET
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: models-list
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: models-list
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: models-list
+  traffic:
+    directResponse:
+      status: 200
+      headers:
+        - name: content-type
+          value: application/json
+      body: >-
+        {"object":"list","data":[
+        {"id":"qwen2.5-0.5b-instruct","object":"model","created":0,"owned_by":"homelab"},
+        {"id":"qwen2.5-0.5b-sim","object":"model","created":0,"owned_by":"homelab"},
+        {"id":"claude-sonnet-5-5","object":"model","created":0,"owned_by":"anthropic"},
+        {"id":"claude-haiku-5-5","object":"model","created":0,"owned_by":"anthropic"},
+        {"id":"gpt-5.5","object":"model","created":0,"owned_by":"openai"}]}

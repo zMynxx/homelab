@@ -3,8 +3,9 @@
 # The agentgateway controller generates a Deployment + Service named after the Gateway
 # (ai-gateway); `service.spec` / `deployment.spec` are strategic-merge overlays on those, and
 # `resources` is the proxy container's. The generated Service defaults to LoadBalancer, so the
-# overlay pins ClusterIP: the gateway is reachable in-cluster only, no LAN VIP, until it has
-# authentication.
+# overlay pins ClusterIP: no LAN VIP. In-cluster clients use the Service directly; people come in
+# through Caddy -> Istio ingress (ai-gateway-ingress.yaml). Every request needs an API key
+# (llm-access.yaml).
 #
 # Admin UI: the proxy serves its admin API and UI (/ui) on 127.0.0.1:15000 by default. `env` binds
 # it to 0.0.0.0 (ADMIN_ADDR) so the Service ai-gateway-admin (ai-gateway-admin.yaml) can reach it,

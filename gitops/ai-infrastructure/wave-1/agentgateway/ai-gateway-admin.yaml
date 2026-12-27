@@ -5,8 +5,8 @@
 #   192.168.30.201:80 -> VirtualService below -> Service ai-gateway-admin:15000 -> proxy pods.
 # The proxy binds its admin listener to 0.0.0.0:15000 (ADMIN_ADDR in ai-gateway.yaml). The
 # controller-generated Service `ai-gateway` only carries the Gateway's data-plane port 80, so the
-# admin port gets a Service of its own. agentgateway-users is reserved for future API access to
-# the gateway and opens nothing here.
+# admin port gets a Service of its own. agentgateway-users / -cloud gate the model API (llm-access.yaml)
+# and open nothing here.
 apiVersion: v1
 kind: Service
 metadata:
@@ -35,7 +35,8 @@ spec:
 # Selecting the proxy pods flips them to default-deny for ingress, so everything the pods already
 # serve is listed again:
 #   80     data plane (Gateway listener `http`): in-cluster LLM clients (opencode, kagent agents
-#          through Substrate's egress gateway, ...) from anywhere, as before
+#          through Substrate's egress gateway, ...) and the Istio ingress gateway (ai.opnsense.internal)
+#          from anywhere; the gateway itself requires an API key (llm-access.yaml)
 #   15020  Prometheus metrics
 #   15021  readiness probe (/healthz/ready); the kubelet is let in by Cilium anyway
 #   15000  admin UI/API: istio-ingress gateway pods only

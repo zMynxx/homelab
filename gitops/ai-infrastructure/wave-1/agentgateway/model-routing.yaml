@@ -6,8 +6,11 @@
 # native content-based routing: no ext-proc Body-Based-Router hop. The header name is the one
 # agentgateway's "multiple inference pools" guide uses. No model->pool map lives here, so adding a
 # backend never touches this file.
-# A request without a JSON body or `model` (e.g. GET /v1/models) is expected to get no header and
-# therefore match no route (404).
+# A request without a JSON body or `model` is expected to get no header and therefore match no
+# route (404), except GET /v1/models, which has its own route (llm-cloud.yaml).
+# This policy only sets `transformation` in the PreRouting phase. Authentication, model authorization
+# and rate limits are the separate PostRouting policy `llm-access` (llm-access.yaml); the phases are
+# independent, see the header there before adding fields to either policy.
 # PreRouting policies must target the Gateway (or a Listener) in its own namespace.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy

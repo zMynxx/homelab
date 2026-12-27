@@ -20,9 +20,15 @@
         // The one place the gateway URL lives. The shared ai-gateway (wave-1/agentgateway) routes
         // /v1/* by model. If vLLM ends up behind a path prefix instead, change this to
         // http://ai-gateway.agentgateway-system.svc.cluster.local/qwen/v1
-        "baseURL": "http://ai-gateway.agentgateway-system.svc.cluster.local/v1"
+        "baseURL": "http://ai-gateway.agentgateway-system.svc.cluster.local/v1",
+        // The gateway authenticates every request. This is the service key `svc-opencode`
+        // (SopsSecret opencode-llm-key -> env OPENCODE_LLM_API_KEY in the StatefulSet); it is in
+        // group agentgateway-users only, so the cloud models (agentgateway-cloud) are not listed
+        // here: they would answer 403.
+        "apiKey": "{env:OPENCODE_LLM_API_KEY}"
       },
-      // No `discovery`: the gateway has no GET /v1/models route, so models are listed here.
+      // No `discovery`: the list below is the local set; the gateway's /v1/models also lists
+      // cloud models this key may not use.
       "models": {
         // limit must match vLLM's --max-model-len (wave-2/vllm-cpu): opencode otherwise assumes a
         // 200k context and asks for 32k output tokens, which vLLM rejects.

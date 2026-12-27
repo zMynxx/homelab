@@ -1,0 +1,86 @@
+---
+# Who may use the shared ai-gateway, and how much: per-user API keys (virtual keys), model access
+# by group, and a request rate limit per user. Applies to the whole Gateway, so every route
+# (local InferencePools, cloud providers, GET /v1/models) needs a key.
+#
+# AUTHENTICATION: `Authorization: Bearer <key>`. The proxy hashes the key (sha256) and looks it up
+# in the ConfigMaps labelled agentgateway.dev/apikey=true (llm-api-keys.yaml, hashes only, in Git;
+# `just ai-key-create` / `ai-key-revoke`). Changes take effect without restarting the proxy. A
+# key's metadata is readable as `apiKey.user_id` (= LLDAP username, or `svc-<consumer>`) and
+# `apiKey.groups` below. No/unknown key -> 401.
+#
+# AUTHORIZATION (one `Require` rule): the model is read from X-Gateway-Base-Model-Name, the
+# header the PreRouting policy `model-routing` writes from the request body and the HTTPRoutes
+# match on. Authorizing on the very header that selects the route means a client can never reach a
+# backend its group does not cover, whatever it puts in the body. Cloud models (the list below,
+# keep it equal to the HTTPRoutes in llm-cloud.yaml) need group agentgateway-cloud; every other
+# model (the local InferencePools) needs agentgateway-users; a request without the header
+# (GET /v1/models) needs either group. Failure -> 403. We use the header instead of
+# `llm.requestModel` because the local pools are InferencePools, not AI backends, so the LLM
+# fields are not populated for them.
+#
+# RATE LIMIT: local (in-memory, per proxy replica; one replica today), per user (`key:
+# apiKey.user_id`), in requests: 60/min for local models, 20/min for cloud models. Request counts
+# do not protect the provider bill; that is what the agentgateway-cloud group is for. Token
+# budgets need the global rate-limit service (plan phase 2). Exceeding -> 429.
+#
+# WHY THIS DOES NOT COLLIDE WITH model-routing: both policies target the Gateway, but policies
+# merge per field (not deep), and PreRouting and PostRouting are independent execution phases
+# ("`PreRouting` and `PostRouting` rules do not merge together"). model-routing is PreRouting and
+# sets only `transformation`; this policy is PostRouting (the default, `phase` unset) and sets
+# only apiKeyAuthentication, authorization and rateLimit. No field is set by both policies, so
+# neither can overwrite the other, and the PreRouting header is already written when the
+# PostRouting rules run. Verify after a change with
+#   kubectl -n agentgateway-system get agentgatewaypolicy   (both ACCEPTED/ATTACHED)
+# and the curl matrix in gitops/ai-infrastructure/README.md. Do not add a `phase` here, and do not
+# add authentication/authorization/rateLimit to model-routing.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: llm-access
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      configMapSelector:
+        matchLabels:
+          agentgateway.dev/apikey: "true"
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - >-
+            !("x-gateway-base-model-name" in request.headers)
+            ? ("agentgateway-users" in apiKey.groups || "agentgateway-cloud" in apiKey.groups)
+            : (request.headers["x-gateway-base-model-name"] in ["claude-sonnet-5-5", "claude-haiku-5-5", "gpt-5.5"]
+              ? "agentgateway-cloud" in apiKey.groups
+              : "agentgateway-users" in apiKey.groups)
+    rateLimit:
+      conditional:
+        - condition: >-
+            "x-gateway-base-model-name" in request.headers
+            && request.headers["x-gateway-base-model-name"] in ["claude-sonnet-5-5", "claude-haiku-5-5", "gpt-5.5"]
+          policy:
+            local:
+              - requests: 20
+                unit: Minutes
+                burst: 5
+                key: apiKey.user_id
+        - policy:
+            local:
+              - requests: 60
+                unit: Minutes
+                burst: 20
+                key: apiKey.user_id
