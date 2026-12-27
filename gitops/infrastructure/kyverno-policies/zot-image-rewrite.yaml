@@ -41,7 +41,7 @@ spec:
       expression: >-
         ['docker.io', 'ghcr.io', 'quay.io', 'registry.k8s.io',
          'docker.dragonflydb.io', 'gcr.io', 'reg.kyverno.io', 'public.ecr.aws',
-         'cr.agentgateway.dev', 'xpkg.crossplane.io']
+         'cr.agentgateway.dev', 'xpkg.crossplane.io', 'xpkg.upbound.io']
   mutations:
     - patchType: ApplyConfiguration
       applyConfiguration:
