@@ -1,0 +1,17 @@
+# Read access for Crossview (gitops/infrastructure/wave-1/crossview) to this provider's API groups.
+# The label aggregates it into the ClusterRole "crossview". Extend the list when the MRAP in
+# provider.yaml activates more kinds.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crossview-proxmox
+  labels:
+    rbac.homelab.internal/aggregate-to-crossview: "true"
+rules:
+  - apiGroups:
+      - proxmoxbpg.crossplane.io
+      - proxmoxbpg.m.crossplane.io
+      - virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io
+      - virtualenvironmentvm.proxmoxbpg.m.crossplane.io
+    resources: ["*"]
+    verbs: [get, list, watch]

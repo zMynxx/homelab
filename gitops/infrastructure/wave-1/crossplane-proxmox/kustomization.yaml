@@ -15,6 +15,7 @@ resources:
   - provider.yaml
   - providerconfig.yaml
   - proxmox-credentials.sops.yaml
+  - crossview-rbac.yaml
   - containers.yaml
   - vms.yaml
 patches:
