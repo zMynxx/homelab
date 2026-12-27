@@ -15,8 +15,9 @@
 #
 # WHAT IS GITOPS HERE: CRDs + RBAC, SandboxConfig gvisor-default (+ its admission policy), the
 # podcertificate-controller, ate-api-server, ate-idp-server, ate-controller, atelet (DaemonSet on
-# node-role=heavy), atenet-router, atenet-egress (envoy dataplane, no credential provider), the
-# ate-system NetworkPolicies, and an `agents` WorkerPool in the opencode-actors namespace
+# node-role=heavy), atenet-router, atenet-egress (envoy dataplane) with the bundled Kubernetes
+# Secrets credential provider (k8s-credential-provider), the ate-system NetworkPolicies, and an
+# `agents` WorkerPool in the opencode-actors namespace
 # (agents-workerpool.yaml); plus what ate-setup would create
 # imperatively: ate-api-server env ConfigMap/Secret (DSNs for the CNPG cluster
 # substrate-postgres, defined in this app), ate-api-config, ate-otel-config, S3 ConfigMap/credentials, and the
@@ -51,13 +52,18 @@
 #     here Reloader does it (annotation set by a patch below).
 #  4. atenet-egress IS included (without it an actor has no network at all: the worker
 #     NetworkPolicy only lets out atenet-egress + DNS). It is the manifest ate-setup renders for
-#     the envoy dataplane with the credential provider disabled
-#     (`--credential-provider='{"enabled":false}'`), see the patches below; ate-api-server keeps
-#     its --default-egress-gateway-address. NOT INCLUDED, deliberately: the credential provider
-#     (k8s-credential-provider: egress credential injection from Kubernetes Secrets, a
-#     cluster-wide Secret reader we have no use for yet; a rule whose effects need an injection is
-#     simply denied), the bundled postgres (replaced by CNPG), the GKE-only
-#     PodMonitoring, microVM SandboxConfig, the CSI/NFS setup, demos.
+#     the envoy dataplane with `--credential-provider='{"name":"k8s.io"}'`, see the patches
+#     below; ate-api-server keeps its --default-egress-gateway-address. The credential provider
+#     (k8s-credential-provider, manifests/egress-credential-injection/) IS included: it resolves
+#     the ate-secret://k8s.io/default/<namespace>/<secret>/<key> URIs of `replaceHeaders` egress
+#     rules (kagent compiles a ModelConfig apiKeySecret into one) so an actor never holds the
+#     key. Its ClusterRole reads Secrets cluster-wide, but only the atespace -> namespace policy
+#     in k8s-credential-provider-namespace-policy.yaml decides what an actor can resolve
+#     (default-deny): today atespace `kagent` -> namespace `kagent`, Secrets labelled
+#     ate.dev/credential-injection=true only. ate-setup creates that ConfigMap empty and only when
+#     absent; Git owns it here. Upstream's NetworkPolicy (only atenet-egress pods reach the
+#     provider's gRPC port) is kept. NOT INCLUDED, deliberately: the bundled postgres (replaced by
+#     CNPG), the GKE-only PodMonitoring, microVM SandboxConfig, the CSI/NFS setup, demos.
 #  5. Preview gates PerTemplateSnapshotLocation and GoldenEgressPolicy are on (--preview on
 #     ate-api-server, ate-controller, atelet), and the kagent controller
 #     (spiffe://cluster.local/ns/kagent/sa/kagent-controller, wave-2/kagent) is a bootstrap owner
@@ -85,6 +91,7 @@ resources:
   - substrate-postgres-networkpolicy.yaml
   - bucket-init-job.yaml
   - agents-workerpool.yaml
+  - k8s-credential-provider-namespace-policy.yaml
   # Upstream, pinned to v1.1.0 (manifests/ate-install/)
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/generated/ate.dev_sandboxconfigs.yaml
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/generated/ate.dev_workerpools.yaml
@@ -99,6 +106,10 @@ resources:
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/atenet-router.yaml
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/atenet-egress.yaml
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/ate-system-networkpolicies.yaml
+  # Upstream, pinned to v1.1.0 (manifests/egress-credential-injection/): the bundled Kubernetes
+  # Secrets credential provider (its namespace-policy.yaml is replaced by the local
+  # k8s-credential-provider-namespace-policy.yaml above)
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/egress-credential-injection/k8s-credential-provider.yaml
 
 # `ko://` placeholders in the manifests -> release images (ate-setup --image-repo/--image-tag).
 # The router's and the egress gateway's `${ENVOY_DATAPLANE_IMAGE}` placeholder is not an image
@@ -125,6 +136,10 @@ images:
     newTag: v1.1.0
   - name: ko://go.ate.dev/substrate/cmd/atenet
     newName: ghcr.io/agent-substrate/substrate/atenet
+    newTag: v1.1.0
+  # ko --base-import-paths names an image by the last element of its import path.
+  - name: ko://go.ate.dev/substrate/cmd/credential-provider/kubernetes-secrets
+    newName: ghcr.io/agent-substrate/substrate/kubernetes-secrets
     newTag: v1.1.0
 
 patches:
@@ -316,10 +331,14 @@ patches:
   # --- atenet-egress: the same envoy image as the router (ate-setup's patchEnvoyDataplaneImage,
   # overlay.go, replaces ${ENVOY_DATAPLANE_IMAGE}). Containers: [0] envoy, [1] ext-proc; the
   # sdsmint sidecar is an init container. Everything else is the manifest as shipped, which is
-  # what ate-setup renders for envoy dataplane + `--credential-provider='{"enabled":false}'`
-  # (the #ATE_EGRESS_INJECT_FLAGS marker is a YAML comment, so it disappears; no
-  # --credential-provider-* args), no --egress-upstream-ca-bundle-configmap (public roots in the
-  # envoy image), no additional ext_proc, no --envoy-concurrency. ---
+  # what ate-setup renders for envoy dataplane + `--credential-provider='{"name":"k8s.io"}'`:
+  # the #ATE_EGRESS_INJECT_FLAGS marker (a YAML comment between --client-cert-sds-uds-path and
+  # --token-exchange-ca-file in the ext-proc args) is replaced by emitEgressInjectFlags
+  # (overlay.go) for the provider k8s.io at its default address
+  # (config.K8sCredentialProviderAddress), server name = the address minus the port. The servicedns
+  # (trust bundle for the provider's serving cert) and podidentity (client cert) volumes the flags
+  # point at are already mounted in ext-proc. No --egress-upstream-ca-bundle-configmap (public
+  # roots in the envoy image), no additional ext_proc, no --envoy-concurrency. ---
   - target: {kind: Deployment, name: atenet-egress}
     patch: |-
       - op: test
@@ -331,3 +350,39 @@ patches:
       - op: test
         path: /spec/template/spec/containers/1/name
         value: ext-proc
+      - op: test
+        path: /spec/template/spec/containers/1/args/11
+        value: --client-cert-sds-uds-path=/var/run/client-cert-sds/sds.sock
+      - op: test
+        path: /spec/template/spec/containers/1/args/12
+        value: --token-exchange-ca-file=/run/token-exchange-ca/ca.crt
+      - op: add
+        path: /spec/template/spec/containers/1/args/12
+        value: --credential-provider-name=k8s.io
+      - op: add
+        path: /spec/template/spec/containers/1/args/13
+        value: --credential-provider-address=k8s-credential-provider.ate-system.svc:50051
+      - op: add
+        path: /spec/template/spec/containers/1/args/14
+        value: --credential-provider-server-name=k8s-credential-provider.ate-system.svc
+      - op: add
+        path: /spec/template/spec/containers/1/args/15
+        value: --credential-provider-ca-file=/run/servicedns.podcert.ate.dev/trust-bundle.pem
+      - op: add
+        path: /spec/template/spec/containers/1/args/16
+        value: --credential-provider-client-cert=/run/podidentity.podcert.ate.dev/credential-bundle.pem
+
+  # --- k8s-credential-provider: pure gRPC + Kubernetes API client, no node dependencies, so it
+  # stays off the heavy node (turingpi-4, which runs atelet and the workers). ---
+  - target: {kind: Deployment, name: k8s-credential-provider}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: k8s-credential-provider
+        namespace: ate-system
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              node-role: standard
