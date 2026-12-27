@@ -6,11 +6,9 @@
 # wildcard: every user gets its own counter).
 #
 #   cloud   200,000 tokens/day/user   Anthropic + OpenAI, the models that cost money
-#   local   2,000,000 tokens/day/user vLLM / llm-sim; NOT ENFORCED YET: agentgateway only counts
-#                                     tokens for LLM-aware backends (AgentgatewayBackend), and the
-#                                     local pools are InferencePools, so no token descriptor is ever
-#                                     sent for them. The entry is here so that it applies the day the
-#                                     local routes become LLM-aware (README, Budgets).
+#   local   2,000,000 tokens/day/user vLLM / llm-sim, counted because each pool's HTTPRoute points at
+#                                     an AgentgatewayBackend (custom provider -> InferencePool); a
+#                                     route straight to an InferencePool is plain HTTP and uncounted.
 #
 # A model_class this file does not list (anything but cloud/local) has no limit. A user needs a
 # different budget? Add a `value: <user_id>` entry next to the wildcard, nested the same way:
