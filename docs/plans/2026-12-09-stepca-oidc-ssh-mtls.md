@@ -1,3 +1,8 @@
+---
+components: [step-ca, tinyca, keycloak, ssh-ca, mtls, istio, pki]
+status: unverified
+updated: 2026-12-16
+---
 # Plan: Keycloak OIDC in step-ca, short-lived SSH certs, and mTLS enforcement
 
 **Status:** draft — awaiting decisions (see §4)

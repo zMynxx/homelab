@@ -1,3 +1,8 @@
+---
+components: [opnsense, ssh]
+status: unverified
+updated: 2026-04-22
+---
 # OPNsense SSH Key-Based Authentication Setup
 
 **Date:** April 22, 2026  

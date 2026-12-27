@@ -1,3 +1,8 @@
+---
+components: [opnsense, vlans, network]
+status: historical
+updated: 2026-09-10
+---
 # VLAN Isolation Test Results
 
 **Test Date**: April 21, 2026 (config), September 7, 2026 (full physical re-validation)

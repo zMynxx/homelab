@@ -1,3 +1,8 @@
+---
+components: [tinyca, step-ca, pki, yubikey, ssh-ca]
+status: unverified
+updated: 2026-12-15
+---
 # TinyCA — step-ca on a Raspberry Pi
 
 The homelab's certificate authority: TLS for every internal service, X.509 and SSH certificates

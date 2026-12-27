@@ -1,9 +1,11 @@
 ---
-name: longhorn-nvme-fix-2026-09-14
-description: Root cause and full fix for Longhorn instability — disk-mount DaemonSet was wiping NVMe on every restart; replaced with Talos UserVolumeConfig
-metadata:
-  type: project
+type: incident
+components: [longhorn, talos, nvme, storage]
+status: historical
+date: 2026-09-14
 ---
+
+> Note: Longhorn was replaced by Piraeus/LINSTOR (2026-12; see CLAUDE.md pitfall #6) and `infra/k8s/` paths moved to `gitops/`. Kept as history; the Talos UserVolumeConfig NVMe lesson may still be relevant.
 
 # Longhorn NVMe Fix — 2026-09-14
 

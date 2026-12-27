@@ -1,3 +1,8 @@
+---
+components: [unifi, switch, vlans, network]
+status: historical
+updated: 2026-11-30
+---
 # UniFi Main Switch & CUDY Removal — Migration
 
 **Status**: Complete — CUDY removed, Ruckus on PoE injector, UniFi is sole switch

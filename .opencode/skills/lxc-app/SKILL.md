@@ -26,7 +26,7 @@ ln -s "$REPO/infra/ansible/collections" "$WT/infra/ansible/collections"
 ```
 - If the branch or worktree already exists, reuse it: check `git worktree list` first.
 - From here on, every read, edit, `just` and `git` command runs in `$WT`. In opencode, you
-  can move the session there with `tools.opencode.session_move({directory: WT})`.
+  can move the session there with `tools.opencode.session.move({directory: WT})`.
 - Leave the main checkout alone. It may have unrelated uncommitted work.
 
 ## 1. Gather inputs (ask the user for anything missing)

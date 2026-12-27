@@ -1,3 +1,8 @@
+---
+components: [cilium, istio, kyverno, cert-manager, talos]
+status: unverified
+updated: 2026-12-25
+---
 # Cilium + Istio Ambient Setup on Talos (Turing Pi 2)
 
 Verified working: Cilium 1.20.6, Istio 1.31.4, Talos v1.15.0, Kubernetes v1.38.0, cert-manager v1.21.1, cert-manager-istio-csr v0.17.0.

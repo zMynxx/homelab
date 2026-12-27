@@ -1,3 +1,8 @@
+---
+components: [opnsense, qfeeds, ids, suricata, firewall]
+status: unverified
+updated: 2026-04-22
+---
 # OPNsense qfeeds and IDS Setup
 
 **Date:** April 22, 2026  

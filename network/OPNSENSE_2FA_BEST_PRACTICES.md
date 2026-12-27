@@ -1,3 +1,8 @@
+---
+components: [opnsense, 2fa, security]
+status: unverified
+updated: 2026-04-22
+---
 # OPNsense 2FA Best Practices
 
 **Last Updated:** April 21, 2026  

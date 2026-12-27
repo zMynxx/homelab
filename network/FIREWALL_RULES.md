@@ -1,3 +1,8 @@
+---
+components: [opnsense, firewall, vlans, qfeeds, tinyca]
+status: unverified
+updated: 2026-04-23
+---
 # Firewall Rules Configuration
 
 **Last Updated**: April 23, 2026  

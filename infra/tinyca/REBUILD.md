@@ -1,3 +1,8 @@
+---
+components: [tinyca, step-ca, pki, yubikey, raspberry-pi]
+status: current
+updated: 2026-12-14
+---
 # TinyCA Rebuild Guide
 
 Complete procedure to rebuild the Step-CA Raspberry Pi from scratch. Covers OS setup, YubiKey

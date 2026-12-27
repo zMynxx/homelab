@@ -1,3 +1,8 @@
+---
+components: [opnsense, network]
+status: unverified
+updated: 2026-08-31
+---
 # Network Infrastructure
 
 OPNsense firewall/router configuration and network automation for the homelab.

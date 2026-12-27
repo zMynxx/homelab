@@ -1,8 +1,8 @@
 ---
-name: feedback-fqdn
-description: Always use full Kubernetes FQDNs in manifests, not short service names
-metadata:
-  type: feedback
+type: feedback
+components: [kubernetes, dns]
+status: current
+date: 2026-09-12
 ---
 
 Always use fully qualified Kubernetes service names (FQDNs) — never bare short names.

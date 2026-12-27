@@ -1,3 +1,8 @@
+---
+components: [opnsense, vlans, network]
+status: historical
+updated: 2026-04-22
+---
 # VLAN Configuration Completion Guide
 
 **Status**: ✅ **COMPLETE** - VLANs operational, firewall rules active, guest network isolated and functional

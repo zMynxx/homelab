@@ -1,64 +1,31 @@
 # GitOps - ArgoCD Managed Applications
 
-This directory will contain all Kubernetes applications managed via ArgoCD in a GitOps fashion.
+This directory contains all Kubernetes applications managed via ArgoCD in a GitOps fashion.
 
 ## Structure
 
 ```
 gitops/
-├── ai-infrastructure/            # AI stack: ApplicationSet apps/ai-infrastructure.yaml syncs
-│                                 # wave-N/<app>; see ai-infrastructure/README.md
 ├── bootstrap/                    # ArgoCD self-management
-│   ├── root.yaml                 # Root app-of-apps (apply once to bootstrap)
-│   └── argocd/
-│       ├── values.yaml           # ArgoCD Helm values (SOPS/age, CMP, Dex, Dragonfly cache)
-│       ├── caddy-local-ca-cm.yaml
-│       ├── dex-tls-cert.yaml
-│       ├── oidc/                 # OIDC secret (SOPS encrypted)
-│       └── policies/             # ArgoCD RBAC AuthorizationPolicies
-├── apps/                         # ArgoCD Application CRDs (app-of-apps; root points here)
-│   ├── repositories.yaml         # ArgoCD repository secrets
-│   ├── argocd-oidc.yaml
-│   ├── argocd-policies.yaml
-│   ├── cilium.yaml
-│   ├── cilium-lb-ipam.yaml
-│   ├── cert-manager.yaml
-│   ├── cert-manager-extras.yaml
-│   ├── cert-manager-istio-csr.yaml
-│   ├── kyverno.yaml
-│   ├── kyverno-policies.yaml
-│   ├── piraeus.yaml
-│   ├── metrics-server.yaml
-│   ├── externaldns.yaml
-│   ├── spegel.yaml
-│   ├── reloader.yaml
-│   ├── cnpg.yaml
-│   ├── dragonfly-operator.yaml
-│   ├── dragonfly-argocd-cache.yaml
-│   ├── istio-ingress.yaml
-│   ├── databases.yaml
-│   ├── otel-collector.yaml
-│   ├── tempo.yaml
-│   ├── victoria-logs.yaml
-│   └── victoria-metrics.yaml
-├── infrastructure/               # Configs for cluster infrastructure components
-│   ├── cilium/                   # CNI + LB IPAM pool
-│   ├── cert-manager/             # cert-manager + istio-csr + step-issuer
-│   ├── kyverno/                  # Kyverno + policies/
-│   ├── piraeus/                  # Piraeus/LINSTOR storage (DRBD)
-│   ├── metrics-server/
-│   ├── externaldns/
-│   ├── spegel/                   # OCI image cache
-│   ├── cnpg/                     # CloudNativePG operator
-│   ├── dragonfly/                # DragonflyDB operator + ArgoCD cache CR
-│   └── istio-ingress/            # Gateway + certificate
-└── platform/                     # Configs for platform/application services
-    ├── observability/
-    │   ├── otel-collector/
-    │   ├── tempo/
-    │   ├── victoria-logs/
-    │   └── victoria-metrics/
-    ├── databases/                # CNPG cluster CRs (Kustomize)
+│   ├── root.yaml                 # Root app-of-apps (apply once; points at gitops/apps)
+│   ├── argocd/                   # values.yaml, kustomization, oidc/ (SOPS), policies/ (RBAC)
+│   ├── dragonfly/                # ArgoCD cache (DragonflyDB CR)
+│   └── dragonfly-operator/
+├── apps/                         # Application / ApplicationSet CRDs (root points here)
+│   ├── bootstrap.yaml, argocd.yaml, repositories.yaml
+│   ├── cilium.yaml, istio.yaml, kyverno-policies.yaml   # single Applications
+│   ├── infrastructure.yaml       # ApplicationSet: infrastructure/wave-N/<app>
+│   ├── platform.yaml             # ApplicationSet: platform/wave-N/<app>
+│   └── ai-infrastructure.yaml    # ApplicationSet: ai-infrastructure/wave-N/<app>
+├── infrastructure/               # Cluster infrastructure
+│   ├── cilium/, istio/, kyverno-policies/
+│   ├── wave-0/                   # cert-manager, cnpg, crossplane, externaldns, istio-ingress, kyverno,
+│   │                             # metrics-server, piraeus, reloader, sops-secrets-operator, spegel
+│   └── wave-1/                   # cert-manager-istio-csr, crossplane-proxmox, crossview, hubble-ui
+├── platform/                     # Platform/application services
+│   ├── wave-0/                   # databases, victoria-metrics
+│   └── wave-1/                   # kiali, otel-collector, seaweedfs, teleport-kube-agent, tempo, victoria-logs
+└── ai-infrastructure/            # AI stack (wave-0..3); see ai-infrastructure/README.md
 ```
 
 ## GitOps Workflow
@@ -168,29 +135,9 @@ sops updatekeys path/to/file.sops.yaml
 | `key.txt.secret` | ❌ No | Private key — never commit |
 | `.sops.yaml` | ✅ Yes | Contains only the public key |
 
-## Cutover: Switching the Live Cluster
+## Cutover (done)
 
-The live ArgoCD root Application still points to `infra/k8s/argocd/apps`. To cut over:
-
-1. **Push this commit to `main`** (both old and new paths must exist in git simultaneously during cutover).
-
-2. **Apply the new root app** imperatively to update the live root Application:
-   ```bash
-   kubectl apply -f gitops/bootstrap/root.yaml
-   ```
-
-3. **Verify ArgoCD syncs from the new path** — the root app should show `gitops/apps` as its source and all child apps should remain healthy.
-
-4. **Remove the old sources** once confirmed stable:
-   ```bash
-   git rm -r infra/k8s/argocd/apps infra/k8s/argocd/oidc infra/k8s/argocd/policies
-   git rm -r infra/k8s/cilium infra/k8s/cert-manager infra/k8s/kyverno infra/k8s/longhorn
-   git rm -r infra/k8s/metrics-server infra/k8s/externaldns infra/k8s/spegel infra/k8s/cnpg
-   git rm -r infra/k8s/dragonfly infra/k8s/istio-ingress infra/k8s/databases
-   git rm -r infra/k8s/observability infra/k8s/kanidm infra/k8s/oauth2-proxy infra/k8s/zot
-   ```
-
-> The ArgoCD Helm Application (`argocd` itself) and its values still live in `infra/k8s/argocd/values.yaml` on the cluster — that file is now mirrored at `gitops/bootstrap/argocd/values.yaml`. Update the ArgoCD Application manifest's `$values` ref accordingly when you manage ArgoCD via GitOps.
+The live root Application points to `gitops/apps` (`gitops/bootstrap/root.yaml`). The pre-migration manifest tree under `infra/` has been removed; ArgoCD's own Helm values live in `gitops/bootstrap/argocd/values.yaml`.
 
 ## Security
 
@@ -203,4 +150,4 @@ The live ArgoCD root Application still points to `infra/k8s/argocd/apps`. To cut
 
 ---
 
-**Status**: Migration complete. Old sources remain under `infra/k8s/` until the live root Application is updated (see Cutover below).
+**Status**: Migration complete.

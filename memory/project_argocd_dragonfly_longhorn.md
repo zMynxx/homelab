@@ -1,9 +1,11 @@
 ---
-name: argocd-dragonfly-longhorn-fixes
-description: ArgoCD self-managed pattern pitfalls, DragonflyDB as Redis replacement, Longhorn engine binary split-namespace on all nodes, istiod cert renewal fix
-metadata:
-  type: project
+type: pitfall
+components: [argocd, dragonfly, longhorn, cnpg, reloader, cilium, istio, cert-manager, talos, kyverno]
+status: current
+date: 2026-09-12
 ---
+
+> Note: Longhorn sections and the `argocd-self` sections are historical — storage is now Piraeus/LINSTOR (see CLAUDE.md pitfall #6) and the `argocd-self` release was consolidated into `argocd`. `infra/k8s/...` paths now live under `gitops/`.
 
 ## ArgoCD self-managed (argocd-self Helm release) pitfalls
 

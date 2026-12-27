@@ -9,123 +9,69 @@ description: "PKI & Certificates — step-ca on Raspberry Pi. Use when working o
 
 ## Architecture
 
-- **Root CA**: Private root CA running [step-ca](https://smallstep.com/docs/step-ca/) (Smallstep) on a dedicated Raspberry Pi.
-- **Purpose**: Issue **every certificate** in the homelab — Kubernetes control plane PKI, kubelet certs, etcd peer/client certs, Istio mesh mTLS, ingress TLS, internal services, device certificates.
-- **Trust model**: The RPi CA is the **single root of trust**. Nothing in this homelab uses self-signed or auto-generated certificates. Every TLS certificate chains to the step-ca root.
+- **Root CA**: `CN=Homelab Root CA` (EC P-384, YubiKey-backed, offline keys) behind [step-ca](https://smallstep.com/docs/step-ca/) (Smallstep) on a dedicated Raspberry Pi 5 (`tinyca`, `192.168.10.37`, VLAN 10). Full reference: `infra/tinyca/README.md`; rebuild: `infra/tinyca/REBUILD.md`.
+- **Purpose**: TLS for internal services (Caddy on OPNsense, cert-manager), the in-cluster `istio-ca` intermediate, X.509 and SSH certificates for people (via Keycloak OIDC), and SSH host certificates.
+- **Trust model**: The Pi CA is the root of trust for internal TLS. It runs outside the cluster so a cluster rebuild never takes the root with it.
+- **Source of truth**: `infra/tinyca/` (scripts, templates, `pki/`), `infra/ansible/roles/{ca_trust,ssh_ca,step_cli,certs_check}`, and `gitops/infrastructure/wave-0/cert-manager/`.
 
-## HARD RULE: All Cluster Certificates From step-ca
+## How the Cluster Gets Its Certificates
 
-**No component generates its own CA or self-signed certificates.** This includes:
+| Certificate | Mechanism |
+|-------------|-----------|
+| Talos / Kubernetes / etcd CAs | Cluster secrets bundle `infra/talos/talsecret.sops.yaml`, applied by topf (`just talos-generate/apply`). Never run `talosctl gen config` against the live cluster. The repo does not record whether these CAs were issued from step-ca; check before assuming. |
+| Ingress / app certs | cert-manager `ClusterIssuer` `step-ca-issuer` (ACME against `https://192.168.10.37:8443/acme/acme/directory`), `gitops/infrastructure/wave-0/cert-manager/step-issuer.yaml` |
+| Istio mesh mTLS | `istio-csr` (`gitops/infrastructure/wave-1/cert-manager-istio-csr/`) signing through the `istio-ca` `ClusterIssuer` (`istio-ca-issuer.yaml`). The `istio-ca` Secret is intermediate material created by hand and is **not in Git**; it must exist before the issuer is Ready (`CLAUDE.md` Bootstrap Order). |
+| Caddy TLS (OPNsense) | ACME against step-ca; routes in `infra/ansible/vars/routes.yaml` |
+| Hosts' trust of the root | `just ansible-certs-trust` (`roles/ca_trust`, pinned fingerprint); health check `just ansible-certs-check` |
+| SSH user/host certs | `just ansible-ssh-ca` (`roles/ssh_ca`); principals from Keycloak `ssh-*` groups |
 
-| Certificate | Default Behavior | Homelab Override |
-|-------------|-----------------|------------------|
-| Kubernetes API server | Talos auto-generates at bootstrap | Provide via `cluster.secrets` in machine config |
-| Kubernetes CA | Talos auto-generates | Pre-generate from step-ca, inject via `secrets.yaml` bundle |
-| etcd CA + peer/client certs | Talos auto-generates | Pre-generate from step-ca, inject via `secrets.yaml` bundle |
-| Front-proxy CA | Talos auto-generates | Pre-generate from step-ca, inject via `secrets.yaml` bundle |
-| Service account signing key | Talos auto-generates | Pre-generate, inject via `secrets.yaml` bundle |
-| Kubelet serving certs | Kubelet self-signs, then cert-approver approves | Approved certs should chain to cluster CA (which is step-ca) |
-| Istio workload certs | Istio citadel auto-generates CA | Plug step-ca root via `cacerts` secret |
-| cert-manager issued certs | Depends on issuer | `ClusterIssuer` points to step-ca ACME |
-| Caddy TLS | Auto from Let's Encrypt or self-signed | step-ca issued certs |
-| Keycloak TLS | Self-signed by default | step-ca issued cert |
-
-### Talos Secrets Bundle
-
-Instead of letting `talosctl gen config` auto-generate PKI material, pre-generate a secrets bundle with CAs issued by step-ca:
-
-```bash
-# 1. Generate intermediates from step-ca for each Kubernetes CA role
-step ca certificate "kubernetes" k8s-ca.crt k8s-ca.key --ca-url https://<rpi-ip>:8443 --not-after=87600h
-step ca certificate "etcd" etcd-ca.crt etcd-ca.key --ca-url https://<rpi-ip>:8443 --not-after=87600h
-step ca certificate "front-proxy" front-proxy-ca.crt front-proxy-ca.key --ca-url https://<rpi-ip>:8443 --not-after=87600h
-
-# 2. Build a Talos secrets bundle (secrets.yaml) with these CAs
-#    This replaces the auto-generated PKI in talosctl gen config
-
-# 3. Generate machine configs using the pre-built secrets
-talosctl gen config <cluster-name> https://192.168.1.100:6443 \
-  --with-secrets secrets.yaml \
-  --config-patch-control-plane @talos/_out/cp.patch.yaml
-```
-
-The `secrets.yaml` bundle structure:
-```yaml
-cluster:
-  id: <cluster-id>
-  secret: <cluster-secret>
-certs:
-  etcd:
-    cert: <etcd-ca-cert-from-step-ca>
-    key: <etcd-ca-key>
-  k8s:
-    cert: <k8s-ca-cert-from-step-ca>
-    key: <k8s-ca-key>
-  k8s-aggregator:
-    cert: <front-proxy-ca-cert-from-step-ca>
-    key: <front-proxy-ca-key>
-  k8s-serviceaccount:
-    key: <sa-signing-key>
-```
-
-### Root CA Trust Distribution
-
-The step-ca root certificate must be trusted by every node. In Talos, inject it via machine config:
-
-```yaml
-machine:
-  files:
-    - content: |
-        -----BEGIN CERTIFICATE-----
-        <step-ca-root-cert-PEM>
-        -----END CERTIFICATE-----
-      permissions: 0644
-      path: /etc/ssl/certs/homelab-root-ca.crt
-      op: create
-  env:
-    SSL_CERT_DIR: /etc/ssl/certs
-```
+Talos nodes do **not** have the Caddy CA in their trust store; image pulls use the Spegel/Zot HTTP mirror
+(`infra/talos/all/10-all-nodes.yaml`).
 
 ### Verification Checklist
 
-When setting up or rotating certificates, verify the full chain:
 ```bash
-# Verify API server cert chains to step-ca root
-talosctl get certificates --nodes 192.168.1.34
-openssl s_client -connect 192.168.1.100:6443 -showcerts 2>/dev/null | openssl x509 -noout -issuer -subject
+# API server cert (VIP) and issuer
+openssl s_client -connect 192.168.30.99:6443 -showcerts 2>/dev/null | openssl x509 -noout -issuer -subject
 
-# Verify etcd certs
-talosctl -n 192.168.1.34 get etcdmembers
+# etcd members (control planes: 192.168.30.110-112)
+talosctl -n 192.168.30.110 get etcdmembers
 
-# Verify kubelet serving certs
+# Kubelet serving cert requests
 kubectl get csr -o wide
 
-# Verify Istio workload certs chain to step-ca
+# cert-manager issuers and certificates
+kubectl get clusterissuers
+kubectl get certificates -A
+
+# Istio workload certs chain to the homelab root
 istioctl proxy-config secret <pod> -n <ns> -o json | jq '.dynamicActiveSecrets[0].secret.tlsCertificate.certificateChain'
+
+# Homelab-wide cert health (read-only)
+just ansible-certs-check
 ```
+
+Verify the talosctl client cert first (`talosctl config info`, see `CLAUDE.md`) before any `talosctl` action.
 
 ## Components
 
 | Component | Role | Location |
 |-----------|------|----------|
-| **step-ca** | ACME + X.509 certificate authority | Raspberry Pi (dedicated, not in cluster) |
-| **cert-manager** | Kubernetes certificate lifecycle | In-cluster (ArgoCD managed) |
-| **Istio CA** | Service mesh mTLS certificates | In-cluster (plugged into step-ca root) |
-| **Keycloak** | SSO / OIDC identity provider | Protectli Vault (alongside OPNsense) |
-| **Caddy** | Internal reverse proxy + TLS termination | Protectli Vault (alongside OPNsense) |
-| **Pangolin** | Public access tunnel (planned) | VPS (future) |
+| **step-ca** | ACME + X.509/SSH certificate authority | Raspberry Pi `tinyca` (`192.168.10.37`, not in cluster) |
+| **cert-manager** | Kubernetes certificate lifecycle | In-cluster (`gitops/infrastructure/wave-0/cert-manager/`) |
+| **istio-csr** | Mesh workload certs via the `istio-ca` ClusterIssuer | In-cluster (`gitops/infrastructure/wave-1/cert-manager-istio-csr/`) |
+| **Keycloak** | SSO / OIDC identity provider (step-ca `keycloak-oidc` provisioner) | LXC 113 on Proxmox (`infra/ansible/roles/keycloak`) |
+| **Caddy** | Internal reverse proxy + TLS termination | OPNsense on the Protectli Vault (`infra/ansible/roles/caddy_route`) |
 
 ## step-ca Configuration
 
-- **Provisioners**: ACME (for cert-manager), JWK (for manual issuance), SSHPOP (optional for SSH certs).
-- **ACME endpoint**: `https://<rpi-ip>:8443/acme/acme/directory`
-- **Root cert distribution**: Root CA certificate must be distributed to:
-  1. Talos machine config (`machine.files[]` or `machine.env`)
-  2. cert-manager `ClusterIssuer` CA bundle
-  3. Istio's `cacerts` secret in `istio-system`
-  4. Any client that needs to verify TLS (browsers, CLI tools)
+- **Provisioners**: `acme` (Caddy, cert-manager), `keycloak-oidc` (people), `admin-jwk` (automation/break-glass), `sshpop` (SSH host cert renewal). Details in `infra/tinyca/README.md`.
+- **ACME endpoint**: `https://192.168.10.37:8443/acme/acme/directory`
+- **Root cert distribution**: `roles/ca_trust` installs the fingerprint-pinned root on Debian/FreeBSD hosts (`just ansible-certs-trust`); cert-manager's `ClusterIssuer` carries the CA bundle (`step-issuer.yaml`); `istio-ca` is an intermediate signed by the root; clients/browsers import the root manually.
 
 ## cert-manager Integration
+
+The real issuer (`gitops/infrastructure/wave-0/cert-manager/step-issuer.yaml`):
 
 ```yaml
 apiVersion: cert-manager.io/v1
@@ -134,7 +80,7 @@ metadata:
   name: step-ca-issuer
 spec:
   acme:
-    server: https://<rpi-ip>:8443/acme/acme/directory
+    server: https://192.168.10.37:8443/acme/acme/directory
     privateKeySecretRef:
       name: step-ca-account-key
     caBundle: <base64-encoded-root-ca-cert>
@@ -144,30 +90,22 @@ spec:
             class: istio
 ```
 
+A second `ClusterIssuer`, `istio-ca` (`istio-ca-issuer.yaml`), is a CA issuer backed by the `istio-ca` intermediate Secret
+(cert-manager namespace, created by hand, not in Git). It signs istiod (via istio-csr), Argo CD Dex and the istio-ingress wildcard.
+
 ## Istio mTLS Integration
 
-Istio must trust the homelab root CA for mesh-wide mTLS:
-
-1. Create a `cacerts` secret in `istio-system` with the root cert + intermediate.
-2. Istio uses this to sign workload certificates.
-3. All pod-to-pod mTLS certificates chain up to the homelab root CA.
-
-```bash
-# Create the Istio CA secret
-kubectl create secret generic cacerts -n istio-system \
-  --from-file=ca-cert.pem=<intermediate-cert> \
-  --from-file=ca-key.pem=<intermediate-key> \
-  --from-file=root-cert.pem=<root-cert> \
-  --from-file=cert-chain.pem=<cert-chain>
-```
+Istio runs in Ambient mode (`gitops/infrastructure/istio/`). Workload certificates are issued by **istio-csr** through the
+`istio-ca` ClusterIssuer, so they chain to the homelab root. There is no `cacerts` Secret in `istio-system`.
+If `istiod-tls` never appears, check that the `istiod` Certificate references a `ClusterIssuer` (`CLAUDE.md` pitfalls #4, #5).
 
 ## Certificate Lifecycle Rules
 
-1. **Never commit private keys to Git** — not even encrypted ones unless using SOPS/SealedSecrets with proper KMS.
+1. **Never commit private keys to Git** — not even encrypted ones unless they are SOPS-encrypted (`*.sops.yaml`).
 2. **Short-lived certs** — default 24h for workload certs, 90 days for ingress certs, 10 years for root CA.
 3. **Auto-renewal** — cert-manager handles renewal. Set `renewBefore` to 2/3 of cert lifetime.
 4. **Root CA rotation** — planned manually. Document the procedure; it affects every trust anchor.
-5. **Wildcard certs** — acceptable for `*.homelab.<domain>` on the ingress gateway. Not for individual services.
+5. **Wildcard certs** — acceptable for `*.opnsense.internal` on the ingress gateway. Not for individual services.
 
 ## Troubleshooting
 
@@ -184,7 +122,7 @@ kubectl describe clusterissuer step-ca-issuer
 openssl verify -CAfile root-ca.crt -untrusted intermediate.crt server.crt
 
 # Check step-ca health
-step ca health --ca-url https://<rpi-ip>:8443
+step ca health --ca-url https://192.168.10.37:8443
 
 # Inspect a certificate
 step certificate inspect <cert.pem>
@@ -200,27 +138,21 @@ step certificate inspect <cert.pem>
 
 ## Keycloak SSO Integration
 
-Keycloak runs on the Protectli Vault (OPNsense box) and provides OIDC/SAML SSO for all homelab services.
+Keycloak (LXC 113, realm `homelab`, federated to LLDAP) is the OIDC provider for the homelab. It is configured by
+`just ansible-keycloak` from `infra/ansible/vars/keycloak.yaml` (clients) and `vars/identities.yaml` (users/groups via LLDAP).
 
 ### Certificate Trust
-- Keycloak's HTTPS endpoint should use a certificate issued by step-ca.
-- Cluster services authenticating via OIDC must trust the homelab root CA to validate Keycloak's TLS cert.
-- Keycloak realm JWKS endpoint must be reachable from within the cluster (via OPNsense firewall rules).
+- Keycloak is reached through Caddy on OPNsense, which presents a step-ca issued certificate.
+- Cluster services authenticating via OIDC (e.g. Argo CD, `gitops/bootstrap/argocd/oidc/`) must trust the homelab root CA to validate that certificate.
+- The Keycloak JWKS endpoint must be reachable from the cluster (OPNsense firewall rules in `infra/ansible/vars/firewall.yaml`).
 
-### Auth Flow (Current — Caddy on Protectli Vault)
+### Auth Flow (apps without native OIDC)
 ```
-Client (LAN) → Caddy (Protectli Vault, step-ca TLS) → Keycloak (OIDC) → upstream service
+Client → Caddy (OPNsense, step-ca TLS) → oauth2-proxy (LXC 102, forward_auth) → Keycloak (OIDC) → upstream
 ```
-- **Internal TLS**: Caddy uses step-ca issued certs for all internal HTTPS.
-- **SSO**: Caddy validates OIDC tokens from Keycloak before proxying to services.
-
-### Auth Flow (Future — with Pangolin on VPS)
-```
-Client (Internet) → Pangolin (VPS) → tunnel → Caddy (Protectli Vault) → Keycloak (OIDC) → upstream
-```
-- Public TLS termination strategy TBD when Pangolin is implemented.
+Apps with native OIDC (zot, Grafana, NetBox, Argo CD, ...) talk to Keycloak directly. For new LXC apps follow the `lxc-app` skill.
 
 ### Rules
-- Keycloak's TLS certificate should be issued by step-ca with a SAN matching its FQDN.
-- OIDC client secrets for services are managed outside Git (Keycloak admin + sealed secrets in cluster).
-- When adding a new service behind SSO: create OIDC client in Keycloak, add `oauth2-proxy` sidecar or use Istio `RequestAuthentication` with Keycloak's JWKS URI.
+- OIDC client secrets live in SOPS files (`infra/ansible/inventory/host_vars/keycloak/secrets.sops.yaml`, `gitops/**/*.sops.yaml`), never plaintext.
+- Adding a service behind SSO: add the client to `vars/keycloak.yaml` and re-run `just ansible-keycloak`; for non-OIDC apps set `sso: true` on the Caddy route in `vars/routes.yaml`.
+- Public/remote access today is Defguard Edge (DMZ); Pangolin on a VPS is only planned (see `infrastructure` skill).

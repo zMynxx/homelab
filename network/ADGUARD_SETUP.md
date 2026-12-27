@@ -1,3 +1,8 @@
+---
+components: [adguard, dns, unbound, opnsense]
+status: current
+updated: 2026-12-13
+---
 # AdGuard Home Setup
 
 AdGuard Home v1.0.0 running as an OPNsense plugin, **managed by Ansible**:

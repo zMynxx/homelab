@@ -1,3 +1,8 @@
+---
+components: [tinyca, yubikey, piv, pki]
+status: unverified
+updated: 2026-04-23
+---
 # YubiKey Setup & PIV Slot Management
 
 Procedures for checking the current YubiKey state and (re)initializing PIV slots for TinyCA.

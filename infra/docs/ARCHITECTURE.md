@@ -1,3 +1,8 @@
+---
+components: [architecture, talos, cilium, istio, argocd, piraeus, pki, terraform]
+status: unverified
+updated: 2026-12-24
+---
 # Homelab Architecture v2.0 — Design Document
 
 **Status**: Design Complete, Implementation Pending  

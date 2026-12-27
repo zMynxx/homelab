@@ -1,3 +1,8 @@
+---
+components: [talos, turingpi, talhelper, bootstrap]
+status: historical
+updated: 2026-08-31
+---
 # Talos Cluster Bootstrap — TuringPi 2 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

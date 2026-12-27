@@ -1,3 +1,8 @@
+---
+components: [ai-infrastructure, agentgateway, keycloak, kagent, vllm]
+status: unverified
+updated: 2026-12-27
+---
 # Plan: agentgateway as the team's AI front door
 
 **Status:** approved — phase 1 implemented (`feat/ai-front-door`), awaiting merge and live verification

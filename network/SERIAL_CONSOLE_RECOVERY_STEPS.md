@@ -1,3 +1,8 @@
+---
+components: [opnsense, recovery, serial-console]
+status: historical
+updated: 2026-04-22
+---
 # OPNsense Serial Console Recovery - Step by Step
 
 **Serial Device:** `/dev/cu.usbserial-FTM0J3ER`  

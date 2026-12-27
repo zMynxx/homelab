@@ -1,3 +1,8 @@
+---
+components: [opnsense, vlans, network]
+status: historical
+updated: 2026-04-22
+---
 # VLAN Implementation Summary
 
 **Date Completed**: April 21, 2026  

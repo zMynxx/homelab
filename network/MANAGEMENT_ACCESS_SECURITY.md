@@ -1,3 +1,8 @@
+---
+components: [opnsense, firewall, vlans, management]
+status: unverified
+updated: 2026-11-30
+---
 # Management Interface Access Security
 
 **Last Updated**: April 21, 2026  

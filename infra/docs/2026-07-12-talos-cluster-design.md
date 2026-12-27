@@ -1,3 +1,8 @@
+---
+components: [talos, turingpi, talhelper, bootstrap]
+status: historical
+updated: 2026-08-31
+---
 # Talos Cluster Design — TuringPi 2
 
 **Date:** 2026-07-12

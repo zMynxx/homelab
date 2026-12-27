@@ -1,3 +1,8 @@
+---
+components: [talos, cilium, istio, kyverno, spegel, zot, longhorn]
+status: historical
+updated: 2026-12-25
+---
 # Talos + Cilium + Istio Ambient Setup - Complete Documentation
 
 ## Cluster Overview

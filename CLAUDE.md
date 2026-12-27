@@ -5,7 +5,7 @@ Declarative homelab on TuringPi 2 (3x RK1 ARM64). Talos Linux cluster, Cilium CN
 
 ## Key Commands
 ```bash
-just talos-cilium         # Install/upgrade Cilium (reads infra/k8s/cilium/values.yaml)
+just talos-cilium         # Install/upgrade Cilium (reads gitops/infrastructure/cilium/values.yaml)
 just talos-kyverno        # Install Kyverno + baseline policies
 just talos-generate       # Render + validate Talos machine configs with topf into infra/talos/output (gitignored, plaintext secrets)
 just talos-diff           # Show what talos-apply would change on the running nodes (read-only)
@@ -99,7 +99,7 @@ All policies in `gitops/infrastructure/kyverno-policies/` are `policies.kyverno.
 - Nodes reach zot through the Talos mirror for `zot.opnsense.internal` (Spegel, then `http://192.168.30.63:5000`); Argo CD's
   repo-server pulls Helm charts as `oci://zot.opnsense.internal/<registry>/<path>` through Caddy (it trusts Caddy's local CA).
 - New upstream registry → add it to `zot_sync_upstreams` (Ansible) **and** the `upstreams` list in `zot-image-rewrite.yaml`.
-- Spegel needs `discard_unpacked_layers = false` (`infra/talos/patches/spegel-containerd.yaml`); otherwise pulls fail with `BLOB_UNKNOWN`.
+- Spegel needs `discard_unpacked_layers = false` (`infra/talos/all/20-spegel-containerd.yaml`); otherwise pulls fail with `BLOB_UNKNOWN`.
 
 ### 2. Cilium kubeProxyReplacement must be true
 Talos disables kube-proxy via `cluster.proxy.disabled: true`. If Cilium also has `kubeProxyReplacement: false`, nothing handles service routing. Must be `true`.
@@ -142,7 +142,7 @@ See `infra/docs/CILIUM_ISTIO_AMBIENT_SETUP.md` for detailed setup guide and trou
 
 ### 6. Piraeus/LINSTOR storage on Talos (replaced Longhorn, 2026-12)
 Piraeus Operator v2.12.1 (`gitops/infrastructure/wave-0/piraeus/`, namespace `piraeus-datastore`) provides replicated DRBD storage on the RK1 workers. StorageClass `piraeus` (default): 2 replicas + diskless tie-breaker, `WaitForFirstConsumer`.
-- **Disk**: `/dev/nvme0n1` is a raw partition via a Talos `RawVolumeConfig` named `piraeus` (partlabel `r-piraeus`, see `infra/talos/patches/nvme-storage.yaml`). LINSTOR pool `thinpool` is LVM_THIN on it. No filesystem, no kubelet `extraMounts`.
+- **Disk**: `/dev/nvme0n1` is a raw partition via a Talos `RawVolumeConfig` named `piraeus` (partlabel `r-piraeus`, see `infra/talos/class/rk1/10-nvme-storage.yaml`). LINSTOR pool `thinpool` is LVM_THIN on it. No filesystem, no kubelet `extraMounts`.
 - **Talos**: RK1 Image Factory schematic needs the `siderolabs/drbd` extension, plus kernel modules `drbd` (`usermode_helper=disabled`), `drbd_transport_tcp`, `dm_thin_pool`, `dm_snapshot`. Changing extensions requires a Talos upgrade to the new installer image.
 - **Satellite**: the Talos override `LinstorSatelliteConfiguration` `talos-loader-override` drops the `drbd-module-loader` (Talos loads the modules) and `drbd-shutdown-guard`.
 - **Drain before reboot/upgrade**: without the shutdown guard, an unclean reboot can cause DRBD split-brain or XFS problems (piraeus-operator #860). Always `kubectl drain` first, and check `linstor resource list` before moving to the next node.

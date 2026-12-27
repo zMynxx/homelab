@@ -1,3 +1,8 @@
+---
+components: [opnsense, 2fa, recovery]
+status: historical
+updated: 2026-04-22
+---
 # OPNsense 2FA Authentication Lockout - Recovery Documentation
 
 **Date:** April 21, 2026  
