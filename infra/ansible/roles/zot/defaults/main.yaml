@@ -50,3 +50,4 @@ zot_sync_upstreams:
   - https://gcr.io
   - https://reg.kyverno.io
   - https://public.ecr.aws
+  - https://cr.agentgateway.dev
