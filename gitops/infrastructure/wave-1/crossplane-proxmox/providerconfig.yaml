@@ -3,8 +3,8 @@
 #    "insecure": "false"}
 # The endpoint goes through Caddy, which serves the API without SSO in front. Its certificate
 # comes from the Homelab Root CA, which the provider trusts (see provider.yaml).
-# Not created yet: it will be a SopsSecret with a dedicated PVE API token. Until then the
-# provider runs, but every managed resource reports a connect error and stays not Ready.
+# It comes from proxmox-credentials.sops.yaml (SopsSecret). The token belongs to crossplane@pve
+# and is created, rotated and revoked by playbooks/pve-crossplane-{token,revoke}.yaml.
 apiVersion: proxmoxbpg.m.crossplane.io/v1beta1
 kind: ClusterProviderConfig
 metadata:
