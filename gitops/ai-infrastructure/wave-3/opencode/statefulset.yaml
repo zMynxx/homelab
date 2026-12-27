@@ -1,0 +1,186 @@
+---
+# opencode 2.6.7 headless server: `opencode serve` = web UI + HTTP API on :4096, HTTP Basic auth
+# (user `opencode`, password from OPENCODE_PASSWORD, Secret opencode-auth).
+#
+# Sandbox: runtimeClassName gvisor (runsc exists on the RK1 workers only, the tainted control
+# planes cannot take it). Everything the agent executes (bash tool, git, language servers) runs
+# inside that sandbox. The image has no USER (root), so the pod pins uid/gid 1000: non-root with a
+# read-only root filesystem was verified locally (docker, same flags) and satisfies
+# require-non-root, so no Kyverno exemption is needed.
+#
+# Writable paths (everything else is read-only):
+#   /data        PVC `data`, XDG_DATA_HOME: opencode.db (sessions), logs, credentials, cloned repos.
+#                Mounted at /data, not under HOME: a nested mountpoint inside the HOME emptyDir is
+#                created root-owned by the runtime and opencode then cannot create ~/.local/state.
+#   /workspace   PVC `workspace`, the working directory: clone repos and run agents here.
+#   /home/opencode  emptyDir (HOME: ~/.cache, ~/.local/state, ~/.config, e.g. a git identity):
+#                   lost on restart, put anything long-lived under /workspace or /data.
+#   /tmp         emptyDir.
+# Config is read-only from ConfigMaps (config/ in this directory, see kustomization.yaml).
+#
+# Probes: the only unauthenticated path is the static UI (`GET /` -> 200). Every API route,
+# including /api/info, answers 401 without Basic auth, and the SPA fallback returns 200 for any
+# other path (/health is NOT a health endpoint). httpGet / proves the HTTP listener is up; a
+# kubelet probe cannot send the password from a Secret, so the API/DB is not probed.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: opencode
+  namespace: opencode
+  labels:
+    app: opencode
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/part-of: opencode
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    # Restart on changes to the opencode-config / opencode-skills ConfigMaps or opencode-auth.
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  serviceName: opencode
+  selector:
+    matchLabels:
+      app: opencode
+  template:
+    metadata:
+      labels:
+        app: opencode
+        app.kubernetes.io/name: opencode
+        app.kubernetes.io/part-of: opencode
+    spec:
+      serviceAccountName: opencode
+      automountServiceAccountToken: false
+      runtimeClassName: gvisor
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          # turingpi-4 (node-role=heavy) is already loaded; prefer the other workers.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role
+                    operator: NotIn
+                    values: [heavy]
+      containers:
+        - name: opencode
+          image: ghcr.io/anomalyco/opencode:2.6.7
+          imagePullPolicy: IfNotPresent
+          # ENTRYPOINT is `opencode`.
+          args:
+            - serve
+            - --hostname
+            - 0.0.0.0
+            - --port
+            - "4096"
+          workingDir: /workspace
+          env:
+            - name: OPENCODE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-auth
+                  key: OPENCODE_PASSWORD
+            - name: OPENCODE_CONFIG
+              value: /etc/opencode-config/opencode.jsonc
+            - name: OPENCODE_DISABLE_AUTOUPDATE
+              value: "true"
+            - name: HOME
+              value: /home/opencode
+            - name: XDG_DATA_HOME
+              value: /data
+          ports:
+            - name: http
+              containerPort: 4096
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # ~250Mi RSS idle (docker, arm64); sessions that run builds or language servers need headroom.
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: workspace
+              mountPath: /workspace
+            - name: home
+              mountPath: /home/opencode
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /etc/opencode-config
+              readOnly: true
+            - name: skills
+              mountPath: /etc/opencode-skills
+              readOnly: true
+      volumes:
+        - name: home
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: config
+          configMap:
+            name: opencode-config
+        - name: skills
+          configMap:
+            name: opencode-skills
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: opencode
+          app.kubernetes.io/part-of: opencode
+          app.kubernetes.io/managed-by: argocd
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: piraeus
+        resources:
+          requests:
+            storage: 5Gi
+    - metadata:
+        name: workspace
+        labels:
+          app.kubernetes.io/name: opencode
+          app.kubernetes.io/part-of: opencode
+          app.kubernetes.io/managed-by: argocd
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: piraeus
+        resources:
+          requests:
+            storage: 10Gi

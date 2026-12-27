@@ -1,0 +1,22 @@
+---
+# Headless opencode server (web UI + API), see kustomization.yaml. Non-root, no capabilities,
+# runs in a gVisor sandbox: the cluster default PSA (baseline enforce) applies.
+# Not enrolled in Istio Ambient, like the rest of the AI lane (agentgateway-system, llm): the pod
+# runs under gVisor, whose own network stack is not known to cooperate with ztunnel's in-pod
+# redirection, and nothing here needs mesh mTLS (the Istio ingress gateway reaches it over plain
+# HTTP, it reaches the non-mesh ai-gateway over plain HTTP). kyverno-policies/istio-ambient.yaml
+# excludes the namespace, but that MutatingPolicy only fires on CREATE and can lose the race
+# against this app on first sync, so the label opts out explicitly.
+# Flip to `ambient` (and drop the exclusion) only after testing ztunnel with a gVisor pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opencode
+  labels:
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/part-of: opencode
+    app.kubernetes.io/managed-by: argocd
+    istio.io/dataplane-mode: none
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Delete=false
