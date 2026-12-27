@@ -56,8 +56,8 @@ securityContext:
 
 resources:
   requests:
-    cpu: 200m
-    memory: 400Mi
+    cpu: 125m
+    memory: 768Mi
   limits:
     cpu: 1000m
     memory: 1Gi

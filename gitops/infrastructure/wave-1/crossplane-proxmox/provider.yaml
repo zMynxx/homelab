@@ -49,11 +49,11 @@ spec:
                   drop: [ALL]
               resources:
                 requests:
-                  cpu: 10m
-                  memory: 128Mi
+                  cpu: 300m
+                  memory: 320Mi
                 limits:
-                  cpu: 500m
-                  memory: 512Mi
+                  cpu: 1000m
+                  memory: 768Mi
 ---
 # Crossplane core runs without a default MRAP; only these MRDs get CRDs. Add kinds here as
 # they are needed (names: <plural>.<group>, see the provider's package.yaml).
