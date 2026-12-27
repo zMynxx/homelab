@@ -39,6 +39,7 @@ spec:
             - databases
             - istio-ingress
             - ate-system
+            - opencode-actors
   variables:
     - name: containers
       expression: >-

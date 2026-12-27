@@ -15,7 +15,9 @@
 #
 # WHAT IS GITOPS HERE: CRDs + RBAC, SandboxConfig gvisor-default (+ its admission policy), the
 # podcertificate-controller, ate-api-server, ate-idp-server, ate-controller, atelet (DaemonSet on
-# node-role=heavy), atenet-router, the ate-system NetworkPolicies; plus what ate-setup would create
+# node-role=heavy), atenet-router, atenet-egress (envoy dataplane, no credential provider), the
+# ate-system NetworkPolicies, and an `agents` WorkerPool in the opencode-actors namespace
+# (agents-workerpool.yaml); plus what ate-setup would create
 # imperatively: ate-api-server env ConfigMap/Secret (DSNs for the CNPG cluster
 # substrate-postgres, defined in this app), ate-api-config, ate-otel-config, S3 ConfigMap/credentials, and the
 # snapshot bucket (PostSync Job).
@@ -24,13 +26,17 @@
 # steps 1 and 2 are `just substrate-bootstrap`, just/ai.just):
 #  1. Generates key material that must never be in Git in plaintext and has no declarative form:
 #       Secrets actor-id-jwt-pool, actor-id-ca-pool, actor-id-ca-certs          (ns ate-system)
+#       Secret  egress-mitm-ca-pool (signs the per-SNI leaves atenet-egress mints; ate-controller
+#               derives the ClusterTrustBundle egress-mitm.ate.dev:mitm:primary-bundle from it) (ns ate-system)
 #       Secrets service-dns-ca-pool, pod-identity-ca-pool, postgres-ca-pool     (ns podcertificate-controller-system)
 #     Until they exist, ate-api-server/ate-idp-server/podcertificate-controller pods sit in
-#     ContainerCreating (they self-heal once created). From a checkout of the v1.1.0 tag, with the
+#     ContainerCreating (they self-heal once created); atenet-egress waits for egress-mitm-ca-pool
+#     the same way. From a checkout of the v1.1.0 tag, with the
 #     Teleport kube context active:
 #       go run ./cmd/ate-setup create jwt-authority-pool
 #       go run ./cmd/ate-setup create actor-id-ca-pool
 #       go run ./cmd/ate-setup create actor-id-ca-certs
+#       go run ./cmd/ate-setup create egress-mitm-ca-pool
 #       go run ./cmd/ate-setup create podcertificate-controller-cas
 #     (create the podcertificate-controller-system namespace first or sync this app once;
 #     ate-setup also creates missing namespaces itself.) These Secrets are not in Git, so
@@ -43,9 +49,14 @@
 #     (ate-api-server stays in ContainerCreating until it exists.)
 #  3. `ate-setup` also stamps an env-hash annotation so config changes roll ate-api-server;
 #     here Reloader does it (annotation set by a patch below).
-#  4. NOT INCLUDED, deliberately: atenet-egress + credential provider (actors get no outbound
-#     egress; ate-api-server's --default-egress-gateway-address is dropped as with
-#     `--no-atenet-egress`), the bundled postgres (replaced by CNPG), the GKE-only
+#  4. atenet-egress IS included (without it an actor has no network at all: the worker
+#     NetworkPolicy only lets out atenet-egress + DNS). It is the manifest ate-setup renders for
+#     the envoy dataplane with the credential provider disabled
+#     (`--credential-provider='{"enabled":false}'`), see the patches below; ate-api-server keeps
+#     its --default-egress-gateway-address. NOT INCLUDED, deliberately: the credential provider
+#     (k8s-credential-provider: egress credential injection from Kubernetes Secrets, a
+#     cluster-wide Secret reader we have no use for yet; a rule whose effects need an injection is
+#     simply denied), the bundled postgres (replaced by CNPG), the GKE-only
 #     PodMonitoring, microVM SandboxConfig, the CSI/NFS setup, demos.
 #  5. Cluster prerequisites: PodCertificateRequest and ClusterTrustBundle(Projection), GA and on by
 #     default since Kubernetes 1.37 (the cluster runs 1.38), so no feature gates are needed. The
@@ -68,6 +79,7 @@ resources:
   - substrate-postgres.yaml
   - substrate-postgres-networkpolicy.yaml
   - bucket-init-job.yaml
+  - agents-workerpool.yaml
   # Upstream, pinned to v1.1.0 (manifests/ate-install/)
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/generated/ate.dev_sandboxconfigs.yaml
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/generated/ate.dev_workerpools.yaml
@@ -80,11 +92,13 @@ resources:
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/ate-controller.yaml
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/atelet.yaml
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/atenet-router.yaml
+  - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/atenet-egress.yaml
   - https://raw.githubusercontent.com/agent-substrate/substrate/v1.1.0/manifests/ate-install/ate-system-networkpolicies.yaml
 
 # `ko://` placeholders in the manifests -> release images (ate-setup --image-repo/--image-tag).
-# The router's `${ENVOY_DATAPLANE_IMAGE}` placeholder is not an image name kustomize can match;
-# it is set by a patch below.
+# The router's and the egress gateway's `${ENVOY_DATAPLANE_IMAGE}` placeholder is not an image
+# name kustomize can match; it is set by patches below. (atenet-egress's sdsmint and ext-proc
+# containers use the ko://.../cmd/atenet image mapped here.)
 images:
   - name: ko://go.ate.dev/substrate/cmd/ateapi
     newName: ghcr.io/agent-substrate/substrate/ateapi
@@ -166,8 +180,12 @@ patches:
                       name: ate-storage-config
                   - secretRef:
                       name: ate-storage-credentials
-  # What ate-setup does to the args of a `--no-atenet-egress` install: no egress gateway address
-  # (nothing to dial) and an empty egress gateway role; plus the required bootstrap owner.
+  # What ate-setup does to the args of an install WITH atenet-egress and no extra egress gateway
+  # SPIFFE IDs (setAPIServerEgressAddressArg / setAPIServerEgressGatewayArgs, apienv.go): the
+  # manifest's --default-egress-gateway-address=atenet-egress.ate-system.svc:443 is already the
+  # ate-setup default, and --egress-gateway-spiffe-id is left to ate-api-server's default
+  # (spiffe://cluster.local/ns/ate-system/sa/atenet-egress), so both are kept as upstream ships
+  # them; the test pins the address. Plus the required bootstrap owner.
   - target: {kind: Deployment, name: ate-api-server}
     patch: |-
       - op: test
@@ -176,11 +194,6 @@ patches:
       - op: test
         path: /spec/template/spec/containers/0/args/13
         value: --default-egress-gateway-address=atenet-egress.ate-system.svc:443
-      - op: remove
-        path: /spec/template/spec/containers/0/args/13
-      - op: add
-        path: /spec/template/spec/containers/0/args/-
-        value: --egress-gateway-spiffe-id=
       # Required (>=1). ate-setup's default: the ate-client ServiceAccount (see ate-controller.yaml).
       # Anyone who can mint a token for it is a global owner; replace with real operator principals.
       - op: add
@@ -270,3 +283,22 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/1/image
         value: ghcr.io/agent-substrate/substrate/envoy-dataplane:v1.1.0
+
+  # --- atenet-egress: the same envoy image as the router (ate-setup's patchEnvoyDataplaneImage,
+  # overlay.go, replaces ${ENVOY_DATAPLANE_IMAGE}). Containers: [0] envoy, [1] ext-proc; the
+  # sdsmint sidecar is an init container. Everything else is the manifest as shipped, which is
+  # what ate-setup renders for envoy dataplane + `--credential-provider='{"enabled":false}'`
+  # (the #ATE_EGRESS_INJECT_FLAGS marker is a YAML comment, so it disappears; no
+  # --credential-provider-* args), no --egress-upstream-ca-bundle-configmap (public roots in the
+  # envoy image), no additional ext_proc, no --envoy-concurrency. ---
+  - target: {kind: Deployment, name: atenet-egress}
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: envoy
+      - op: replace
+        path: /spec/template/spec/containers/0/image
+        value: ghcr.io/agent-substrate/substrate/envoy-dataplane:v1.1.0
+      - op: test
+        path: /spec/template/spec/containers/1/name
+        value: ext-proc
