@@ -1,0 +1,53 @@
+# provider-proxmox-bpg v1.28.0 (github.com/valkiriaaquatica/provider-proxmox-bpg), multi-arch.
+# Community package, not a crossplane-contrib one; pinned, upgrade deliberately.
+#
+# The package manager pulls packages itself, so the zot.opnsense.internal path is written
+# out here (as for Helm charts); Crossplane trusts Caddy's CA via the core app. The same
+# reference is the runtime image, which containerd pulls through the Talos Zot mirror.
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-proxmox-bpg
+spec:
+  package: zot.opnsense.internal/xpkg.upbound.io/valkiriaaquaticamendi/provider-proxmox-bpg:v1.28.0
+  runtimeConfigRef:
+    name: provider-proxmox-bpg
+---
+# Merged over Crossplane's default runtime (non-root UID 2000, no privilege escalation).
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: provider-proxmox-bpg
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: package-runtime
+              securityContext:
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+---
+# Crossplane core runs without a default MRAP; only these MRDs get CRDs. Add kinds here as
+# they are needed (names: <plural>.<group>, see the provider's package.yaml).
+apiVersion: apiextensions.crossplane.io/v1alpha1
+kind: ManagedResourceActivationPolicy
+metadata:
+  name: provider-proxmox-bpg
+spec:
+  activate:
+    - environmentcontainers.virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io
+    - environmentvms.virtualenvironmentvm.proxmoxbpg.m.crossplane.io

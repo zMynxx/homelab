@@ -1,0 +1,41 @@
+# Talos control-plane VMs from infra/ansible/vars/vm.yaml. This cluster runs on them, so they
+# stay Observe-only: an Update/Delete that replaced one would take down its own controller.
+---
+apiVersion: virtualenvironmentvm.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentVM
+metadata:
+  name: talos-cp-1
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "110"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 110
+---
+apiVersion: virtualenvironmentvm.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentVM
+metadata:
+  name: talos-cp-2
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "111"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 111
+---
+apiVersion: virtualenvironmentvm.proxmoxbpg.m.crossplane.io/v1alpha1
+kind: EnvironmentVM
+metadata:
+  name: talos-cp-3
+  namespace: proxmox
+  annotations:
+    crossplane.io/external-name: "112"
+spec:
+  managementPolicies: [Observe]
+  forProvider:
+    nodeName: pve
+    vmId: 112

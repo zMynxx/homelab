@@ -1,0 +1,12 @@
+# Namespaced managed resources (Crossplane v2, *.proxmoxbpg.m.crossplane.io) for the PVE
+# guests. No pods run here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: proxmox
+  labels:
+    app.kubernetes.io/name: proxmox
+    app.kubernetes.io/part-of: crossplane
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false

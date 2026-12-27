@@ -1,0 +1,16 @@
+# Credentials: Secret crossplane-system/proxmox-credentials, key `credentials`, holding JSON:
+#   {"endpoint": "https://192.168.30.50:8006/", "api_token": "<user>@<realm>!<id>=<uuid>",
+#    "insecure": "false"}
+# Not created yet: it will be a SopsSecret with a dedicated PVE API token. Until then the
+# provider runs, but every managed resource reports a connect error and stays not Ready.
+apiVersion: proxmoxbpg.m.crossplane.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: crossplane-system
+      name: proxmox-credentials
+      key: credentials
