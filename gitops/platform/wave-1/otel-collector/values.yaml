@@ -233,6 +233,59 @@ config:
                 replacement: "$1:15020"
                 target_label: __address__
 
+          # agentgateway proxy of the shared AI gateway (Gateway ai-gateway, ns agentgateway-system):
+          # agentgateway_requests_total, agentgateway_request_duration_seconds,
+          # agentgateway_gen_ai_client_token_usage (tokens per request, by user_id/model) etc. Labels
+          # such as user_id come from the AgentgatewayPolicy ai-gateway-observability. The endpoint
+          # speaks OpenMetrics, which this receiver negotiates. Port 15020 is open in the NetworkPolicy
+          # `ai-gateway`.
+          - job_name: ai-gateway
+            scrape_interval: 30s
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces:
+                  names: [agentgateway-system]
+                # one per node: each agent scrapes only its own node's pod
+                selectors:
+                  - role: pod
+                    field: spec.nodeName=${env:K8S_NODE_NAME}
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_pod_label_gateway_networking_k8s_io_gateway_name]
+                action: keep
+                regex: ai-gateway
+              - source_labels: [__meta_kubernetes_pod_ip]
+                replacement: "$1:15020"
+                target_label: __address__
+
+          # Model servers behind the AI gateway (ns llm): vLLM (app=vllm-qwen) and the llm-d
+          # simulator (app=llm-sim) both serve vllm:* metrics on :8000/metrics (running/waiting
+          # requests, KV cache, token counters). Only the vllm:* series are kept.
+          - job_name: vllm
+            scrape_interval: 30s
+            kubernetes_sd_configs:
+              - role: pod
+                namespaces:
+                  names: [llm]
+                # one per node: each agent scrapes only its own node's pods
+                selectors:
+                  - role: pod
+                    field: spec.nodeName=${env:K8S_NODE_NAME}
+            relabel_configs:
+              - source_labels: [__meta_kubernetes_pod_label_app]
+                action: keep
+                regex: vllm-qwen|llm-sim
+              - source_labels: [__meta_kubernetes_pod_ip]
+                replacement: "$1:8000"
+                target_label: __address__
+              - source_labels: [__meta_kubernetes_pod_label_app]
+                target_label: model_server
+              - source_labels: [__meta_kubernetes_pod_name]
+                target_label: pod
+            metric_relabel_configs:
+              - source_labels: [__name__]
+                regex: "vllm:.*"
+                action: keep
+
           # Static pod on hostNetwork, so the pod IP is the node IP. The ClusterRole's
           # nonResourceURLs /metrics lets the service account token read it.
           - job_name: kube-apiserver

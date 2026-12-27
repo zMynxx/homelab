@@ -1,6 +1,6 @@
 # Plan: agentgateway as the team's AI front door
 
-**Status:** approved — phase 1 implemented (`feat/ai-front-door`), awaiting merge and live verification
+**Status:** approved — phase 1 merged (#213); phase 2 implemented (`feat/ai-gateway-usage`), awaiting merge and live verification; local-model token budgets still open
 **Date:** 2026-12-27
 **Owner:** Lior
 **Scope:** `gitops/ai-infrastructure/wave-1/agentgateway`, Keycloak/LLDAP groups, Caddy route,
@@ -68,10 +68,32 @@ Groups: `agentgateway-users` (local models), `agentgateway-cloud` (cloud models,
 
 ### Phase 2 — usage visibility + token budgets
 
-- `frontend.metrics.attributes` (`user_id`) → VictoriaMetrics; token usage panel.
-- `frontend.accessLog` with user identity → OTel collector → VictoriaLogs.
-- Global rate-limit service (Redis + ratelimit) with per-user **daily token** descriptors
-  (`unit: Tokens`, keyed by `apiKey.user_id`); then consider opening cloud models wider.
+Implemented on `feat/ai-gateway-usage`:
+
+- AgentgatewayPolicy `ai-gateway-observability` (`frontend` only, so it overwrites nothing):
+  `metrics.attributes` adds `user_id` (`apiKey.user_id`) to the proxy's Prometheus metrics;
+  `accessLog.attributes` adds `user_id`, `model`, `total_tokens` to the stdout access log line.
+  stdout already reaches VictoriaLogs through the collector's filelog receiver, so no OTLP
+  access-log export. No separate `model` metric label: LLM metrics carry `gen_ai_request_model`,
+  request metrics carry `route`, and a header-derived label would be client controlled.
+- otel-collector scrape jobs `ai-gateway` (proxy :15020) and `vllm` (vLLM + llm-sim :8000,
+  `vllm:*` only) → VictoriaMetrics; Grafana dashboard `ai-gateway.json` ("AI gateway").
+- Global rate limit: app `wave-1/ai-ratelimit` (envoyproxy/ratelimit + Dragonfly, ns
+  `agentgateway-system`), `llm-access` `rateLimit.conditional` entries now carry both `local` (per-minute
+  requests, unchanged) and `global` (descriptor `[user_id, model_class]`, `unit: Tokens`, domain
+  `ai-gateway`). Budgets: **cloud 200,000 tokens/day/user**, local 2,000,000 (UTC day). Failure mode:
+  cloud FailClosed, local FailOpen. `conditional` cannot be combined with top-level `local`/`global`,
+  hence the nesting.
+
+Still open in this phase:
+
+- **Local-model token budgets and per-user local token metrics.** Verified live and with the 1.8.1
+  binary: tokens are only counted for LLM-aware backends (`AgentgatewayBackend` `ai`); the local
+  InferencePools are plain HTTP backends (`protocol=http`, no `gen_ai_*` series), so the 2,000,000
+  local entry is dormant. Next: AgentgatewayBackend per pool with `ai.provider.custom.backendRef` →
+  InferencePool and HTTPRoutes pointing at it; test that the llm-d EPP still picks the endpoint.
+- Then consider opening cloud models wider (once a week of real usage shows the budget fits).
+- EPP (`:9090`) metrics need an authorized scrape; not collected.
 
 ### Phase 3 — MCP front door
 
@@ -103,7 +125,12 @@ Groups: `agentgateway-users` (local models), `agentgateway-cloud` (cloud models,
 - Field placement of auth + authz + rate limit next to the `model-routing` PreRouting policy: implemented as a
   second, PostRouting policy `llm-access` on the Gateway (phases are independent; CEL and ordering
   verified with the agentgateway 1.8.1 binary in standalone mode, controller translation to be verified live).
-- Local `rateLimit` `tokens` semantics (docs conflict) — use the global service for token budgets.
+- Local `rateLimit` `tokens` semantics (docs conflict) — superseded: token budgets use the global service
+  (verified end to end with the 1.8.1 binary, envoyproxy/ratelimit and Dragonfly).
+- Controller translation of `frontend.metrics`/`accessLog` CEL (`apiKey.user_id`, routing header) and of
+  nested `conditional[].policy.{local,global}` (CRD dry-run only; the CEL, the Tokens descriptor and the
+  429 after the budget were exercised end to end in standalone mode), to be confirmed live after merge.
+- `InferencePool` as a `custom` provider `backendRef`: schema accepted by the 1.8.1 CRD, behavior untested.
 - Claude Code `count_tokens` on a Completions-only custom backend.
 - opencode, Cursor and OpenChamber remote-MCP OAuth support.
 - `InferencePool` as an `AgentgatewayModel` custom backend.

@@ -1,0 +1,83 @@
+---
+# Counter store of the global rate limit: one Dragonfly (Redis protocol) via the operator in
+# gitops/bootstrap/dragonfly-operator, same image/operator as the ArgoCD cache. Service
+# `ai-ratelimit-cache:6379` (created by the operator, selects the master pod). One replica, no
+# persistence (see kustomization.yaml). Kept off the heavy node when another worker has room.
+# The container runs as the image's non-root `dfly` user (999), checked with the same image.
+apiVersion: dragonflydb.io/v1alpha1
+kind: Dragonfly
+metadata:
+  name: ai-ratelimit-cache
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-ratelimit-cache
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  containerSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+    seccompProfile:
+      type: RuntimeDefault
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role
+                operator: NotIn
+                values: [heavy]
+---
+# Only the rate-limit service may talk to the store; the operator needs the Redis and admin ports
+# to elect the master and set up replication. Selecting the pods makes ingress default-deny, so
+# nothing else in the cluster can read or reset the budgets. (If the Dragonfly never gets a
+# `role=master` pod after a change here, delete this policy first: the operator's traffic is the
+# only thing it could be starving.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-ratelimit-cache
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-ratelimit-cache
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app: ai-ratelimit-cache
+      app.kubernetes.io/name: dragonfly
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ai-ratelimit
+      ports:
+        - port: 6379
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: dragonfly-operator-system
+      ports:
+        - port: 6379
+          protocol: TCP
+        - port: 9999
+          protocol: TCP

@@ -1,0 +1,148 @@
+---
+# envoyproxy/ratelimit: the Envoy rate limit service (gRPC :8081) the ai-gateway calls for its
+# global limits (policy llm-access, `rateLimit.global.backendRef`). Stateless; counters are in the
+# Dragonfly ai-ratelimit-cache. Limits: ratelimit-config.yaml.
+# Env (names from the upstream README): REDIS_URL is the operator's Service; RUNTIME_* point the
+# config loader at the mounted file and RUNTIME_WATCH_ROOT=false stops it watching the directory
+# (config changes restart the pod through Reloader instead).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-ratelimit
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-ratelimit
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-ratelimit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ai-ratelimit
+        app.kubernetes.io/part-of: agentgateway
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role
+                    operator: NotIn
+                    values: [heavy]
+      containers:
+        - name: ratelimit
+          image: docker.io/envoyproxy/ratelimit:f69b44cd
+          command: [/bin/ratelimit]
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: REDIS_SOCKET_TYPE
+              value: tcp
+            - name: REDIS_URL
+              value: ai-ratelimit-cache:6379
+            - name: RUNTIME_ROOT
+              value: /data
+            - name: RUNTIME_SUBDIRECTORY
+              value: ratelimit
+            - name: RUNTIME_WATCH_ROOT
+              value: "false"
+            - name: USE_STATSD
+              value: "false"
+          ports:
+            - name: grpc
+              containerPort: 8081
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /data/ratelimit/config/config.yaml
+              subPath: config.yaml
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: ai-ratelimit-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-ratelimit
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-ratelimit
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ai-ratelimit
+  ports:
+    - name: grpc
+      port: 8081
+      targetPort: grpc
+      protocol: TCP
+---
+# The rate-limit gRPC port is for the ai-gateway proxy pods only (anyone who could call it could
+# spend or read another user's budget). 8080 (/healthcheck) is for the kubelet, which Cilium lets
+# in regardless.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-ratelimit
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-ratelimit
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-ratelimit
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: ai-gateway
+      ports:
+        - port: 8081
+          protocol: TCP

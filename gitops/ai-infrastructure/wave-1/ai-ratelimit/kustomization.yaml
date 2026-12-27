@@ -1,0 +1,41 @@
+# ai-ratelimit — the global rate-limit service behind the ai-gateway's per-user daily token
+# budgets: envoyproxy/ratelimit (Envoy RLS gRPC, :8081) with a single-replica Dragonfly (Redis
+# protocol, operator CR) as counter store. The AgentgatewayPolicy `llm-access`
+# (../agentgateway/llm-access.yaml) sends one descriptor per request, [user_id, model_class], with
+# `unit: Tokens`; the service holds the limits (ratelimit-config.yaml) and the proxy bills the
+# tokens of each LLM response after the fact (the request that crosses the budget completes, the
+# next one gets a 429).
+#
+# NAMESPACE: agentgateway-system, owned by wave-1/agentgateway (labels, Ambient opt-out, Delete=false).
+# Reusing it avoids a second namespace to keep out of Istio Ambient and out of the Kyverno lists, and
+# the proxy reaches the service without crossing a namespace. If this app syncs first,
+# CreateNamespace makes a bare namespace that agentgateway then labels (it is on the Ambient
+# exclusion list either way).
+#
+# NEEDS: the Dragonfly operator (gitops/bootstrap/dragonfly-operator, CRD dragonflies.dragonflydb.io).
+# The Dragonfly CR tolerates a sync that races the CRD (SkipDryRunOnMissingResource); re-sync once
+# the operator is healthy.
+#
+# IMAGE: docker.io/envoyproxy/ratelimit has no release tags, only upstream commit-hash tags (and
+# `master`). Pinned to f69b44cd (multi-arch, arm64 verified: runs as 65532, reads the config below,
+# talks to Dragonfly v2.2.0). Bump by choosing a newer commit tag on Docker Hub and re-running the
+# local check in README (Budgets). The image is pulled through Zot (zot-image-rewrite).
+#
+# STATE: counters live in Dragonfly memory only (no snapshot PVC). A Dragonfly restart or node drain
+# resets everybody's budget for the rest of the UTC day: budgets are a cost guard rail, not a ledger.
+# Add `spec.snapshot` (cron + PVC) to the Dragonfly CR if that ever matters.
+#
+# DAY WINDOW: `unit: day` windows are UTC calendar days (counters reset at 00:00 UTC = 02:00 in
+# Israel); the proxy cannot shift them.
+#
+# CONFIG CHANGES: the config is read at start (RUNTIME_WATCH_ROOT=false; the subPath mount would not
+# see updates anyway). Reloader restarts the Deployment when the ConfigMap changes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentgateway-system
+
+resources:
+  - ratelimit-config.yaml
+  - dragonfly.yaml
+  - ratelimit.yaml

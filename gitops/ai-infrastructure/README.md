@@ -21,9 +21,11 @@ ai-infrastructure/
 ├── wave-1/
 │   ├── agent-substrate/      # Agent Substrate v1.1.0 (ns ate-system) + CNPG substrate-postgres,
 │   │                         # atenet-egress, WorkerPool agents (ns opencode-actors)
-│   └── agentgateway/         # agentgateway v1.8.1 controller + Gateway ai-gateway (ClusterIP :80),
-│                             # model-routing + llm-access policies, API-key ConfigMap, cloud backends,
-│                             # ai.opnsense.internal ingress, admin UI service
+│   ├── agentgateway/         # agentgateway v1.8.1 controller + Gateway ai-gateway (ClusterIP :80),
+│   │                         # model-routing + llm-access + observability policies, API-key ConfigMap,
+│   │                         # cloud backends, ai.opnsense.internal ingress, admin UI service
+│   └── ai-ratelimit/         # envoyproxy/ratelimit + Dragonfly (same ns agentgateway-system): the
+│                             # global rate-limit service behind the per-user daily token budgets
 ├── wave-2/
 │   ├── llm-sim/              # ns llm: 3x llm-d-inference-sim + llm-d EPP, model qwen2.5-0.5b-sim
 │   ├── vllm-cpu/             # ns llm: vLLM CPU, Qwen2.5-0.5B-Instruct + llm-d EPP
@@ -87,11 +89,13 @@ Model access is by group, carried in the API key's metadata (not by Keycloak): `
   gateway itself with a static list of all five models (not filtered by group).
 - **llm-access** (second AgentgatewayPolicy on the Gateway, PostRouting phase): every request needs a
   per-user API key (`apiKeyAuthentication`, sha256 hashes in the ConfigMap `llm-api-keys`, 401
-  otherwise); a `Require` rule on `X-Gateway-Base-Model-Name` + the key's groups (403); a local
-  request rate limit per `apiKey.user_id` (60/min local models, 20/min cloud models; 429). The header
+  otherwise); a `Require` rule on `X-Gateway-Base-Model-Name` + the key's groups (403); rate limits
+  per `apiKey.user_id`: a local request limit (60/min local models, 20/min cloud models; 429) plus a
+  global daily token budget (see [Usage and budgets](#usage-and-budgets)). The header
   is the one `model-routing` writes before routing, so a client can't reach a backend its group
-  doesn't cover. `model-routing` (PreRouting) and `llm-access` (PostRouting) set disjoint fields in
-  independent phases and don't overwrite each other.
+  doesn't cover. `model-routing` (PreRouting), `llm-access` (PostRouting) and
+  `ai-gateway-observability` (`frontend`: metric labels, access log fields) set disjoint fields and
+  don't overwrite each other.
 - **Cloud models** (`llm-cloud.yaml`): AgentgatewayBackends `anthropic` (`claude-sonnet-5-5`,
   `claude-haiku-5-5`) and `openai` (`gpt-5.5`), routed on the same header; `/v1/chat/completions`
   only (agentgateway translates it to Anthropic's Messages API). Provider keys are SopsSecrets
@@ -198,7 +202,63 @@ personal API key.
    match its server (see opencode above). Anthropic `/v1/messages` (Claude Code) and OpenAI
    `/v1/responses` (Codex) are not routed yet.
 4. **Limits.** 60 requests/min on local models and 20/min on cloud models per user (HTTP 429 with
-   `Retry-After`); a request to a model outside your groups gets 403, a missing or revoked key 401.
+   `Retry-After`), and a budget of 200,000 cloud-model tokens per day (UTC; also 429 once used up; the
+   request that crosses it still completes); a request to a model outside your groups gets 403, a
+   missing or revoked key 401.
+
+## Usage and budgets
+
+**Who used what.** The policy `ai-gateway-observability` adds the caller (`user_id` = LLDAP username
+or `svc-<consumer>`) to the proxy's Prometheus metrics and its stdout access log. The otel-collector
+scrapes the proxy (job `ai-gateway`, pod port 15020) and the model servers (job `vllm`, `:8000`, only
+`vllm:*`) into VictoriaMetrics; the Grafana dashboard **AI gateway** (folder Homelab, uid
+`homelab-ai-gateway`, `infra/ansible/roles/grafana/files/dashboards/homelab/ai-gateway.json`) shows
+tokens per user and model, the cloud budget used, requests by status/user/route, 401/403/429 rates,
+latency p50/p95 and vLLM running/waiting requests.
+
+| Metric (VictoriaMetrics) | Labels | Notes |
+|---|---|---|
+| `agentgateway_gen_ai_client_token_usage_{sum,count,bucket}` | `user_id`, `gen_ai_token_type` (`input`/`output`), `gen_ai_request_model`, `gen_ai_system`, `route` | tokens per request; LLM-aware backends only = the **cloud models** |
+| `agentgateway_gen_ai_server_request_duration_*`, `agentgateway_gen_ai_client_cost_usd_total` | same | cloud models only |
+| `agentgateway_requests_total`, `agentgateway_request_duration_seconds_*`, `agentgateway_response_bytes_total` | `user_id`, `status`, `reason` (`APIKeyAuth`, `Authorization`, `RateLimit`, `Upstream`, ...), `route`, `backend`, `method` | every request; the model of a local request is its `route` (`llm/vllm-qwen`, `llm/llm-sim`) |
+| `vllm:num_requests_running`, `vllm:num_requests_waiting`, `vllm:kv_cache_usage_perc`, `vllm:{prompt,generation}_tokens_total` | `model_server`, `pod`, `model_name` | all users together, local models |
+
+Requests without a valid key have `user_id="unknown"`. The llm-d EPPs' metrics (`:9090`) answer 401 to an
+unauthenticated scrape and are not scraped yet.
+
+**Access log.** The proxy writes one line per request to stdout (`gateway=... route=... http.status=...
+protocol=llm gen_ai.usage.input_tokens=... duration=...`); the policy appends `user_id="..."`,
+`model="..."` and (LLM backends) `total_tokens=...`. The collector's filelog receiver already ships
+stdout to VictoriaLogs, so no OTLP access-log export is configured (one sink is enough). In Grafana
+Explore (VictoriaLogs) filter by phrase, e.g. `"user_id=\"lior.dux\"" "protocol=llm"` on the
+`agentgateway-system` namespace; fields are plain `key=value` text in the log body, not indexed fields.
+
+**Daily token budgets.** `llm-access` sends `[user_id, model_class]` with `unit: Tokens` to the
+global rate-limit service (`wave-1/ai-ratelimit`: envoyproxy/ratelimit pinned to a commit tag, counters in a
+one-replica Dragonfly). Budgets live in `ai-ratelimit-config.yaml`: **cloud 200,000 tokens/day/user**,
+local 2,000,000 tokens/day/user. Day = UTC calendar day (reset 00:00 UTC). Tokens are billed after the
+response, so the request that crosses the budget completes and the next ones get 429. A user with a
+different budget gets a `value: <user_id>` entry in that file (merge; the pod restarts via Reloader).
+If the service is down, cloud models fail closed (500), local models fail open. Counters are in memory:
+a Dragonfly restart resets the day's usage.
+
+- **Local models have no token budget yet.** agentgateway only knows token counts of LLM-aware
+  backends (AgentgatewayBackend); the local pools are InferencePools reached as plain HTTP backends
+  (`protocol=http` in the metrics, no `gen_ai_*` series), so the 2,000,000 limit is configured but
+  never charged and local usage is limited by the 60 requests/min only. The way out (not done, EPP
+  behavior untested): an AgentgatewayBackend per pool with `ai.provider.custom.backendRef` ->
+  InferencePool (`formats: [{type: Completions, path: /v1/chat/completions}]`, passes server
+  dry-run), and HTTPRoutes pointing at it instead of the InferencePool.
+- **Check the plumbing** after a change: `kubectl -n agentgateway-system get agentgatewaypolicy`
+  (all Accepted/Attached), `kubectl -n agentgateway-system get dragonfly,deploy,pods`
+  (`ai-ratelimit-cache`, `ai-ratelimit`), and
+  `kubectl get --raw /api/v1/namespaces/agentgateway-system/pods/<ai-gateway pod>:15020/proxy/metrics | grep user_id`.
+- **Test a budget** without waiting for 200,000 tokens: temporarily lower `requests_per_unit` of the
+  `cloud` entry in `ai-ratelimit-config.yaml` to e.g. 200 (merge, wait for the pod restart), create a
+  test key (`just ai-key-create test-budget agentgateway-users,agentgateway-cloud`, merge), send two cloud
+  requests (a small `max_tokens` still bills the prompt): expect 200, then 429 with `x-ratelimit-*` /
+  `retry-after`. Then restore the value and `just ai-key-revoke test-budget`. Usage of a day can only
+  be reset by deleting the Dragonfly pod (that resets everybody's counters).
 
 ## Operations
 
@@ -250,6 +310,7 @@ kubectl -n agentgateway-system logs deploy/ai-gateway -f
 
 - opencode as a Substrate actor (idle snapshots): needs a template/actor reconciler, a suspend
   driver, an mTLS front proxy for browsers, and proof that Bun survives a gVisor memory snapshot.
-- Token budgets per user (global rate-limit service) and usage metrics/access logs with `user_id`
-  (plan `docs/plans/2026-12-27-team-ai-gateway.md`, phase 2); MCP front door (phase 3).
+- Make the local pools LLM-aware (AgentgatewayBackend custom provider -> InferencePool) so the local
+  token budget and per-user local token metrics work (plan phase 2, remaining item); MCP front door
+  (phase 3).
 - Real kagent auth, and #208.

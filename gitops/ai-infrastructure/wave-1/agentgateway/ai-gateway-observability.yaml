@@ -1,0 +1,65 @@
+---
+# Who used what, for the shared ai-gateway: the caller's identity on the Prometheus metrics and on
+# the access log lines. Third AgentgatewayPolicy on the Gateway, and the only one that sets
+# `frontend` (a different policy family from the `traffic` of model-routing and llm-access), so it
+# overwrites nothing and nothing overwrites it. Frontend policies can only target a Gateway.
+#
+# METRICS (scraped from :15020 by the otel-collector job `ai-gateway`, see
+# gitops/platform/wave-1/otel-collector/values.yaml): `user_id` (= LLDAP username, or
+# `svc-<consumer>`) is added as a label to every proxy metric that has route labels, e.g.
+#   agentgateway_gen_ai_client_token_usage_sum{user_id, gen_ai_token_type="input|output",
+#     gen_ai_request_model, gen_ai_system}   (LLM-aware backends only: the cloud models)
+#   agentgateway_requests_total{user_id, status, reason, route, backend}   (everything)
+# The model is already a label of the LLM metrics (gen_ai_request_model) and of the request metrics
+# through `route` (llm/vllm-qwen, llm/llm-sim, agentgateway-system/cloud-models), so there is no
+# separate `model` label: one taken from the X-Gateway-Base-Model-Name header would be client
+# controlled (unknown models 404 before authentication) and could grow the series count without
+# bound. Requests without a valid key (401) get `user_id="unknown"` (the expression fails; checked
+# with the 1.8.1 binary). Cardinality is the number of key holders (a handful) times the series of
+# a metric; do not add more per-request labels.
+#
+# ACCESS LOG (stdout, text format): the proxy already logs one `request ...` line per request
+# (gateway, route, endpoint, http.*, protocol, gen_ai.* tokens for LLM-aware backends, duration).
+# These add `user_id` (anonymous when the key was missing/invalid), `model` (the routing header,
+# else the LLM request model, else unknown) and `total_tokens` (normalized input + output; only
+# present on LLM-aware backends). Status is `http.status`, already in the line. The collector's
+# filelog receiver ships the line to VictoriaLogs as the log body; no OTLP export is configured:
+# stdout already reaches VictoriaLogs and one sink is enough (README, Observability).
+#
+# CEL is evaluated by the proxy, not validated by the API server: after a change check that the
+# policy is Accepted/Attached and look at one log line and at /metrics of the proxy. The three
+# expressions and both outputs were exercised with the agentgateway 1.8.1 binary in standalone
+# mode (same CEL engine); the controller's translation of this CR is verified live after merge.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: ai-gateway-observability
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+  frontend:
+    metrics:
+      attributes:
+        add:
+          - name: user_id
+            expression: apiKey.user_id
+    accessLog:
+      attributes:
+        add:
+          - name: user_id
+            expression: default(apiKey.user_id, "anonymous")
+          - name: model
+            expression: >-
+              default(request.headers["x-gateway-base-model-name"], default(llm.requestModel, "unknown"))
+          - name: total_tokens
+            expression: llm.totalTokens
