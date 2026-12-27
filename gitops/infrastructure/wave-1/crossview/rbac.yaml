@@ -1,0 +1,49 @@
+# Read-only access for Crossview without Secrets. The chart's role reads */*, which includes
+# every Secret in the cluster, for a UI that has no login of its own.
+# The ClusterRole "crossview" aggregates every ClusterRole labelled
+# rbac.homelab.internal/aggregate-to-crossview=true. A provider app adds one with its API
+# groups (e.g. gitops/infrastructure/wave-1/crossplane-proxmox), so this file doesn't change
+# per provider.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crossview
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels:
+        rbac.homelab.internal/aggregate-to-crossview: "true"
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crossview-crossplane
+  labels:
+    rbac.homelab.internal/aggregate-to-crossview: "true"
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, pods, services, events, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]
+  - apiGroups:
+      - apiextensions.crossplane.io
+      - pkg.crossplane.io
+      - ops.crossplane.io
+      - protection.crossplane.io
+    resources: ["*"]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: crossview
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crossview
+subjects:
+  - kind: ServiceAccount
+    name: crossview
+    namespace: crossview

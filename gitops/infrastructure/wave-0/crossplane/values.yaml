@@ -1,0 +1,59 @@
+# Crossplane Helm chart v2.5.0 (app v2.5.0), deploys to crossplane-system.
+
+# No default ManagedResourceActivationPolicy: provider CRDs are only installed for the MRDs a
+# provider app activates with its own MRAP. Every CRD costs kube-apiserver memory on the 5 GiB
+# control planes (infra/ansible/vars/vm.yaml), and providers ship dozens of them.
+provider:
+  defaultActivations: []
+
+# Packages come from zot.opnsense.internal (Caddy, Homelab Root CA); see kustomization.yaml.
+registryCaBundleConfig:
+  name: homelab-root-ca
+  key: ca.crt
+
+# The chart's security contexts lack runAsNonRoot/seccomp/drop ALL, which the Kyverno baseline
+# reports; the overrides below keep the chart's UID/GID and add them.
+podSecurityContextCrossplane:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+podSecurityContextRBACManager:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContextCrossplane:
+  runAsUser: 65532
+  runAsGroup: 65532
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+securityContextRBACManager:
+  runAsUser: 65532
+  runAsGroup: 65532
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# Chart requests are 100m/256Mi per pod; lower them for the homelab, keep the chart's limits.
+resourcesCrossplane:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 1024Mi
+
+resourcesRBACManager:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    cpu: 100m
+    memory: 512Mi

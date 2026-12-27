@@ -1,0 +1,40 @@
+# Crossview Helm chart v4.8.0 (app v4.8.0)
+image:
+  pullPolicy: IfNotPresent
+
+# No login in Crossview itself: Caddy's oauth2-proxy forward_auth is the gate (kustomization.yaml).
+# "none" serves everyone as an anonymous viewer and needs no database. The header-auth keys
+# sit under config.server.auth.header in this chart (values.yaml's top-level ones are ignored).
+database:
+  enabled: false
+
+config:
+  database:
+    enabled: false
+  server:
+    auth:
+      mode: none
+    cors:
+      origin: https://crossview.opnsense.internal
+
+# The chart's admin/admin-password defaults only feed session mode; empty means no chart Secret.
+secrets:
+  adminUsername: ""
+  adminPassword: ""
+
+serviceAccount:
+  create: true
+  name: crossview
+
+# The chart's ClusterRole reads */* (every Secret in the cluster included); rbac.yaml replaces it.
+rbac:
+  create: false
+
+# Chart requests are 250m/256Mi; keep the chart's limits.
+resources:
+  requests:
+    cpu: 25m
+    memory: 128Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi

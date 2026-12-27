@@ -1,0 +1,32 @@
+# Crossview (crossplane-contrib/crossview) v4.8.0: read-only web UI for Crossplane
+# (providers, XRDs, compositions, managed resources and their status).
+#
+# ACCESS: https://crossview.opnsense.internal, through Caddy on OPNsense with oauth2-proxy SSO
+# (groups crossview-users / crossview-admins, LAN + VPN; infra/ansible/vars/routes.yaml) to the
+# Istio ingress gateway and the VirtualService here. Crossview's own login is off
+# (AUTH_MODE=none, anonymous viewer, no database), so Caddy is the only gate. Two things back
+# that up: the NetworkPolicy admits only the ingress gateway, and the ServiceAccount can't read
+# Secrets (rbac.yaml).
+#
+# SOURCING: the chart comes from the Zot mirror of ghcr.io (OCI). The image stays
+# ghcr.io/crossplane-contrib/crossview:v4.8.0 (multi-arch) in Git; zot-image-rewrite sends the
+# pod through Zot.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: crossview
+
+helmCharts:
+  - name: crossview
+    repo: oci://zot.opnsense.internal/ghcr.io/crossplane-contrib/crossview-chart
+    version: 4.8.0
+    releaseName: crossview
+    namespace: crossview
+    valuesFile: values.yaml
+    skipTests: true
+
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - networkpolicy.yaml
+  - virtualservice.yaml

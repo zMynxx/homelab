@@ -1,0 +1,14 @@
+# Not enrolled in Istio Ambient, like the Hubble and Kiali UIs. The NetworkPolicy admits only the
+# ingress gateway's plain traffic, and ztunnel's HBONE (15008) would bypass that intent. The
+# label opts out explicitly because kyverno-policies/istio-ambient.yaml only fires on CREATE.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: crossview
+  labels:
+    app.kubernetes.io/name: crossview
+    app.kubernetes.io/part-of: crossplane
+    app.kubernetes.io/managed-by: argocd
+    istio.io/dataplane-mode: none
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false
