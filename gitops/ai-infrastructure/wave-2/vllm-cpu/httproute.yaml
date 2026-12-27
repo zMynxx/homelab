@@ -1,7 +1,9 @@
 ---
 # Routes OpenAI requests whose body says "model": "qwen2.5-0.5b-instruct" to the InferencePool
-# `vllm-qwen` (rendered by the llm-d-router-gateway chart in kustomization.yaml; the pool's
-# endpoint picker is vllm-qwen-epp:9002). The header is written from the request body by the
+# `vllm-qwen` through the AgentgatewayBackend of the same name (backend.yaml; its custom provider
+# targets the pool, which the llm-d-router-gateway chart renders in kustomization.yaml; the pool's
+# endpoint picker is vllm-qwen-epp:9002). The backend makes the proxy count tokens (metrics, budgets)
+# and the EPP still picks the pod. The header is written from the request body by the
 # PreRouting AgentgatewayPolicy `model-routing` in wave-1/agentgateway, before route matching.
 # The chart's own httpRoute.create is not used: it hardcodes the parent Gateway name to the
 # release name and matches every path.
@@ -34,8 +36,8 @@ spec:
               name: X-Gateway-Base-Model-Name
               value: qwen2.5-0.5b-instruct
       backendRefs:
-        - group: inference.networking.k8s.io
-          kind: InferencePool
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
           name: vllm-qwen
       timeouts:
         # CPU decode is slow (a few tokens/s); leave room for long completions.

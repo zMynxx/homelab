@@ -1,6 +1,6 @@
 # Plan: agentgateway as the team's AI front door
 
-**Status:** approved — phase 1 merged (#213); phase 2 implemented (`feat/ai-gateway-usage`), awaiting merge and live verification; local-model token budgets still open
+**Status:** approved — phase 1 merged (#213); phase 2 implemented (`feat/ai-gateway-usage`), awaiting merge and live verification; local-model token accounting implemented on `feat/llm-aware-local-pools`, awaiting merge and live verification
 **Date:** 2026-12-27
 **Owner:** Lior
 **Scope:** `gitops/ai-infrastructure/wave-1/agentgateway`, Keycloak/LLDAP groups, Caddy route,
@@ -85,13 +85,29 @@ Implemented on `feat/ai-gateway-usage`:
   cloud FailClosed, local FailOpen. `conditional` cannot be combined with top-level `local`/`global`,
   hence the nesting.
 
+Implemented on `feat/llm-aware-local-pools`:
+
+- **Local-model token budgets and per-user local token metrics.** Verified live (after #217): tokens
+  are only counted for LLM-aware backends (`AgentgatewayBackend` `ai`); the local InferencePools were
+  plain HTTP backends (`protocol=http`, no `gen_ai_*` series), so the 2,000,000 local entry was
+  dormant. Now one AgentgatewayBackend per pool in ns `llm` (`wave-2/{llm-sim,vllm-cpu}/backend.yaml`,
+  `ai.provider.custom.backendRef` → InferencePool, `formats: [Completions]`, `ai.routes`
+  `/v1/chat/completions: Completions`, `*: Passthrough`) and the HTTPRoutes point at the backend.
+  EPP picking is preserved by construction (source, v1.8.1): the controller records the Backend →
+  InferencePool reference (`BuildAgwBackendReferences`), attaches the pool's `:inference`
+  InferenceRouting policy to the Gateway (`inference_plugin.go`), and the proxy looks that policy up
+  for the provider's backend and runs the ext-proc exchange before connecting
+  (`httpproxy.rs`, `build_simple_backend_call` → `apply_inference_routing`, comment: "policies indexed
+  without a port -- like the InferenceRouting policy the controller attaches to an InferencePool's
+  synthesized service -- are found for the provider backend"); upstream design 288 and the docs page
+  "Use AI policies with InferencePools" describe the same flow. Alternatives rejected: a policy on the
+  HTTPRoute (no policy field turns a plain HTTP backend into an LLM one) and `AgentgatewayModel`
+  (same custom-provider mechanism, more moving parts). Token metrics, `llm.*` and streaming usage
+  were reproduced with the 1.8.1 binary against a fake OpenAI server (custom provider, host
+  override); the EPP exchange cannot be reproduced locally, so prefix affinity is a live check.
+
 Still open in this phase:
 
-- **Local-model token budgets and per-user local token metrics.** Verified live and with the 1.8.1
-  binary: tokens are only counted for LLM-aware backends (`AgentgatewayBackend` `ai`); the local
-  InferencePools are plain HTTP backends (`protocol=http`, no `gen_ai_*` series), so the 2,000,000
-  local entry is dormant. Next: AgentgatewayBackend per pool with `ai.provider.custom.backendRef` →
-  InferencePool and HTTPRoutes pointing at it; test that the llm-d EPP still picks the endpoint.
 - Then consider opening cloud models wider (once a week of real usage shows the budget fits).
 - EPP (`:9090`) metrics need an authorized scrape; not collected.
 
@@ -130,7 +146,10 @@ Still open in this phase:
 - Controller translation of `frontend.metrics`/`accessLog` CEL (`apiKey.user_id`, routing header) and of
   nested `conditional[].policy.{local,global}` (CRD dry-run only; the CEL, the Tokens descriptor and the
   429 after the budget were exercised end to end in standalone mode), to be confirmed live after merge.
-- `InferencePool` as a `custom` provider `backendRef`: schema accepted by the 1.8.1 CRD, behavior untested.
+- `InferencePool` as a `custom` provider `backendRef`: schema accepted, source and docs show EPP picking
+  and token accounting together, token side reproduced with the 1.8.1 binary; the EPP side (prefix
+  affinity through the backend) and the local budget 429 are confirmed live after merge (test plan in
+  the PR).
 - Claude Code `count_tokens` on a Completions-only custom backend.
 - opencode, Cursor and OpenChamber remote-MCP OAuth support.
 - `InferencePool` as an `AgentgatewayModel` custom backend.

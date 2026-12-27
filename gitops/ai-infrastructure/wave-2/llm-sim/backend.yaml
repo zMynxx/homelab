@@ -1,0 +1,48 @@
+# The LLM-aware front of the InferencePool `llm-sim` (httproute.yaml routes to this, not to the
+# pool). An AgentgatewayBackend with a `custom` provider whose backendRef is the InferencePool:
+#   - agentgateway parses the OpenAI request/response, so tokens are counted per request
+#     (agentgateway_gen_ai_client_token_usage_*, `llm.*` CEL variables, access-log gen_ai.* fields)
+#     and the `unit: Tokens` global descriptors of llm-access (wave-1/agentgateway) are charged.
+#   - the pool's endpoint picker (llm-sim-epp) still picks the pod: the controller still emits the
+#     pool's InferenceRouting policy (the Backend -> InferencePool reference is attached to the
+#     Gateway like an HTTPRoute reference), and the proxy applies it to the provider's backend
+#     (crates/agentgateway/src/proxy/httpproxy.rs, "InferenceRouting policy the controller attaches
+#     to an InferencePool's synthesized service"). Documented upstream as "Use AI policies with
+#     InferencePools" (agentgateway.dev, llm/inference/inference-routing).
+# `backendRef` is namespace-local, so this lives next to the pool (and its HTTPRoute) in `llm`; no
+# ReferenceGrant is needed. No `model` is set: the client's model name goes to the pool unchanged.
+# `providerOverride` only names the provider in telemetry (gen_ai_system) and the cost catalog
+# (no entry, so no cost series).
+# ROUTES: chat completions are parsed (tokens counted); every other /v1 path the HTTPRoute lets
+# through (/v1/completions, /v1/embeddings, ...) is passed to the pool as is, without token
+# accounting (`*: Passthrough`), exactly as before. Without `routes` every path would be parsed as
+# chat completions.
+# Streaming: for `stream: true` the proxy sets stream_options.include_usage, so clients get one
+# extra SSE chunk (empty `choices`, with `usage`) before [DONE], as with the cloud backends.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: llm-sim
+  namespace: llm
+  labels:
+    app.kubernetes.io/name: llm-sim
+    app.kubernetes.io/part-of: llm-sim
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ai:
+    provider:
+      custom:
+        backendRef:
+          group: inference.networking.k8s.io
+          kind: InferencePool
+          name: llm-sim
+        providerOverride: llm-d-inference-sim
+        formats:
+          - type: Completions
+  policies:
+    ai:
+      routes:
+        "/v1/chat/completions": Completions
+        "*": Passthrough

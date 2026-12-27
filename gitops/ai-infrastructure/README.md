@@ -53,8 +53,8 @@ flowchart LR
   api --> actor[kagent agent actors<br/>gVisor, WorkerPool agents]
   actor -->|atenet-egress, svc-kagent key| gw
   gw -->|model = claude-* / gpt-5.5<br/>group agentgateway-cloud| cloud[Anthropic / OpenAI]
-  gw -->|model = qwen2.5-0.5b-instruct| p1[InferencePool vllm-qwen] --> vllm[vLLM CPU]
-  gw -->|model = qwen2.5-0.5b-sim| p2[InferencePool llm-sim] --> sim[3x simulator]
+  gw -->|model = qwen2.5-0.5b-instruct| b1[AgentgatewayBackend vllm-qwen] --> p1[InferencePool vllm-qwen] --> vllm[vLLM CPU]
+  gw -->|model = qwen2.5-0.5b-sim| b2[AgentgatewayBackend llm-sim] --> p2[InferencePool llm-sim] --> sim[3x simulator]
   p1 -. picks endpoint .-> epp1[EPP vllm-qwen-epp]
   p2 -. picks endpoint .-> epp2[EPP llm-sim-epp]
 ```
@@ -101,6 +101,11 @@ Model access is by group, carried in the API key's metadata (not by Keycloak): `
   only (agentgateway translates it to Anthropic's Messages API). Provider keys are SopsSecrets
   `anthropic-api-key` / `openai-api-key` (key `Authorization`); API keys of the providers' platforms
   only, never a personal subscription.
+- **Local pools are LLM-aware**: each pool (`llm-sim`, `vllm-qwen`) is fronted by an
+  AgentgatewayBackend of the same name in ns `llm` (`wave-2/*/backend.yaml`, provider `custom`,
+  `backendRef` → the InferencePool) and its HTTPRoute points at that backend, not at the pool. The
+  proxy parses `/v1/chat/completions` (token metrics, `llm.*`, the local token budget) and the llm-d
+  EPP still picks the pod. Other `/v1/*` paths pass through unmetered.
 - **vllm-cpu**: `vllm/vllm-openai-cpu:v0.36.0-arm64`, `Qwen/Qwen2.5-0.5B-Instruct` served as
   `qwen2.5-0.5b-instruct`. `--dtype float32` (RK3588 has no bf16), `--max-model-len 32768`,
   1 GiB KV cache, `--enable-auto-tool-choice --tool-call-parser hermes` (required by coding
@@ -218,8 +223,8 @@ latency p50/p95 and vLLM running/waiting requests.
 
 | Metric (VictoriaMetrics) | Labels | Notes |
 |---|---|---|
-| `agentgateway_gen_ai_client_token_usage_{sum,count,bucket}` | `user_id`, `gen_ai_token_type` (`input`/`output`), `gen_ai_request_model`, `gen_ai_system`, `route` | tokens per request; LLM-aware backends only = the **cloud models** |
-| `agentgateway_gen_ai_server_request_duration_*`, `agentgateway_gen_ai_client_cost_usd_total` | same | cloud models only |
+| `agentgateway_gen_ai_client_token_usage_{sum,count,bucket}` | `user_id`, `gen_ai_token_type` (`input`/`output`), `gen_ai_request_model`, `gen_ai_system`, `route` | tokens per request; LLM-aware backends only = the **cloud models** and the **local pools** (`gen_ai_system` = `vllm` / `llm-d-inference-sim`) |
+| `agentgateway_gen_ai_server_request_duration_*`, `agentgateway_gen_ai_client_cost_usd_total` | same | LLM-aware backends; cost only for the cloud models (the local providers have no price) |
 | `agentgateway_requests_total`, `agentgateway_request_duration_seconds_*`, `agentgateway_response_bytes_total` | `user_id`, `status`, `reason` (`APIKeyAuth`, `Authorization`, `RateLimit`, `Upstream`, ...), `route`, `backend`, `method` | every request; the model of a local request is its `route` (`llm/vllm-qwen`, `llm/llm-sim`) |
 | `vllm:num_requests_running`, `vllm:num_requests_waiting`, `vllm:kv_cache_usage_perc`, `vllm:{prompt,generation}_tokens_total` | `model_server`, `pod`, `model_name` | all users together, local models |
 
@@ -242,13 +247,18 @@ different budget gets a `value: <user_id>` entry in that file (merge; the pod re
 If the service is down, cloud models fail closed (500), local models fail open. Counters are in memory:
 a Dragonfly restart resets the day's usage.
 
-- **Local models have no token budget yet.** agentgateway only knows token counts of LLM-aware
-  backends (AgentgatewayBackend); the local pools are InferencePools reached as plain HTTP backends
-  (`protocol=http` in the metrics, no `gen_ai_*` series), so the 2,000,000 limit is configured but
-  never charged and local usage is limited by the 60 requests/min only. The way out (not done, EPP
-  behavior untested): an AgentgatewayBackend per pool with `ai.provider.custom.backendRef` ->
-  InferencePool (`formats: [{type: Completions, path: /v1/chat/completions}]`, passes server
-  dry-run), and HTTPRoutes pointing at it instead of the InferencePool.
+- **Local models count tokens only through their AgentgatewayBackend.** agentgateway only knows
+  token counts of LLM-aware backends. A route straight to an InferencePool is a plain HTTP backend
+  (`protocol=http`, no `gen_ai_*` series) and the 2,000,000 local budget is never charged, so
+  **every local pool route must point at an AgentgatewayBackend** (`provider.custom.backendRef` →
+  InferencePool) as `wave-2/llm-sim` and `wave-2/vllm-cpu` do; a new pool needs the same
+  `backend.yaml`. Check: `protocol="llm"` and `agentgateway_gen_ai_client_token_usage_sum` with
+  `gen_ai_system="vllm"` for `user_id`. Only chat completions are metered (a `Passthrough` route
+  covers the rest of `/v1`), and a streaming response gets one extra `usage` chunk, as on the cloud
+  models. The EPP keeps picking the endpoint (the controller attaches the pool's InferenceRouting
+  policy through the Backend → InferencePool reference); re-check prefix affinity after changing
+  these backends: six same-prefix requests to `qwen2.5-0.5b-sim` must report one pod in the
+  `X-Inference-Pod` response header of the simulator.
 - **Check the plumbing** after a change: `kubectl -n agentgateway-system get agentgatewaypolicy`
   (all Accepted/Attached), `kubectl -n agentgateway-system get dragonfly,deploy,pods`
   (`ai-ratelimit-cache`, `ai-ratelimit`), and
@@ -259,6 +269,9 @@ a Dragonfly restart resets the day's usage.
   requests (a small `max_tokens` still bills the prompt): expect 200, then 429 with `x-ratelimit-*` /
   `retry-after`. Then restore the value and `just ai-key-revoke test-budget`. Usage of a day can only
   be reset by deleting the Dragonfly pod (that resets everybody's counters).
+- **Test the local budget** the same way with the `local` entry (`requests_per_unit`, e.g. 100) and
+  a key with only `agentgateway-users`: two `qwen2.5-0.5b-sim` requests (the simulator reports
+  usage; ~20-50 tokens each) → 200, then 429. Restore 2000000 afterwards.
 
 ## Operations
 
@@ -310,7 +323,5 @@ kubectl -n agentgateway-system logs deploy/ai-gateway -f
 
 - opencode as a Substrate actor (idle snapshots): needs a template/actor reconciler, a suspend
   driver, an mTLS front proxy for browsers, and proof that Bun survives a gVisor memory snapshot.
-- Make the local pools LLM-aware (AgentgatewayBackend custom provider -> InferencePool) so the local
-  token budget and per-user local token metrics work (plan phase 2, remaining item); MCP front door
-  (phase 3).
+- MCP front door (phase 3).
 - Real kagent auth, and #208.

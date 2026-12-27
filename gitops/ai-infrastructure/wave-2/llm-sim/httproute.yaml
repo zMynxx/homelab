@@ -1,8 +1,11 @@
 ---
 # Routes OpenAI requests whose body says "model": "qwen2.5-0.5b-sim" (/v1/*) from the shared
-# ai-gateway to the InferencePool `llm-sim` (rendered by the llm-d-router-gateway chart in
-# kustomization.yaml; the pool's endpoint picker is llm-sim-epp:9002). The header is written from
-# the request body by the PreRouting AgentgatewayPolicy `model-routing` in wave-1/agentgateway
+# ai-gateway to the AgentgatewayBackend `llm-sim` (backend.yaml), whose custom provider targets the
+# InferencePool `llm-sim` (rendered by the llm-d-router-gateway chart in kustomization.yaml; the
+# pool's endpoint picker is llm-sim-epp:9002). Going through the backend instead of straight to the
+# pool is what makes the proxy count tokens (metrics, budgets); the EPP still picks the pod. The
+# header is written from the request body by the PreRouting AgentgatewayPolicy `model-routing` in
+# wave-1/agentgateway
 # (model-based routing: wave-2/vllm-cpu serves another model on the same /v1 path). A request
 # with another model name, or without a JSON body, matches no route and gets a 404.
 # The chart's own httpRoute.create is not used: it hardcodes the parent Gateway name to the
@@ -36,8 +39,8 @@ spec:
               name: X-Gateway-Base-Model-Name
               value: qwen2.5-0.5b-sim
       backendRefs:
-        - group: inference.networking.k8s.io
-          kind: InferencePool
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
           name: llm-sim
       timeouts:
         request: 300s

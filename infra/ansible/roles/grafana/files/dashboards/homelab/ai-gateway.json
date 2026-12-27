@@ -389,7 +389,7 @@
     {
       "type": "table",
       "title": "Tokens per user and model (24h)",
-      "description": "Input + output tokens in the last 24 hours (LLM-aware backends only: local vLLM pools are not counted by the gateway, see the vLLM row for their throughput).",
+      "description": "Input + output tokens in the last 24 hours (every route whose backend is an AgentgatewayBackend: cloud models and the local pools).",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
