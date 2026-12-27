@@ -21,7 +21,12 @@
 #   --kv-cache-memory-bytes        1 GiB KV cache. The CPU platform otherwise sizes it from
 #                                  --gpu-memory-utilization over the whole node's RAM, so pin it
 #                                  (VLLM_CPU_KVCACHE_SPACE is the legacy spelling of the same).
-#   --max-model-len 4096           bounds the per-sequence KV need.
+#   --max-model-len 32768          Qwen2.5's native context. Coding agents (opencode) send ~10k
+#                                  tokens of system prompt + tool schemas; fp32 KV is ~24 KiB/token
+#                                  (24 layers x 2 KV heads x 64 dims x k+v x 4 B), so a full
+#                                  sequence (~768 MiB) fits the 1 GiB cache.
+#   --enable-auto-tool-choice      OpenAI `tool_choice: auto` (opencode, kagent); Qwen2.5 emits
+#   --tool-call-parser hermes      Hermes-style <tool_call> JSON, per the vLLM tool-calling docs.
 #   --max-num-seqs 8               a handful of concurrent sequences is all four cores can serve.
 #
 # Threads: VLLM_CPU_OMP_THREADS_BIND=4-7 pins the four OpenMP threads to cores 4-7 (the
@@ -107,7 +112,10 @@ spec:
             - --dtype
             - float32
             - --max-model-len
-            - "4096"
+            - "32768"
+            - --enable-auto-tool-choice
+            - --tool-call-parser
+            - hermes
             - --max-num-seqs
             - "8"
             - --kv-cache-memory-bytes

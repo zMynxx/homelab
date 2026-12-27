@@ -24,7 +24,12 @@
       },
       // No `discovery`: the gateway has no GET /v1/models route, so models are listed here.
       "models": {
-        "qwen2.5-0.5b-instruct": { "name": "Qwen2.5 0.5B Instruct (vLLM)" },
+        // limit must match vLLM's --max-model-len (wave-2/vllm-cpu): opencode otherwise assumes a
+        // 200k context and asks for 32k output tokens, which vLLM rejects.
+        "qwen2.5-0.5b-instruct": {
+          "name": "Qwen2.5 0.5B Instruct (vLLM)",
+          "limit": { "context": 32768, "output": 4096 }
+        },
         "qwen2.5-0.5b-sim": { "name": "Qwen2.5 0.5B (llm-d simulator)" }
       }
     }
