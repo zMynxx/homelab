@@ -38,6 +38,7 @@ helmCharts:
 
 resources:
   - vllm-qwen.yaml
+  - backend.yaml
   - httproute.yaml
 
 patches:

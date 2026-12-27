@@ -8,7 +8,8 @@
 # gitops/platform/wave-1/otel-collector/values.yaml): `user_id` (= LLDAP username, or
 # `svc-<consumer>`) is added as a label to every proxy metric that has route labels, e.g.
 #   agentgateway_gen_ai_client_token_usage_sum{user_id, gen_ai_token_type="input|output",
-#     gen_ai_request_model, gen_ai_system}   (LLM-aware backends only: the cloud models)
+#     gen_ai_request_model, gen_ai_system}   (LLM-aware backends only: the cloud models and the local
+#     pools' AgentgatewayBackends, wave-2/llm-sim + wave-2/vllm-cpu backend.yaml)
 #   agentgateway_requests_total{user_id, status, reason, route, backend}   (everything)
 # The model is already a label of the LLM metrics (gen_ai_request_model) and of the request metrics
 # through `route` (llm/vllm-qwen, llm/llm-sim, agentgateway-system/cloud-models), so there is no

@@ -14,10 +14,10 @@
 # match on. Authorizing on the very header that selects the route means a client can never reach a
 # backend its group does not cover, whatever it puts in the body. Cloud models (the list below,
 # keep it equal to the HTTPRoutes in llm-cloud.yaml) need group agentgateway-cloud; every other
-# model (the local InferencePools) needs agentgateway-users; a request without the header
-# (GET /v1/models) needs either group. Failure -> 403. We use the header instead of
-# `llm.requestModel` because the local pools are InferencePools, not AI backends, so the LLM
-# fields are not populated for them.
+# model (the local pools) needs agentgateway-users; a request without the header
+# (GET /v1/models) needs either group. Failure -> 403. The header is used instead of
+# `llm.requestModel` because it is the value that selects the route and exists before any
+# backend runs; `llm.*` is only filled once the LLM backend has parsed the body.
 #
 # RATE LIMITS (`rateLimit.conditional`, first matching entry wins; `conditional` cannot be mixed
 # with top-level `local`/`global`, but each entry's policy may carry both):
@@ -33,12 +33,13 @@
 #   FAILURE MODE if the rate-limit service or its Dragonfly is down: cloud is FailClosed (the
 #   requests that cost money get a 500 rather than served without a budget); local is
 #   FailOpen (free CPU inference should not stop because a counter store restarts).
-#   LOCAL TOKEN BUDGET IS NOT ENFORCED YET: the proxy only knows token counts of LLM-aware backends
-#   (AgentgatewayBackend ai: the cloud models). The local pools are InferencePools reached as plain
-#   HTTP backends, so no `Tokens` descriptor is produced for them (verified: their requests carry
-#   protocol=http and no gen_ai_* metrics). The local `global` block below is dormant until the local
-#   routes go through an AgentgatewayBackend with provider.custom.backendRef -> InferencePool
-#   (README, Budgets); until then local models are limited by the 60/min request limit only.
+#   LOCAL TOKEN BUDGET: the proxy only knows token counts of LLM-aware backends (AgentgatewayBackend
+#   `ai`). The cloud models are such backends (llm-cloud.yaml); the local pools are reached through
+#   AgentgatewayBackends of their own with a `custom` provider -> InferencePool (wave-2/llm-sim,
+#   wave-2/vllm-cpu `backend.yaml`; the llm-d endpoint picker still picks the pod), so the local
+#   `Tokens` descriptor below is charged too. A route straight to an InferencePool is a plain HTTP
+#   backend: protocol=http, no gen_ai_* metrics, no `Tokens` charge, the budget silently dormant.
+#   Only /v1/chat/completions is parsed; other /v1 paths of the local pools pass through unmetered.
 #   Request counts do not protect the provider bill; the budgets and the agentgateway-cloud group do.
 #
 # WHY THIS DOES NOT COLLIDE WITH model-routing: both policies target the Gateway, but policies

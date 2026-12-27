@@ -29,6 +29,7 @@ helmCharts:
 resources:
   - namespace.yaml
   - llm-sim.yaml
+  - backend.yaml
   - httproute.yaml
 
 patches:

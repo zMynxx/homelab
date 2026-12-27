@@ -1,0 +1,35 @@
+# The LLM-aware front of the InferencePool `vllm-qwen` (httproute.yaml routes to this, not to the
+# pool): an AgentgatewayBackend with a `custom` provider whose backendRef is the InferencePool.
+# agentgateway parses the OpenAI request/response, so tokens are counted per user
+# (agentgateway_gen_ai_client_token_usage_*, access-log gen_ai.* fields) and the local `unit: Tokens`
+# budget of llm-access (wave-1/agentgateway) is charged, while the pool's endpoint picker
+# (vllm-qwen-epp) still picks the pod. See wave-2/llm-sim/backend.yaml for the evidence, the
+# routes/streaming notes and why the backend sits in the pool's namespace. No `model` is set: the
+# client's model name (qwen2.5-0.5b-instruct) goes to vLLM unchanged.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: vllm-qwen
+  namespace: llm
+  labels:
+    app.kubernetes.io/name: vllm-qwen
+    app.kubernetes.io/part-of: vllm-cpu
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ai:
+    provider:
+      custom:
+        backendRef:
+          group: inference.networking.k8s.io
+          kind: InferencePool
+          name: vllm-qwen
+        providerOverride: vllm
+        formats:
+          - type: Completions
+  policies:
+    ai:
+      routes:
+        "/v1/chat/completions": Completions
+        "*": Passthrough
