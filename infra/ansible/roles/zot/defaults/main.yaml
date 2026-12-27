@@ -51,3 +51,4 @@ zot_sync_upstreams:
   - https://reg.kyverno.io
   - https://public.ecr.aws
   - https://cr.agentgateway.dev
+  - https://xpkg.crossplane.io

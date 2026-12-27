@@ -1,0 +1,19 @@
+# Crossplane v2 core: the control plane for managing external infrastructure as Kubernetes
+# resources. Providers (e.g. Proxmox) and their ProviderConfigs/managed resources live in
+# separate apps that sync after this one, since they need the pkg.crossplane.io CRDs.
+#
+# No OCI chart upstream, so the chart comes from charts.crossplane.io. The image
+# (xpkg.crossplane.io/crossplane/crossplane) stays upstream in Git; zot-image-rewrite sends the
+# pods through Zot.
+#
+# The chart ships no CRDs: Crossplane's init container installs them at startup, so Argo CD
+# never owns them and removing this app leaves them in place.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+helmCharts:
+  - name: crossplane
+    repo: https://charts.crossplane.io/stable
+    version: 2.5.0
+    releaseName: crossplane
+    namespace: crossplane-system
+    valuesFile: values.yaml
