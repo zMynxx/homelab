@@ -1,5 +1,6 @@
-# LXC containers from infra/ansible/vars/lxc.yaml, observed only. external-name is the CTID
-# (bpg's resource ID); nodeName/vmId let the provider read them.
+# LXC containers from infra/ansible/vars/lxc.yaml, observed only. external-name is <node>/<CTID>:
+# Observe-only resources are read through `terraform import`, and bpg's importer only accepts
+# node/id (a bare CTID fails with "unexpected format of ID"). The provider keeps that value.
 ---
 apiVersion: virtualenvironmentcontainer.proxmoxbpg.m.crossplane.io/v1alpha1
 kind: EnvironmentContainer
@@ -7,7 +8,7 @@ metadata:
   name: cockpit
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "100"
+    crossplane.io/external-name: "pve/100"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -20,7 +21,7 @@ metadata:
   name: oauth2-proxy
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "102"
+    crossplane.io/external-name: "pve/102"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -33,7 +34,7 @@ metadata:
   name: zot
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "103"
+    crossplane.io/external-name: "pve/103"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -46,7 +47,7 @@ metadata:
   name: defguard
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "104"
+    crossplane.io/external-name: "pve/104"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -59,7 +60,7 @@ metadata:
   name: defguard-edge
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "105"
+    crossplane.io/external-name: "pve/105"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -72,7 +73,7 @@ metadata:
   name: teleport
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "106"
+    crossplane.io/external-name: "pve/106"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -85,7 +86,7 @@ metadata:
   name: semaphore
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "107"
+    crossplane.io/external-name: "pve/107"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -98,7 +99,7 @@ metadata:
   name: homarr
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "108"
+    crossplane.io/external-name: "pve/108"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -111,7 +112,7 @@ metadata:
   name: lldap
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "109"
+    crossplane.io/external-name: "pve/109"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -124,7 +125,7 @@ metadata:
   name: keycloak
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "113"
+    crossplane.io/external-name: "pve/113"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -137,7 +138,7 @@ metadata:
   name: media
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "114"
+    crossplane.io/external-name: "pve/114"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -150,7 +151,7 @@ metadata:
   name: jellyfin
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "115"
+    crossplane.io/external-name: "pve/115"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -163,7 +164,7 @@ metadata:
   name: semaphore-runner
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "116"
+    crossplane.io/external-name: "pve/116"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -176,7 +177,7 @@ metadata:
   name: netbox
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "117"
+    crossplane.io/external-name: "pve/117"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -189,7 +190,7 @@ metadata:
   name: ntfy
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "118"
+    crossplane.io/external-name: "pve/118"
 spec:
   managementPolicies: [Observe]
   forProvider:
@@ -202,7 +203,7 @@ metadata:
   name: grafana
   namespace: proxmox
   annotations:
-    crossplane.io/external-name: "120"
+    crossplane.io/external-name: "pve/120"
 spec:
   managementPolicies: [Observe]
   forProvider:
