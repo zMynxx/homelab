@@ -1,0 +1,65 @@
+# Engram Cloud 3.9.0 (https://github.com/Gentleman-Programming/engram) — the shared sync hub for
+# Engram, the agent-memory tool. Each machine keeps its own local Engram store (SQLite, the source
+# of truth for that machine); this hub replicates those stores through Postgres so memory written
+# on one laptop is available on the others (and, later, to in-cluster agents). Deployment
+# `engram-cloud` + CNPG cluster `engram-pg` in namespace `engram`.
+#
+# URL: https://engram.opnsense.internal (LAN and Defguard VPN; Caddy route + DNS in
+#      infra/ansible/vars/routes.yaml). Path: client -> Caddy (TLS) -> istio-ingress
+#      192.168.30.201:80 -> VirtualService -> Service engram-cloud:18080 (plain HTTP).
+# TLS has to end at Caddy: the server speaks no TLS and the engram clients refuse to send the bearer
+# token over non-HTTPS. No SSO on the route: the clients are CLI/MCP processes using a bearer token.
+#
+# IMAGE: ghcr.io/gentleman-programming/engram:3.9.0@sha256:... (multi-arch amd64 + arm64).
+# Tag AND digest: zot-image-rewrite only rewrites the registry part (ghcr.io is a Zot upstream), so
+# the pod gets zot.opnsense.internal/ghcr.io/gentleman-programming/engram:3.9.0@sha256:… and still
+# resolves by digest; the tag stays for Renovate and for humans. Git keeps the upstream reference.
+#
+# AUTH (all env, Secret `engram-cloud` from engram-cloud.sops.yaml, none in Git in the clear):
+#   ENGRAM_CLOUD_TOKEN         legacy shared sync bearer
+#   ENGRAM_JWT_SECRET          JWT signing secret; distinct from the pepper
+#   ENGRAM_CLOUD_TOKEN_PEPPER  enables managed per-user tokens (hashed with this pepper)
+# ENGRAM_CLOUD_ALLOWED_PROJECTS=homelab is an explicit allowlist (never `*`): only that project can
+# be synced. ENGRAM_CLOUD_INSECURE_NO_AUTH and ENGRAM_CLOUD_ADMIN are deliberately unset.
+# Per-user tokens come from the managed-principal flow, not from Git: `just engram-bootstrap-admin`
+# runs `engram cloud bootstrap admin` inside the pod (prints the raw token once; refuses if an admin
+# already exists; `engram cloud bootstrap recover-token` re-issues one). Laptop side: `just engram-enroll`.
+# Rotating a SopsSecret value restarts the pod (Reloader). Rotate the pepper only together with
+# re-issuing the managed tokens, which are hashed with it.
+#
+# DATABASE: CNPG `engram-pg` (PostgreSQL 16, 1 instance, 2Gi on Piraeus). Engram migrates the schema
+# at startup as the database owner. The connection URL is built in the Deployment from the CNPG
+# secret `engram-pg-app` parts with sslmode=require (CNPG serves TLS with its own CA; `require`
+# encrypts without verifying, which is what an in-cluster hop needs).
+#
+# SINGLE INSTANCE: replicas 1 with strategy Recreate (migration race, per-process dashboard cache);
+# a restart is a short outage and the clients just sync again later.
+#
+# EXPOSURE / BLAST RADIUS: the hub holds the full text of every synced memory and prompt and its
+# dashboard shows them, so the route is `vpn: true` only and network-policy.yaml admits only the
+# Istio ingress gateway to the pods (and CNPG's own traffic to Postgres). The namespace is not in the
+# Ambient mesh (kyverno-policies/istio-ambient.yaml exclusion + explicit label), like the rest of the AI lane.
+#
+# Needs from other apps: CNPG operator, Piraeus, SOPS secrets operator, Reloader, Istio ingress.
+# Planned follow-up: an in-cluster (kagent) replica of the hub.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: engram
+
+resources:
+  - namespace.yaml
+  - engram-cloud.sops.yaml
+  - postgres.yaml
+  - network-policy.yaml
+  - deployment.yaml
+  - service.yaml
+  - virtualservice.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: engram
+      app.kubernetes.io/part-of: ai-infrastructure
+      app.kubernetes.io/managed-by: argocd
+    includeSelectors: false
+    includeTemplates: false

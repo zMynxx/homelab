@@ -1,0 +1,32 @@
+---
+# engram.opnsense.internal through the Istio ingress gateway. Path from a client:
+#   engram CLI on a laptop -> Caddy on OPNsense (TLS, per-VLAN DNS; infra/ansible/vars/routes.yaml,
+#   `vpn: true` for Defguard clients) -> istio-ingress LB 192.168.30.201:80 -> this VirtualService.
+# TLS must end at Caddy: Engram Cloud serves plain HTTP and its clients refuse to send the bearer
+# token over anything but HTTPS. No SSO in front: the clients are CLI/MCP processes that
+# authenticate with a bearer token, which oauth2-proxy cannot handle.
+#
+# `retries.attempts: 0` stops Envoy replaying a sync POST on a connection reset. No `timeout`: an
+# Istio route has none unless set (and the CRD rejects 0s).
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: engram
+  namespace: engram
+  labels:
+    app.kubernetes.io/name: engram
+    app.kubernetes.io/part-of: ai-infrastructure
+    app.kubernetes.io/managed-by: argocd
+spec:
+  hosts:
+    - engram.opnsense.internal
+  gateways:
+    - istio-ingress/main
+  http:
+    - retries:
+        attempts: 0
+      route:
+        - destination:
+            host: engram-cloud.engram.svc.cluster.local
+            port:
+              number: 18080

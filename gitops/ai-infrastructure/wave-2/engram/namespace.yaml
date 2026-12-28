@@ -1,0 +1,20 @@
+---
+# Engram Cloud hub and its database. Non-root, no privileges: the cluster default PSA (baseline
+# enforce) applies.
+# Not enrolled in Istio Ambient, like the rest of the AI lane: the only client is the Istio ingress
+# gateway (plain HTTP, TLS ends at Caddy) and nothing here needs mesh mTLS. The ingress-only
+# NetworkPolicy (network-policy.yaml) is the access control instead.
+# kyverno-policies/istio-ambient.yaml excludes the namespace, but that MutatingPolicy only fires
+# on CREATE and can lose the race against this app on first sync, so the label opts out explicitly.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: engram
+  labels:
+    app.kubernetes.io/name: engram
+    app.kubernetes.io/part-of: ai-infrastructure
+    app.kubernetes.io/managed-by: argocd
+    istio.io/dataplane-mode: none
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    argocd.argoproj.io/sync-options: Delete=false

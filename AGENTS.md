@@ -14,7 +14,8 @@ operational runbook) and the skills under `.opencode/skills/`.
   `cks-security`, `infrastructure`, `lxc-app`.
 - `memory/MEMORY.md` — index of the only in-repo memory store (`memory/`): prior
   context and decisions. Check before re-solving something. Session history
-  lives in the Engram MCP, not in the repo.
+  lives in Engram (MCP), not in the repo; it is shared across machines through
+  the in-cluster Engram Cloud hub (project `homelab`).
 - The [Routing index](#routing-index) below — jump straight to the right docs.
 
 ## Repository layout (actual)
@@ -80,6 +81,7 @@ Pitfall numbers refer to the "Critical Pitfalls" in `CLAUDE.md`.
 | VPN (Defguard) | `network/DEFGUARD_VPN.md`; `infra/ansible/roles/defguard/`; `infra/ansible/roles/defguard_edge/`; `infra/ansible/vars/defguard_config.yaml` | `infrastructure` |
 | Ansible / LXC apps | `infra/ansible/README.md`; `infra/ansible/playbooks/lxc.yaml`; `infra/ansible/vars/lxc.yaml`; `just/ansible.just` | `lxc-app` |
 | AI infrastructure | `gitops/ai-infrastructure/README.md`; `docs/plans/2026-12-27-team-ai-gateway.md`; `just/ai.just` | `gitops` |
+| Agent memory (Engram) | `memory/MEMORY.md`; `gitops/ai-infrastructure/wave-2/engram/`; `gitops/ai-infrastructure/README.md` (Engram Cloud section); `just/ai.just` (`engram-*`) | `gitops` |
 | Secrets / SOPS | `gitops/README.md` (Secrets Management: SOPS + age); `.sops.yaml`; `CLAUDE.md` (Secrets Management) | `homelab-conventions` |
 | Observability | `gitops/platform/wave-0/victoria-metrics/`; `gitops/platform/wave-1/` (tempo, victoria-logs, otel-collector); `infra/ansible/roles/alloy/`; `just/observability.just` | `infrastructure` |
 | Plans / design history | `docs/plans/`; `infra/docs/ARCHITECTURE.md` | `homelab-conventions` |

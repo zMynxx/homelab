@@ -1,6 +1,6 @@
 # Memory Index
 
-This is the only in-repo agent memory store (`memory/`); Engram holds session history, not repo notes.
+This is the only in-repo agent memory store (`memory/`); Engram holds session history, not repo notes, and is shared across machines through the in-cluster Engram Cloud hub (project `homelab`).
 New notes need YAML front-matter (`type`, `components`, `status`, `date`) and a line in this index.
 
 ## Current

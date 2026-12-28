@@ -1,0 +1,158 @@
+---
+# Engram Cloud 3.9.0 (`engram cloud serve`): the sync hub that replicates the local Engram stores
+# (SQLite on each laptop) through Postgres. See kustomization.yaml for the design.
+#
+# replicas 1 + Recreate: the server migrates the schema at startup (two instances would race) and
+# keeps a per-process dashboard cache. There is no graceful drain, a restart is a short outage the
+# clients ride out (they retry on the next sync).
+#
+# Non-root as upstream's own USER (uid 10001, `engram`) with a read-only root filesystem; /tmp is an
+# emptyDir. Satisfies require-non-root and baseline PSA, so no Kyverno exemption is needed.
+#
+# Config is env only. Not set on purpose: ENGRAM_CLOUD_INSECURE_NO_AUTH (disables auth) and
+# ENGRAM_CLOUD_ADMIN (a legacy shared-admin switch; admins are managed principals, see
+# `just engram-bootstrap-admin`). ENGRAM_PORT and ENGRAM_CLOUD_HOST override code defaults (8080,
+# 127.0.0.1) that would make the pod unreachable. The database URL is assembled from the CNPG
+# secret's parts (the DB_* vars must stay above ENGRAM_DATABASE_URL: $(VAR) only sees earlier
+# entries) to pin sslmode=require; the host is the namespace-qualified Service FQDN.
+#
+# Startup: all paths answer 503 while migrating; GET /health on :18080 -> 200 when ready, so the
+# startupProbe allows up to 5 minutes and readiness uses the same endpoint. Liveness is a plain
+# TCP check, so a slow migration or a database blip never turns into a restart loop.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: engram-cloud
+  namespace: engram
+  labels:
+    app: engram-cloud
+    app.kubernetes.io/name: engram
+    app.kubernetes.io/part-of: ai-infrastructure
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    # Restart when the SopsSecret changes (token/JWT secret/pepper rotation).
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: engram-cloud
+  template:
+    metadata:
+      labels:
+        app: engram-cloud
+        app.kubernetes.io/name: engram
+        app.kubernetes.io/part-of: ai-infrastructure
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role
+                    operator: NotIn
+                    values: [heavy]
+      containers:
+        - name: engram
+          image: ghcr.io/gentleman-programming/engram:3.9.0@sha256:814834f06d0eee754f22594a48e3c4a3ca02a33bba6d0532e4905ba31e76a53a
+          imagePullPolicy: IfNotPresent
+          # ENTRYPOINT is `engram`, CMD is `cloud serve`.
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: engram-pg-app
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: engram-pg-app
+                  key: password
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: engram-pg-app
+                  key: dbname
+            - name: ENGRAM_DATABASE_URL
+              value: postgres://$(DB_USER):$(DB_PASSWORD)@engram-pg-rw.engram.svc.cluster.local:5432/$(DB_NAME)?sslmode=require
+            - name: ENGRAM_PORT
+              value: "18080"
+            - name: ENGRAM_CLOUD_HOST
+              value: 0.0.0.0
+            # Explicit allowlist of syncable projects, comma-separated; never `*`.
+            - name: ENGRAM_CLOUD_ALLOWED_PROJECTS
+              value: homelab
+            - name: ENGRAM_CLOUD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: engram-cloud
+                  key: ENGRAM_CLOUD_TOKEN
+            - name: ENGRAM_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: engram-cloud
+                  key: ENGRAM_JWT_SECRET
+            - name: ENGRAM_CLOUD_TOKEN_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: engram-cloud
+                  key: ENGRAM_CLOUD_TOKEN_PEPPER
+          ports:
+            - name: http
+              containerPort: 18080
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            # Writable HOME for `engram cloud bootstrap ...` run via kubectl exec (the CLI may create ~/.engram).
+            - name: home
+              mountPath: /home/engram
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: home
+          emptyDir:
+            sizeLimit: 64Mi
