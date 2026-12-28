@@ -6,7 +6,8 @@
 #
 # METRICS (scraped from :15020 by the otel-collector job `ai-gateway`, see
 # gitops/platform/wave-1/otel-collector/values.yaml): `user_id` (= LLDAP username, or
-# `svc-<consumer>`) is added as a label to every proxy metric that has route labels, e.g.
+# `svc-<consumer>`; on the MCP listener (mcp.yaml) the username of the Keycloak token,
+# `jwt.preferred_username`) is added as a label to every proxy metric that has route labels, e.g.
 #   agentgateway_gen_ai_client_token_usage_sum{user_id, gen_ai_token_type="input|output",
 #     gen_ai_request_model, gen_ai_system}   (LLM-aware backends only: the cloud models and the local
 #     pools' AgentgatewayBackends, wave-2/llm-sim + wave-2/vllm-cpu backend.yaml)
@@ -15,13 +16,15 @@
 # through `route` (llm/vllm-qwen, llm/llm-sim, agentgateway-system/cloud-models), so there is no
 # separate `model` label: one taken from the X-Gateway-Base-Model-Name header would be client
 # controlled (unknown models 404 before authentication) and could grow the series count without
-# bound. Requests without a valid key (401) get `user_id="unknown"` (the expression fails; checked
-# with the 1.8.1 binary). Cardinality is the number of key holders (a handful) times the series of
+# bound. Requests without a valid key or token (401) get `user_id="unknown"` (the expression fails;
+# checked with the 1.8.1 binary, also `default(apiKey.user_id, jwt.preferred_username)` for the two
+# credential types: one expression serves both listeners). Cardinality is the number of key holders (a handful) times the series of
 # a metric; do not add more per-request labels.
 #
 # ACCESS LOG (stdout, text format): the proxy already logs one `request ...` line per request
 # (gateway, route, endpoint, http.*, protocol, gen_ai.* tokens for LLM-aware backends, duration).
-# These add `user_id` (anonymous when the key was missing/invalid), `model` (the routing header,
+# These add `user_id` (API key owner, else the token's username; anonymous when the credential was
+# missing/invalid), `model` (the routing header,
 # else the LLM request model, else unknown) and `total_tokens` (normalized input + output; only
 # present on LLM-aware backends). Status is `http.status`, already in the line. The collector's
 # filelog receiver ships the line to VictoriaLogs as the log body; no OTLP export is configured:
@@ -53,12 +56,12 @@ spec:
       attributes:
         add:
           - name: user_id
-            expression: apiKey.user_id
+            expression: default(apiKey.user_id, jwt.preferred_username)
     accessLog:
       attributes:
         add:
           - name: user_id
-            expression: default(apiKey.user_id, "anonymous")
+            expression: default(apiKey.user_id, default(jwt.preferred_username, "anonymous"))
           - name: model
             expression: >-
               default(request.headers["x-gateway-base-model-name"], default(llm.requestModel, "unknown"))

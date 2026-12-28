@@ -18,7 +18,7 @@
 # are wave 1 with SkipDryRunOnMissingResource, so a sync that races the Gateway API CRDs of
 # wave-0 fails on those objects only and the controller keeps running.
 #
-# ACCESS: every request to the data plane needs a per-user API key (llm-access.yaml: apiKeyAuthentication
+# ACCESS: every request to the model API (listener `http`) needs a per-user API key (llm-access.yaml: apiKeyAuthentication
 # with hashes in llm-api-keys.yaml, model access by group, request rate limit per user). Keys:
 # `just ai-key-create <user> <groups>` / `just ai-key-revoke <user>`; in-cluster consumers (opencode,
 # kagent) hold service keys in SopsSecrets. Cloud models (Anthropic, OpenAI; llm-cloud.yaml) are
@@ -28,6 +28,10 @@
 # USAGE + BUDGETS: ai-gateway-observability.yaml puts the caller (`user_id`) on the proxy's Prometheus
 # metrics and access log lines; llm-access.yaml also sets a per-user daily token budget through the
 # global rate-limit service of the sibling app wave-1/ai-ratelimit (envoyproxy/ratelimit + Dragonfly).
+# MCP: https://ai.opnsense.internal/mcp is kagent's MCP server behind Keycloak OAuth (mcp.yaml; JWKS
+# trust in mcp-keycloak-jwks.yaml; Keycloak client agw-mcp-opencode in infra/ansible/vars/keycloak.yaml).
+# It has a listener of its own (`mcp`, port 8080) so the API-key policies of the model API
+# (listener `http`) never apply to it. Client setup and tests: gitops/ai-infrastructure/README.md.
 # EXPOSURE: in-cluster clients use http://ai-gateway.agentgateway-system (ClusterIP, see
 # ai-gateway.yaml); people use https://ai.opnsense.internal/v1 (ai-gateway-ingress.yaml: Caddy, LAN +
 # VPN, no SSO, the gateway authenticates). The admin UI is published separately at
@@ -58,6 +62,8 @@ resources:
   - ai-gateway-ingress.yaml
   - model-routing.yaml
   - llm-access.yaml
+  - mcp.yaml
+  - mcp-keycloak-jwks.yaml
   - ai-gateway-observability.yaml
   - llm-api-keys.yaml
   - llm-cloud.yaml

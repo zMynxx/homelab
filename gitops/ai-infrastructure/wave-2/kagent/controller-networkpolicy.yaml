@@ -1,0 +1,77 @@
+# Who may reach the kagent controller (ports 8083 plaintext API/A2A/MCP, 8444 TLS API).
+#
+# WHY: kagent runs auth mode `insecure`: the caller's identity is whatever `?user_id=` / the
+# `X-User-Id` header says (default admin@kagent.dev), so anything that can reach 8083 can act as
+# anybody, start agents and read their sessions. The ai-gateway's MCP front door (agentgateway
+# wave-1, mcp.yaml) sets that header from a validated Keycloak token; that only means something
+# if the gateway is the only way in for people.
+#
+# Selecting the controller pods flips them to default-deny for ingress, so every legitimate client
+# is listed (established from the controller's own gRPC log, 24 h, a live Hubble capture on the
+# controller's node, and the manifests; the namespaces are not meshed, so the peers are the
+# real pod IPs):
+#   8083  kagent-ui (its nginx proxies /api, /a2a, /mcp: the SSO-gated console behind Caddy)
+#         ate-system/atenet-egress (Substrate's egress gateway: agent actors call back to the controller
+#           over plain HTTP, BootstrapService/TaskStoreService/A2A, and reach other agents through it)
+#         agentgateway-system ai-gateway proxy pods (the MCP front door, kagent-mcp backend)
+#         the controller itself (it dials its own Service, seen as 169.254.42.1 from the pod)
+#   8444  ate-system/atenet-egress only (the TLS API runtimes use once config.runtimeDefaults.controlPlaneUrl
+#         points at it; unused today)
+# Not needed: kubelet probes (the host is always admitted), the Istio ingress gateway (it only routes to
+# kagent-ui), Argo CD (health is read from the API server), Prometheus (the controller has no scrape
+# port). Egress is not restricted (policyTypes: Ingress): the controller still reaches the API server,
+# Postgres, ate-api/atenet-router/idp and the model backends.
+#
+# If an agent run or the UI starts failing with connection errors after a change here:
+#   hubble observe --to-pod kagent/<controller pod> --verdict DROPPED   (cilium agent on its node)
+# and add the source it shows. Removing this file from kustomization.yaml restores the old behaviour.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagent-controller
+  namespace: kagent
+  labels:
+    app.kubernetes.io/name: kagent
+    app.kubernetes.io/part-of: kagent
+    app.kubernetes.io/managed-by: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagent
+      app.kubernetes.io/instance: kagent
+      app.kubernetes.io/component: controller
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kagent
+              app.kubernetes.io/instance: kagent
+              app.kubernetes.io/component: ui
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kagent
+              app.kubernetes.io/instance: kagent
+              app.kubernetes.io/component: controller
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway-system
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: ai-gateway
+      ports:
+        - port: 8083
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ate-system
+          podSelector:
+            matchLabels:
+              app: atenet-egress
+      ports:
+        - port: 8083
+          protocol: TCP
+        - port: 8444
+          protocol: TCP

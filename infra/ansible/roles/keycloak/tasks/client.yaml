@@ -4,6 +4,10 @@
 # kc.access_groups, plus a browser-flow override that denies users without that role.
 # `pkce: true` additionally enforces PKCE S256 on the client (used by step-ca's OIDC flow).
 # `attributes` (optional dict of strings) adds client attributes, e.g. dpop.bound.access.tokens.
+# `public: true` makes it a public client (native/CLI apps that cannot keep a secret, with PKCE):
+# no secret is generated, compared or pushed, so keycloak_secret_client_secrets needs no entry.
+# `audience` (optional string) adds a protocol mapper that puts that value in the access token's
+# `aud` claim (the resource server checks it; Keycloak has no RFC 8707 resource audiences).
 - name: Refresh the admin token ({{ kc.client_id }})
   ansible.builtin.uri:
     url: "{{ keycloak_api_url }}/realms/master/protocol/openid-connect/token"
@@ -25,6 +29,7 @@
     keycloak_realm_api: "{{ keycloak_api_url }}/admin/realms/{{ keycloak_realm }}"
     keycloak_gate_alias: "gate-{{ kc.client_id }}"
     keycloak_client_pkce: "{{ kc.pkce | default(false) | bool }}"
+    keycloak_client_public: "{{ kc.public | default(false) | bool }}"
     keycloak_client_secret: "{{ keycloak_secret_client_secrets[kc.client_id] }}"
     keycloak_client: "{{ (keycloak_client_read.json | default([])) | first | default(None) }}"
     keycloak_client_uuid: "{{ (keycloak_client or {}).id | default('pending') }}"
@@ -48,7 +53,7 @@
       name: "{{ kc.name }}"
       enabled: true
       protocol: openid-connect
-      publicClient: false
+      publicClient: "{{ keycloak_client_public }}"
       clientAuthenticatorType: client-secret
       standardFlowEnabled: true
       implicitFlowEnabled: false
@@ -247,7 +252,7 @@
         method: POST
         body: "{{ keycloak_client_wanted
                   | combine({'defaultClientScopes': ['web-origins', 'acr', 'roles', 'profile', 'basic', 'email', 'groups']})
-                  | combine({'secret': keycloak_client_secret}) }}"
+                  | combine({} if keycloak_client_public else {'secret': keycloak_client_secret}) }}"
         status_code: 201
       changed_when: true
       when: keycloak_client is none
@@ -264,7 +269,7 @@
         url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/client-secret"
       register: keycloak_secret_read
       check_mode: false
-      when: keycloak_client is not none
+      when: keycloak_client is not none and not keycloak_client_public
       no_log: true
 
     - name: Show client drift
@@ -272,7 +277,9 @@
         msg: "{{ kc.client_id }}: drift {{ keycloak_client_drift }}, secret matches SOPS: {{ _secret_ok }}"
       when: keycloak_client is not none and (keycloak_client_drift | length > 0 or not _secret_ok)
       vars:
-        _secret_ok: "{{ (keycloak_secret_read.json.value | default('') | string) == (keycloak_client_secret | string) }}"
+        _secret_ok: >-
+          {{ keycloak_client_public
+             or (keycloak_secret_read.json.value | default('') | string) == (keycloak_client_secret | string) }}
 
     - name: Update the client
       ansible.builtin.uri:
@@ -281,12 +288,14 @@
         body: >-
           {{ keycloak_client | combine(keycloak_client_wanted,
              {'attributes': keycloak_client.attributes | default({}) | combine(keycloak_client_wanted.attributes)},
-             {'secret': keycloak_client_secret}) }}
+             {} if keycloak_client_public else {'secret': keycloak_client_secret}) }}
         status_code: 204
       changed_when: true
       when:
         - keycloak_client is not none
-        - keycloak_client_drift | length > 0 or keycloak_secret_read.json.value | default('') != keycloak_client_secret
+        - >-
+          keycloak_client_drift | length > 0
+          or (not keycloak_client_public and keycloak_secret_read.json.value | default('') != keycloak_client_secret)
       no_log: true
 
     - name: Refresh the admin token (scopes and role)
@@ -376,3 +385,57 @@
       loop: "{{ _granted | difference(kc.access_groups) }}"
       when: keycloak_client is not none
       vars: *keycloak_access_vars
+
+    # Audience mapper (kc.audience): `aud` of the access token. Only our own config keys are
+    # enforced; Keycloak may add defaults to the mapper's config.
+    - name: Refresh the admin token (audience mapper)
+      ansible.builtin.include_tasks: client_token.yaml
+      when: kc.audience is defined
+
+    - name: Read the client's protocol mappers
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/protocol-mappers/models"
+      register: keycloak_client_mappers
+      check_mode: false
+      when: keycloak_client is not none and kc.audience is defined
+
+    - name: Create the audience mapper
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/protocol-mappers/models"
+        method: POST
+        body: "{{ _audience_mapper }}"
+        status_code: 201
+      changed_when: true
+      when:
+        - keycloak_client is not none
+        - kc.audience is defined
+        - _live_audience_mapper | length == 0
+      vars: &keycloak_audience_vars
+        _audience_mapper:
+          name: "audience-{{ kc.audience | default('') }}"
+          protocol: openid-connect
+          protocolMapper: oidc-audience-mapper
+          consentRequired: false
+          config:
+            included.custom.audience: "{{ kc.audience | default('') }}"
+            access.token.claim: "true"
+            id.token.claim: "false"
+            introspection.token.claim: "true"
+            lightweight.claim: "false"
+        _live_audience_mapper: >-
+          {{ (keycloak_client_mappers.json | default([]))
+             | selectattr('name', 'eq', 'audience-' ~ (kc.audience | default(''))) | list }}
+
+    - name: Update the audience mapper
+      ansible.builtin.uri:
+        url: "{{ keycloak_realm_api }}/clients/{{ keycloak_client_uuid }}/protocol-mappers/models/{{ _live_audience_mapper[0].id }}"
+        method: PUT
+        body: "{{ _live_audience_mapper[0] | combine({'config': _live_audience_mapper[0].config | combine(_audience_mapper.config)}) }}"
+        status_code: 204
+      changed_when: true
+      when:
+        - keycloak_client is not none
+        - kc.audience is defined
+        - _live_audience_mapper | length > 0
+        - _live_audience_mapper[0].config | combine(_audience_mapper.config) != _live_audience_mapper[0].config
+      vars: *keycloak_audience_vars

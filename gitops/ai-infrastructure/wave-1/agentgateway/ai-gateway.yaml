@@ -4,8 +4,8 @@
 # (ai-gateway); `service.spec` / `deployment.spec` are strategic-merge overlays on those, and
 # `resources` is the proxy container's. The generated Service defaults to LoadBalancer, so the
 # overlay pins ClusterIP: no LAN VIP. In-cluster clients use the Service directly; people come in
-# through Caddy -> Istio ingress (ai-gateway-ingress.yaml). Every request needs an API key
-# (llm-access.yaml).
+# through Caddy -> Istio ingress (ai-gateway-ingress.yaml). Every model API request needs an API key
+# (llm-access.yaml), every MCP request a Keycloak token (mcp.yaml).
 #
 # Admin UI: the proxy serves its admin API and UI (/ui) on 127.0.0.1:15000 by default. `env` binds
 # it to 0.0.0.0 (ADMIN_ADDR) so the Service ai-gateway-admin (ai-gateway-admin.yaml) can reach it,
@@ -49,8 +49,14 @@ spec:
           securityContext:
             runAsNonRoot: true
 ---
-# Shared AI gateway. In-cluster URL: http://ai-gateway.agentgateway-system (port 80).
-# Only namespaces labelled ai.homelab.internal/gateway-access=true may attach routes.
+# Shared AI gateway. Two listeners, so the two credential types never share a policy scope:
+#   http (80)   the model API (/v1), in-cluster URL http://ai-gateway.agentgateway-system. Authenticated
+#               by API key (llm-access.yaml). Only namespaces labelled ai.homelab.internal/gateway-access=true
+#               may attach routes.
+#   mcp (8080)  the MCP front door (/mcp, mcp.yaml), authenticated by Keycloak JWT. Only routes of this
+#               namespace may attach. Reached through the VirtualService `ai` (ai-gateway-ingress.yaml).
+# The LLM policies (llm-access, model-routing) target the listener `http` by sectionName; adding a policy
+# for another listener never touches them.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -80,3 +86,9 @@ spec:
           selector:
             matchLabels:
               ai.homelab.internal/gateway-access: "true"
+    - name: mcp
+      protocol: HTTP
+      port: 8080
+      allowedRoutes:
+        namespaces:
+          from: Same

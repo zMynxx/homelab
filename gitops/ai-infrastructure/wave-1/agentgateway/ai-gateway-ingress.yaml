@@ -6,6 +6,8 @@
 # No SSO cookie in front: harnesses (opencode, Claude Code, Cursor, ...) send a static bearer key,
 # and the gateway authenticates and authorizes every request itself (llm-access.yaml; no key = 401).
 # That also makes the Caddy-only SSO bypass (#208) irrelevant for this host.
+# /mcp and the OAuth protected-resource metadata of the MCP front door (mcp.yaml) go to the listener
+# `mcp` (port 8080, Keycloak JWT instead of an API key); everything else is the model API on port 80.
 # No `timeout` (an Istio route has none unless set; the CRD rejects 0s): completions stream (SSE)
 # and cloud models can think for minutes. `retries.attempts: 0` so a POST is never replayed.
 apiVersion: networking.istio.io/v1beta1
@@ -23,6 +25,18 @@ spec:
   gateways:
     - istio-ingress/main
   http:
+    - match:
+        - uri:
+            prefix: /mcp
+        - uri:
+            prefix: /.well-known/oauth-protected-resource
+      retries:
+        attempts: 0
+      route:
+        - destination:
+            host: ai-gateway.agentgateway-system.svc.cluster.local
+            port:
+              number: 8080
     - retries:
         attempts: 0
       route:

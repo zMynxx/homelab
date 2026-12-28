@@ -29,6 +29,9 @@
 # kagent's auth mode stays `insecure` (no login of its own, no per-user identity): the Caddy gate is
 # the only authentication, and only the UI is routed (its nginx proxies /api, /a2a, /mcp to the
 # controller). The Services stay ClusterIP; the controller must never get a route of its own.
+# The controller is reachable only from the UI, Substrate's egress gateway (agents) and the ai-gateway
+# (controller-networkpolicy.yaml): the MCP front door https://ai.opnsense.internal/mcp (agentgateway
+# wave-1, mcp.yaml) sets X-User-Id from a Keycloak token, and insecure auth trusts that header.
 # Without the route: kubectl -n kagent port-forward svc/kagent-ui 8080:8080
 #
 # SUBSTRATE SETTINGS THIS APP DEPENDS ON (all in wave-1/agent-substrate, already applied there):
@@ -69,6 +72,7 @@ resources:
   - harness.yaml
   - hello-agent.yaml
   - virtualservice.yaml
+  - controller-networkpolicy.yaml
 
 patches:
   # CRDs first, and never pruned/deleted (deleting a CRD deletes every Agent/ModelConfig).

@@ -1,7 +1,11 @@
 ---
 # Who may use the shared ai-gateway, and how much: per-user API keys (virtual keys), model access
-# by group, and a request rate limit per user. Applies to the whole Gateway, so every route
-# (local InferencePools, cloud providers, GET /v1/models) needs a key.
+# by group, and a request rate limit per user. Attached to the Gateway's listener `http` (sectionName),
+# i.e. every route of the model API (local InferencePools, cloud providers, GET /v1/models) needs a
+# key. NOT to the whole Gateway: the listener `mcp` (mcp.yaml) authenticates with Keycloak JWTs, and
+# a Gateway-level policy would also apply there (route-level policies replace Gateway-level fields
+# one by one, and `authorization` rules of all levels are ANDed, so an MCP route could neither drop
+# the API key requirement nor this policy's `apiKey.groups` rule).
 #
 # AUTHENTICATION: `Authorization: Bearer <key>`. The proxy hashes the key (sha256) and looks it up
 # in the ConfigMaps labelled agentgateway.dev/apikey=true (llm-api-keys.yaml, hashes only, in Git;
@@ -42,7 +46,7 @@
 #   Only /v1/chat/completions is parsed; other /v1 paths of the local pools pass through unmetered.
 #   Request counts do not protect the provider bill; the budgets and the agentgateway-cloud group do.
 #
-# WHY THIS DOES NOT COLLIDE WITH model-routing: both policies target the Gateway, but policies
+# WHY THIS DOES NOT COLLIDE WITH model-routing: both policies target the listener `http`, but policies
 # merge per field (not deep), and PreRouting and PostRouting are independent execution phases
 # ("`PreRouting` and `PostRouting` rules do not merge together"). model-routing is PreRouting and
 # sets only `transformation`; this policy is PostRouting (the default, `phase` unset) and sets
@@ -70,6 +74,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: ai-gateway
+      sectionName: http
   traffic:
     apiKeyAuthentication:
       mode: Strict
