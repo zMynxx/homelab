@@ -1,3 +1,10 @@
+---
+components: [opnsense, vlans, network]
+status: historical
+updated: 2026-12-28
+---
+> **Historical.** April 2026 manual VLAN rollout. VLANs, interfaces, DHCP and rules are now Ansible-owned: `infra/ansible/vars/vlans.yaml`, `interfaces.yaml`, `dhcp.yaml`, `firewall.yaml`.
+
 # VLAN Configuration Completion Guide
 
 **Status**: ✅ **COMPLETE** - VLANs operational, firewall rules active, guest network isolated and functional

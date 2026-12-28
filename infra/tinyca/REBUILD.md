@@ -1,3 +1,8 @@
+---
+components: [tinyca, step-ca, pki, yubikey, raspberry-pi]
+status: current
+updated: 2026-12-28
+---
 # TinyCA Rebuild Guide
 
 Complete procedure to rebuild the Step-CA Raspberry Pi from scratch. Covers OS setup, YubiKey
@@ -54,8 +59,8 @@ ykman piv certificates export 9c intermediate_ca.crt 2>/dev/null && echo "SLOT 9
 ### 1.1 Copy and run pki-init.sh
 
 ```bash
-scp infra/tinyca/pki-init.sh zmynx@192.168.1.37:~/
-ssh zmynx@192.168.1.37 sudo bash ~/pki-init.sh
+scp infra/tinyca/pki-init.sh zmynx@192.168.10.37:~/
+ssh zmynx@192.168.10.37 sudo bash ~/pki-init.sh
 ```
 
 The script will prompt you to:
@@ -73,8 +78,8 @@ On completion, find in `/root/pki-export/`:
 SCP to your workstation and import into your password manager:
 
 ```bash
-scp zmynx@192.168.1.37:/root/pki-export/*.crt .
-scp zmynx@192.168.1.37:/root/pki-export/*.key .
+scp zmynx@192.168.10.37:/root/pki-export/*.crt .
+scp zmynx@192.168.10.37:/root/pki-export/*.key .
 ```
 
 Then encrypt and commit to the repo:
@@ -100,7 +105,7 @@ SOPS_AGE_KEY_FILE=key.txt.secret sops --encrypt --in-place infra/tinyca/pki/pki-
 ### 1.3 Shred private keys from RPi
 
 ```bash
-ssh zmynx@192.168.1.37 sudo shred -uzv /root/pki-export/root_ca.key /root/pki-export/intermediate_ca.key
+ssh zmynx@192.168.10.37 sudo shred -uzv /root/pki-export/root_ca.key /root/pki-export/intermediate_ca.key
 ```
 
 Public certs (`*.crt`) may stay in `/root/pki-export/` — they are not sensitive.
@@ -177,8 +182,8 @@ sudo netplan apply
 ```
 
 > **Note**: The RPi must be connected to a switch port tagged for VLAN 10. If still on legacy LAN
-> (untagged), set `192.168.1.37/24` with gateway `192.168.1.1` as a temporary address, then
-> move the switch port to VLAN 10 and update.
+> (untagged), use a temporary address on the legacy LAN (see `network/`) for the
+> first boot, then move the switch port to VLAN 10 and apply the address below.
 
 ### 2.4 Run bootstrap script
 
@@ -226,7 +231,7 @@ export STEPPATH=/etc/step-ca
 step ca init \
   --name "Homelab CA" \
   --dns "192.168.10.37" \
-  --dns "tinyca.homelab.internal" \
+  --dns "tinyca.opnsense.internal" \
   --address ":8443" \
   --provisioner "acme" \
   --kms "yubikey:slot-id=9c" \
@@ -246,7 +251,7 @@ edit the config:
 # Initialize with software key (temp)
 step ca init \
   --name "Homelab CA" \
-  --dns "192.168.10.37,tinyca.homelab.internal" \
+  --dns "192.168.10.37,tinyca.opnsense.internal" \
   --address ":8443" \
   --provisioner "acme"
 
@@ -269,7 +274,7 @@ step ca init \
   "address": ":8443",
   "dnsNames": [
     "192.168.10.37",
-    "tinyca.homelab.internal"
+    "tinyca.opnsense.internal"
   ],
   "logger": {
     "format": "json"
@@ -449,7 +454,7 @@ Description: Allow DMZ → step-ca ACME only
 > This is the only exception to the DMZ isolation rule. It is a single-port, single-destination
 > allow. The CA never initiates connections back into the DMZ.
 
-**LAN (legacy, 192.168.1.x)** — workstation access during migration:
+**LAN (legacy)** — workstation access during migration:
 ```
 Action:      Pass
 Interface:   LAN
@@ -517,7 +522,7 @@ curl -k https://192.168.10.37:8443/acme/acme/directory | jq .
 
 Add a static DNS rewrite in AdGuard (OPNsense → `http://192.168.10.1:3000`):
 ```
-tinyca.homelab.internal → 192.168.10.37
+tinyca.opnsense.internal → 192.168.10.37
 ```
 
 ---
@@ -530,10 +535,10 @@ Once step-ca is verified, distribute `root_ca.crt` everywhere. Extract it from S
 SOPS_AGE_KEY_FILE=key.txt.secret sops --decrypt --extract '["root_ca_crt"]' \
   infra/tinyca/pki/pki-export/pki-export.sops.yaml > /tmp/root_ca.crt
 
-# 1. Talos machine config patch (infra/talos/patches/custom-ca.yaml)
-# 2. cert-manager ClusterIssuer CA bundle (base64 encode root_ca.crt)
-# 3. Istio cacerts secret
-# See infra/talos/ and gitops/ for integration details
+# 1. cert-manager ClusterIssuer CA bundle (base64 encode root_ca.crt)
+# 2. Istio cacerts secret
+# Talos nodes do not trust the root: there is no trusted-roots patch in infra/talos/ (see README.md).
+# See gitops/ for the other integrations.
 
 rm /tmp/root_ca.crt
 ```

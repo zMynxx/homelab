@@ -1,3 +1,8 @@
+---
+components: [opnsense, ansible, bootstrap]
+status: current
+updated: 2026-12-01
+---
 # OPNsense bootstrap (manual, GUI)
 
 One-time setup that gives Ansible key-based SSH + passwordless sudo on OPNsense

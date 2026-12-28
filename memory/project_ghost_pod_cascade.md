@@ -1,9 +1,11 @@
 ---
-name: ghost-pod-cascade-crash
-description: Ghost pod accumulation causing node crash cascade and Kanidm 502 — root cause and fix
-metadata:
-  type: project
+type: incident
+components: [kubernetes, cilium, istio, kyverno, kanidm, gateway]
+status: current
+date: 2026-09-19
 ---
+
+> Note: Kanidm sections are historical (replaced by Keycloak + LLDAP, PR #105); the ghost-pod and DestinationRule/PASSTHROUGH lessons still apply. Old `infra/k8s/...` paths now live under `gitops/`.
 
 **What**: 212 orphaned `ContainerStatusUnknown`/`Error` pods (116 on turingpi-3, 93+ on turingpi-1/4) caused a resource exhaustion → node crash → more ghosts → crash faster cycle. This made turingpi-3 go `NodeNotReady` every ~1-2 hours, which kept the istio-ingressgateway pod's readiness probe failing, which made Cilium mark the endpoint as `(maintenance)`, which caused the Kanidm 502.
 

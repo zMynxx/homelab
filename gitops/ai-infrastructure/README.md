@@ -29,7 +29,8 @@ ai-infrastructure/
 ├── wave-2/
 │   ├── llm-sim/              # ns llm: 3x llm-d-inference-sim + llm-d EPP, model qwen2.5-0.5b-sim
 │   ├── vllm-cpu/             # ns llm: vLLM CPU, Qwen2.5-0.5B-Instruct + llm-d EPP
-│   └── kagent/               # kagent 1.1.1 on the existing Substrate + CNPG kagent-postgres
+│   ├── kagent/               # kagent 1.1.1 on the existing Substrate + CNPG kagent-postgres
+│   └── engram/               # Engram Cloud 3.9.0 (ns engram): shared agent-memory sync hub + CNPG engram-pg
 └── wave-3/
     └── opencode/             # opencode 2.6.7 server (StatefulSet, gVisor), config as ConfigMaps
 ```
@@ -68,6 +69,7 @@ flowchart LR
 | opencode web UI + API | `https://opencode.opnsense.internal` | LAN + VPN; Basic auth user `opencode`, password: `kubectl -n opencode get secret opencode-auth -o jsonpath='{.data.OPENCODE_PASSWORD}' \| base64 -d` |
 | kagent UI | `https://kagent.opnsense.internal` | LAN + VPN; Keycloak SSO, groups `kagent-admins`, `kagent-users` |
 | agentgateway admin UI (read-only) | `https://agentgateway.opnsense.internal` | LAN + VPN; Keycloak SSO, group `agentgateway-admins` |
+| Engram Cloud (agent-memory sync hub) | `https://engram.opnsense.internal` | LAN + VPN; bearer token (managed per-user token), no SSO; see [Engram Cloud](#engram-cloud-shared-agent-memory) |
 | Model API (OpenAI-compatible; local + cloud models) | `https://ai.opnsense.internal/v1` | LAN + VPN; `Authorization: Bearer <personal key>` (see [Onboarding a developer](#onboarding-a-developer)), no SSO |
 | Model API, in-cluster | `http://ai-gateway.agentgateway-system.svc.cluster.local/v1` | in-cluster; service key required (opencode: `svc-opencode`, kagent: `svc-kagent`) |
 | MCP (kagent's agents as tools) | `https://ai.opnsense.internal/mcp` | LAN + VPN; Keycloak OAuth (client `agw-mcp-opencode`), groups `agentgateway-users` / `agentgateway-admins`, see [MCP front door](#mcp-front-door) |
@@ -162,6 +164,53 @@ root filesystem. State on PVCs (`/data`, `/workspace`). Configuration lives in G
 
 Merging a change restarts the pod (Reloader). The model `limit` in the config must match vLLM's
 `--max-model-len`. A 0.5B model proves the plumbing; it is not a useful coding model.
+
+## Engram Cloud (shared agent memory)
+
+[Engram](https://github.com/Gentleman-Programming/engram) is the agent-memory tool: each machine
+keeps a local store (SQLite) that agents read and write through its MCP server. Engram Cloud
+3.9.0 is the hub that replicates those local stores through Postgres, so what an agent learns on
+one laptop shows up on the others. The local stores stay the source of truth for their machine; the
+hub is a replica and rendezvous point, not a replacement. Only project `homelab` is allowed
+(`ENGRAM_CLOUD_ALLOWED_PROJECTS`, an explicit allowlist).
+
+It lives in `wave-2/engram/` (ns `engram`): Deployment `engram-cloud` (1 replica, Recreate, non-root,
+read-only root FS), CNPG `engram-pg` (PostgreSQL 16, 2Gi), SopsSecret `engram-cloud` (sync token,
+JWT secret, token pepper), VirtualService `engram.opnsense.internal` and a NetworkPolicy that admits
+only the Istio ingress gateway. Design notes are in that `kustomization.yaml` header.
+
+**What is exposed:** the hub stores the full text of every synced memory and prompt, and its dashboard
+shows them. So the Caddy route is `vpn: true` only (LAN + Defguard), without SSO (the clients are
+CLI/MCP processes with a bearer token), and access is per-user managed tokens. TLS ends at Caddy:
+the server speaks plain HTTP and the engram clients refuse to send the token over HTTP.
+
+**First-time setup:**
+
+1. Merge the PR. Argo CD creates the `engram` app (CNPG, then the Deployment); check
+   `kubectl -n engram get cluster,pods`.
+2. Apply the Caddy route + DNS: Semaphore does it from `main` on its own; to do it by hand,
+   `just ansible-routes` (`infra/ansible/vars/routes.yaml`, entry `engram`).
+3. Create the first admin and its token (printed once):
+   `just engram-bootstrap-admin lior` (`just/ai.just`; runs `engram cloud bootstrap admin` in the pod).
+4. Put the token into the macOS keychain: `security add-generic-password -s engram-cloud -a "$USER" -w`
+   (prompts for it).
+5. Enroll the laptop: `just engram-enroll` (writes `~/.engram/cloud.json`, checks status, enrolls
+   `homelab`, pushes and pulls once). Later syncs: `just engram-sync`.
+
+Go on macOS ignores `SSL_CERT_FILE`: the Caddy local root CA must be in the System keychain. It
+already is if the other `*.opnsense.internal` sites open without a warning.
+
+**Optional autosync:** set `ENGRAM_CLOUD_AUTOSYNC=1`, `ENGRAM_CLOUD_SERVER=https://engram.opnsense.internal`
+and `ENGRAM_CLOUD_TOKEN` (from the keychain) in the environment of the local `engram serve` /
+`engram mcp` process, so it syncs in the background instead of on `just engram-sync`.
+
+**Operations:** a lost token is re-issued with
+`kubectl -n engram exec deploy/engram-cloud -- engram cloud bootstrap recover-token --name lior-laptop --revoke-existing`.
+Rotating a value in `engram-cloud.sops.yaml` restarts the pod (Reloader); rotate the pepper only
+together with re-issuing the managed tokens. The pod answers 503 on every path while it migrates at
+startup; `GET /health` is 200 once ready.
+
+**Planned follow-up:** an in-cluster Engram replica for kagent agents that syncs with this hub.
 
 ## Onboarding a developer
 

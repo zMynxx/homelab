@@ -3,9 +3,9 @@
 # Chart:  kyverno/kyverno
 # Repo:   helm repo add kyverno https://kyverno.github.io/kyverno/
 #
-# Deployed in SyncWave 1 (security). Policies live in kyverno/policies/.
+# Deployed in SyncWave 1 (security). Policies live in gitops/infrastructure/kyverno-policies/.
 # PodSecurity exemption for the kyverno namespace is already added in
-# infra/talos/patches/controlplane.yaml.
+# infra/talos/control-plane/10-controlplane.yaml.
 
 namespace: kyverno
 

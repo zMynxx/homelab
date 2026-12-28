@@ -11,6 +11,7 @@ open a pull request instead of applying anything with `kubectl`.
 - One namespace per app; resource names are lowercase-kebab and match the component directory.
 - Kyverno baseline policies are in Audit; new workloads in system namespaces need the documented
   exemptions or they are silently blocked.
-- `old/` is reference only: do not modify it.
+- Manifests live under `gitops/` (`bootstrap`, `apps`, `infrastructure`, `platform`, `ai-infrastructure`);
+  Talos machine config lives under `infra/talos/` and is applied with topf, not Argo CD.
 - Conventional commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`), feature branches
   `<type>/<short-desc>`, never force-push `main`.

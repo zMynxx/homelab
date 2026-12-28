@@ -1,0 +1,21 @@
+---
+# Reached by the Istio ingress gateway through the VirtualService in virtualservice.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: engram-cloud
+  namespace: engram
+  labels:
+    app: engram-cloud
+    app.kubernetes.io/name: engram
+    app.kubernetes.io/part-of: ai-infrastructure
+    app.kubernetes.io/managed-by: argocd
+spec:
+  selector:
+    app: engram-cloud
+  ports:
+    - name: http
+      port: 18080
+      targetPort: http
+      protocol: TCP
+      appProtocol: http

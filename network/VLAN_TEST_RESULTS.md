@@ -1,3 +1,10 @@
+---
+components: [opnsense, vlans, network]
+status: historical
+updated: 2026-12-28
+---
+> **Historical.** Point-in-time test results from the April/September 2026 VLAN rollout. Current rules: `infra/ansible/vars/firewall.yaml`.
+
 # VLAN Isolation Test Results
 
 **Test Date**: April 21, 2026 (config), September 7, 2026 (full physical re-validation)

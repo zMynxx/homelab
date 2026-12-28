@@ -1,0 +1,55 @@
+---
+# PostgreSQL for Engram Cloud, reachable in-cluster as engram-pg-rw.engram.svc:5432, database
+# `engram_cloud`, owner = CNPG application user `engram` (Engram auto-migrates its schema at
+# startup and needs to own the database). CNPG generates the password and the Secret
+# engram-pg-app (keys username, password, dbname, uri, ...); nothing secret is in Git.
+#
+# PostgreSQL 16 is what Engram Cloud recommends (the CNPG operator default is newer), hence
+# imageName. `16` is CNPG's rolling major tag (multi-arch, amd64 + arm64): a pod restart can pick
+# up a newer 16.x minor, which CNPG handles as a normal rolling update.
+#
+# 1 instance on Piraeus' 2 DRBD replicas: the hub is a replica of the laptops' local Engram stores,
+# which stay the source of truth, so no standby is needed.
+#
+# Sync order: Namespace (-3) < this Cluster and the SopsSecret (-1) < the Deployment (0), so the
+# server (which migrates at startup) finds the database up.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: engram-pg
+  namespace: engram
+  labels:
+    app.kubernetes.io/name: engram
+    app.kubernetes.io/part-of: ai-infrastructure
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16
+  enableSuperuserAccess: false
+  storage:
+    size: 2Gi
+    storageClass: piraeus
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  # Keep off the heavy node (Substrate, vLLM) when a standard node has room.
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role
+                operator: NotIn
+                values: [heavy]
+  bootstrap:
+    initdb:
+      database: engram_cloud
+      owner: engram

@@ -1,11 +1,9 @@
 # Spegel — node-local OCI image mirror (peer-to-peer distribution)
 #
 # Chart:  oci://ghcr.io/spegel-org/helm-charts/spegel
-# Install:
-#   helm upgrade --install spegel oci://ghcr.io/spegel-org/helm-charts/spegel \
-#     -n spegel --create-namespace -f infra/k8s/spegel/values.yaml
+# Deployed by ArgoCD via kustomize helmCharts (see kustomization.yaml in this dir).
 #
-# Talos containerd is configured (infra/talos/patches/all-nodes.yaml) to hit
+# Talos containerd is configured (infra/talos/all/10-all-nodes.yaml) to hit
 # localhost:5001 first, then Zot, then upstream. Spegel exposes the registry on
 # hostPort 5001 so containerd reaches it at localhost:5001 on every node.
 #

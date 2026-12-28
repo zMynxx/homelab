@@ -270,6 +270,15 @@ caddy_routes:
     upstream: 192.168.30.201:80
     vpn: true
 
+  # Engram Cloud, the shared agent-memory sync hub (gitops/ai-infrastructure/wave-2/engram,
+  # VirtualService engram.<domain> -> engram-cloud:18080). No SSO: the clients are the engram CLI and
+  # MCP processes on laptops, which authenticate with a bearer token and cannot do an SSO redirect.
+  # Caddy must terminate TLS here (the server speaks plain HTTP and the clients refuse a bearer over
+  # HTTP). The dashboard shows every synced memory, so default networks plus Defguard VPN only.
+  - host: engram
+    upstream: 192.168.30.201:80
+    vpn: true
+
   # SeaweedFS S3 gateway (VirtualService s3.<domain> in gitops/platform/wave-1/seaweedfs).
   # S3 has its own access keys (SopsSecret seaweedfs-s3-config), so default networks. Path-style only.
   - host: s3

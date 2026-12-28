@@ -314,7 +314,7 @@ config:
                 target_label: node
 
           # etcd is a Talos service, not a pod: plain-HTTP metrics on :2381
-          # (infra/talos/patches/controlplane.yaml listen-metrics-urls). Only control-plane nodes.
+          # (infra/talos/control-plane/10-controlplane.yaml listen-metrics-urls). Only control-plane nodes.
           - job_name: etcd
             scrape_interval: 30s
             kubernetes_sd_configs:

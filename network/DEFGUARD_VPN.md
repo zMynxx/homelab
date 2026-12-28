@@ -1,3 +1,8 @@
+---
+components: [defguard, vpn, wireguard, keycloak, opnsense]
+status: current
+updated: 2026-12-13
+---
 # Defguard Remote-Access VPN — Design
 
 **Last Updated**: December 6, 2026  

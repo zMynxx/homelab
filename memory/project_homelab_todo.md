@@ -1,3 +1,12 @@
+---
+type: todo
+components: [sso, oidc, caddy, tinyca, externaldns, adguard, zot, proxmox, kyverno]
+status: current
+date: 2026-12-16
+---
+
+> Note: Kanidm and Longhorn UI references are historical — Kanidm was replaced by Keycloak + LLDAP (PR #105); storage is now Piraeus/LINSTOR (see CLAUDE.md pitfall #6). Old `infra/k8s/...` paths now live under `gitops/`.
+
 # Homelab TODO — Future Sessions
 
 ## SSO / OIDC

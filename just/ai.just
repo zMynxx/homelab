@@ -93,3 +93,36 @@ ai-key-revoke user:
 	print("revoked " + user)
 	PY
 	echo "next: git add {{AI_KEYS_FILE}} && git commit && merge"
+
+ENGRAM_SERVER   := "https://engram.opnsense.internal"
+ENGRAM_PROJECT  := "homelab"
+ENGRAM_KEYCHAIN := "engram-cloud"
+
+# One-time Engram Cloud bootstrap (after the engram Argo CD app is Healthy): creates the first admin principal `user` with access to project homelab and issues it a managed token `<user>-laptop`, by running `engram cloud bootstrap admin` inside the engram-cloud pod (it talks to Postgres directly). The raw token is printed ONCE: put it into the macOS keychain right away (`security add-generic-password -s engram-cloud -a "$USER" -w` prompts for it, which keeps it out of the shell history), then run `just engram-enroll`. Refuses if an admin already exists; lost token: kubectl -n engram exec deploy/engram-cloud -- engram cloud bootstrap recover-token --name <user>-laptop --revoke-existing. Usage: just engram-bootstrap-admin [user]
+engram-bootstrap-admin user="lior":
+	kubectl --context "{{KUBE_CONTEXT}}" -n engram exec deploy/engram-cloud -- \
+	  engram cloud bootstrap admin --username "{{user}}" --grant-project {{ENGRAM_PROJECT}} --issue-token "{{user}}-laptop"
+
+# Laptop side of Engram Cloud, run once per machine (needs the engram CLI and the token in the macOS keychain, see engram-bootstrap-admin): points the local engram at the hub (writes ~/.engram/cloud.json), checks the connection, enrolls project homelab, then pushes the local store and pulls the hub's once. The token is read from the keychain into ENGRAM_CLOUD_TOKEN for these commands only. TLS: Go on macOS ignores SSL_CERT_FILE and uses the System keychain, which must trust the Caddy root (it already does if other *.opnsense.internal sites work in your browser/curl).
+engram-enroll:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	command -v engram >/dev/null || { echo "engram not found: install the engram CLI first" >&2; exit 1; }
+	ENGRAM_CLOUD_TOKEN="$(security find-generic-password -s "{{ENGRAM_KEYCHAIN}}" -w)" \
+	  || { echo "no keychain item '{{ENGRAM_KEYCHAIN}}': security add-generic-password -s {{ENGRAM_KEYCHAIN}} -a \"\$USER\" -w" >&2; exit 1; }
+	export ENGRAM_CLOUD_TOKEN
+	engram cloud config --server "{{ENGRAM_SERVER}}"
+	engram cloud status --project {{ENGRAM_PROJECT}}
+	engram cloud enroll {{ENGRAM_PROJECT}}
+	engram sync --cloud --project {{ENGRAM_PROJECT}}
+	engram sync --cloud --import --project {{ENGRAM_PROJECT}}
+
+# Sync the local Engram store with the hub for project homelab: push local changes, then pull what other machines pushed. Needs the keychain token and a prior `just engram-enroll`. For continuous sync set ENGRAM_CLOUD_AUTOSYNC=1, ENGRAM_CLOUD_SERVER and ENGRAM_CLOUD_TOKEN on the engram serve/mcp process instead (see gitops/ai-infrastructure/README.md).
+engram-sync:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	ENGRAM_CLOUD_TOKEN="$(security find-generic-password -s "{{ENGRAM_KEYCHAIN}}" -w)" \
+	  || { echo "no keychain item '{{ENGRAM_KEYCHAIN}}': see just engram-bootstrap-admin" >&2; exit 1; }
+	export ENGRAM_CLOUD_TOKEN
+	engram sync --cloud --project {{ENGRAM_PROJECT}}
+	engram sync --cloud --import --project {{ENGRAM_PROJECT}}

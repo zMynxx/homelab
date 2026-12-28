@@ -1,3 +1,8 @@
+---
+components: [ai-infrastructure, agentgateway, keycloak, kagent, vllm]
+status: current
+updated: 2026-12-27
+---
 # Plan: agentgateway as the team's AI front door
 
 **Status:** approved — phases 1 and 2 merged (#213, #217) and local-model token accounting merged (#218), all verified live; phase 3 (MCP front door) implemented on `feat/ai-mcp-front-door`, awaiting merge, the Keycloak run and live verification

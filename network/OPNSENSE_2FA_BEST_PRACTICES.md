@@ -1,4 +1,11 @@
+---
+components: [opnsense, 2fa, security]
+status: current
+updated: 2026-12-28
+---
 # OPNsense 2FA Best Practices
+
+> Automation does not use this login path: Ansible connects as the `ansible` user with an SSH key (`infra/ansible/docs/opnsense-bootstrap.md`). The web UI can also offer Keycloak (OIDC) login (`infra/ansible/vars/opnsense_oidc.yaml`); local TOTP login remains the break-glass path.
 
 **Last Updated:** April 21, 2026  
 **OPNsense Version:** 26.1.6
@@ -23,7 +30,7 @@ This document outlines best practices for implementing TOTP 2FA on OPNsense afte
 1. ✅ Created TOTP authentication server with grace period position **AFTER** password
 2. ✅ Generated TOTP seed and scanned QR code in authenticator app
 3. ✅ **Tested authentication using System → Access → Tester BEFORE switching global auth server**
-4. ✅ Verified login format: `<totp-code><password>` (e.g., `123456mypassword`)
+4. ✅ Verified login format: `<password><totp-code>` (e.g., `mypassword123456`)
 5. ✅ Only switched global authentication server after confirming test succeeded
 6. ✅ Enabled SSH as backup access method
 7. ✅ Result: 2FA working perfectly, no lockout
@@ -291,8 +298,8 @@ This is by design for recovery purposes:
 
 - **Recovery Procedure:** `OPNSENSE_2FA_RECOVERY.md` - Single-user mode config edit
 - **Official Docs:** https://docs.opnsense.org/manual/how-tos/two_factor.html
-- **Network Setup:** `NETWORK_SETUP.md` - Overall network architecture
-- **Management Access:** `MANAGEMENT_ACCESS_SECURITY.md` - Web UI access controls
+- **Network index:** `README.md` - Where network config lives now (`infra/ansible/`)
+- **SSH access for automation:** `infra/ansible/docs/opnsense-bootstrap.md`
 
 ---
 

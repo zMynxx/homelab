@@ -6,14 +6,16 @@ Declarative, reproducible homelab infrastructure - network, compute, and GitOps-
 
 ```
 homelab/
-├── network/          # Network infrastructure (OPNsense firewall/router)
-├── infra/            # Physical infrastructure (TuringPi2 Talos cluster)
-├── gitops/           # ArgoCD-managed Kubernetes applications
-└── old/              # Legacy configurations (Terraform, Ansible, Proxmox)
+├── network/          # Network infrastructure (OPNsense firewall/router, VLANs, AdGuard, Defguard)
+├── infra/            # Talos cluster config (topf), Ansible (Proxmox/LXC/OPNsense), TinyCA, architecture docs
+├── gitops/           # ArgoCD-managed Kubernetes applications (source of truth for cluster manifests)
+├── docs/             # Design plans
+├── just/             # just recipes
+└── memory/           # Agent memory
 ```
 
 ### 📡 Network (`network/`)
-- OPNsense firewall/router configuration (planned)
+- OPNsense firewall/router configuration
 - Multi-VLAN segmentation
 - HAProxy reverse proxy
 - DNS, DHCP, firewall rules
@@ -24,15 +26,9 @@ homelab/
 - **Documentation**: Architecture and design decisions
 
 ### 🚀 GitOps (`gitops/`)
-- ArgoCD-managed applications (planned)
+- ArgoCD-managed applications
 - SOPS-encrypted secrets
 - Declarative cluster state
-
-### 📦 Old (`old/`)
-- Legacy Terraform configurations (mgmt, truenas, ubuntu, opnsense)
-- Ansible playbooks (hardware initialization, passthrough)
-- Proxmox configurator script
-- Kept for reference during migration
 
 ## Quick Start
 

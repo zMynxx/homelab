@@ -1,3 +1,10 @@
+---
+components: [talos, turingpi, talhelper, bootstrap]
+status: historical
+updated: 2026-08-31
+---
+> Historical (talhelper era, Talos v1.13). Current: `infra/talos/README.md`, `infra/docs/ARCHITECTURE.md`, `infra/docs/CILIUM_ISTIO_AMBIENT_SETUP.md` (replaced by topf; the `infra/k8s/` paths, `talconfig.yaml` and `just` recipes named below no longer exist).
+
 # Talos Cluster Bootstrap — TuringPi 2 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

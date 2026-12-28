@@ -1,6 +1,16 @@
+---
+components: [tinyca, yubikey, piv, pki]
+status: current
+updated: 2026-12-28
+---
 # YubiKey Setup & PIV Slot Management
 
 Procedures for checking the current YubiKey state and (re)initializing PIV slots for TinyCA.
+
+> Scope: the X.509 slots **9a** (Root CA) and **9c** (Intermediate CA), set up by `pki-init.sh`. The SSH CA slots
+> **82/83** are created on the device by `ssh-ca-yubikey.sh` and are **not** backed up; never run the reset in
+> Step 2 on a YubiKey that holds them unless you intend to rotate the SSH CA (see [`README.md`](README.md)).
+> step-ca reads the slots through its YubiKey KMS (`"key": "yubikey:slot-id=9c"`, `kms.type: yubikey` in `ca.json`).
 
 ---
 
@@ -157,7 +167,8 @@ rm /tmp/root_ca_yubikey.crt /tmp/intermediate_yubikey.crt
 
 ## Step 5 — Test Signing via PKCS#11
 
-Before configuring step-ca, confirm the YubiKey can sign via PKCS#11:
+Optional sanity check that the YubiKey can sign. (step-ca itself uses its YubiKey KMS via `pcscd`, not this
+module; `bootstrap.sh` still installs `libykcs11` for this kind of test.)
 
 ```bash
 # Find PKCS#11 module
@@ -187,6 +198,8 @@ echo "test" | pkcs11-tool --module "$YKCS11" \
 | 9c | `03` | Intermediate CA private key | EC P-384 |
 | 9d | `04` | Reserved / unused | — |
 | 9e | `05` | Reserved / unused | — |
+| 82 | retired slot 1 | SSH **user** CA (`ssh-ca-yubikey.sh`) | EC P-256, generated on-device, no backup |
+| 83 | retired slot 2 | SSH **host** CA (`ssh-ca-yubikey.sh`) | EC P-256, generated on-device, no backup |
 
 ---
 
@@ -213,12 +226,13 @@ lsusb | grep -i yubico
 pcsc_scan
 ```
 
-### step-ca fails with "no such object" or PKCS#11 error
+### step-ca fails with "no such object", `unsupported slot-id` or a KMS error
 
 1. Confirm YubiKey is plugged in
-2. Confirm pcscd is running: `systemctl status pcscd`
-3. Confirm YUBIKEY_PIN env var / PIN file is correct
-4. Confirm the slot IDs in `ca.json` match what's in the YubiKey (`ykman piv info`)
+2. Confirm pcscd is running: `systemctl status pcscd` (the unit `Requires=pcscd`)
+3. Confirm the PIN in `ca.json` (`kms.pin`) is correct; `/etc/step-ca/secrets/yubikey-pin` is only a reference copy
+4. Confirm the slot URIs in `ca.json` (`yubikey:slot-id=9c`, and `82`/`83` for `ssh.userKey` / `ssh.hostKey`) match what's in the
+   YubiKey (`ykman piv info`); a file path instead of a slot URI crashes step-ca at startup
 
 ### Lost PIN but have PUK
 
@@ -228,5 +242,7 @@ ykman piv access unblock-pin --puk <puk> --new-pin <new-pin>
 
 ### Lost both PIN and PUK
 
-Full PIV reset is required. The CA keys will be destroyed. You must regenerate PKI from scratch
-(REBUILD.md Phase 1) and re-bootstrap the cluster PKI.
+Full PIV reset is required. The PIV keys on the YubiKey are destroyed. Restore the root/intermediate from the SOPS export
+(`pki/pki-export/pki-export.sops.yaml`, see `REBUILD.md`) or regenerate PKI from scratch (`REBUILD.md` Phase 1); in the second
+case the in-cluster `istio-ca` intermediate must be re-issued too (`infra/docs/CILIUM_ISTIO_AMBIENT_SETUP.md`). The SSH CA
+(slots 82/83) must always be regenerated (`ssh-ca-yubikey.sh`) and redistributed.

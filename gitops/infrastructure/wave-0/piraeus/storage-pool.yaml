@@ -1,6 +1,6 @@
 ---
 # LVM thin pool on the unformatted NVMe partition (Talos RawVolumeConfig "piraeus",
-# infra/talos/patches/nvme-storage.yaml). Only the arm64 RK1 workers have the NVMe.
+# infra/talos/class/rk1/10-nvme-storage.yaml). Only the arm64 RK1 workers have the NVMe.
 apiVersion: piraeus.io/v1
 kind: LinstorSatelliteConfiguration
 metadata:

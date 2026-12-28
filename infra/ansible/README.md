@@ -1,3 +1,8 @@
+---
+components: [ansible, proxmox, lxc, opnsense, keycloak, lldap, defguard, zot]
+status: current
+updated: 2026-12-23
+---
 # Ansible
 
 Manages homelab servers outside the Talos cluster:

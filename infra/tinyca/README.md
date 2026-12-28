@@ -1,3 +1,8 @@
+---
+components: [tinyca, step-ca, pki, yubikey, ssh-ca]
+status: current
+updated: 2026-12-28
+---
 # TinyCA — step-ca on a Raspberry Pi
 
 The homelab's certificate authority: TLS for every internal service, X.509 and SSH certificates
@@ -16,7 +21,7 @@ Full rebuild procedure: [`REBUILD.md`](REBUILD.md). YubiKey procedures: [`yubike
 | Keys | YubiKey 5C (firmware 5.4.3), PIV slots — nothing signs from disk |
 | Root | `CN=Homelab Root CA`, EC P-384, valid to 2036, SHA-256 `ded8941c…bd7736` |
 | Intermediate | `CN=Homelab Intermediate CA`, EC P-384 |
-| Clients | Caddy on OPNsense (14+ sites), cert-manager / istio-csr in Talos, people via `step`, SSH hosts |
+| Clients | Caddy on OPNsense (per-site ACME), cert-manager / istio-csr in the cluster, people via `step`, SSH hosts |
 
 ```
                     Keycloak (realm homelab, groups from LLDAP)
@@ -50,7 +55,9 @@ Full rebuild procedure: [`REBUILD.md`](REBUILD.md). YubiKey procedures: [`yubike
 - With `kms.type: yubikey`, step-ca resolves **every** key through the KMS, including
   `ssh.userKey` / `ssh.hostKey`. They must be `yubikey:slot-id=82|83`; a file path crashes
   step-ca at startup (`unsupported slot-id`).
-- Public SSH CA keys are committed: `pki/ssh_user_ca.pub`, `pki/ssh_host_ca.pub`.
+- Public SSH CA keys are `pki/ssh_user_ca.pub` / `pki/ssh_host_ca.pub` (printed by `ssh-ca-yubikey.sh`, saved on the CA host in `/root/ssh-ca-pub`; read by
+  `infra/ansible/roles/ssh_ca`). The repo `.gitignore` excludes `*.pub`, so **they are not tracked in Git**: keep your
+  local copies, and after a fresh clone re-create them from slots 82/83 before running `just ansible-ssh-ca`.
 
 ## Provisioners
 
@@ -240,7 +247,17 @@ SOPS_AGE_KEY_FILE=key.txt.secret sops -d --extract '["ssh_private_key"]' \
 
 ## Cluster integration
 
-Declared in GitOps: `gitops/infrastructure/wave-0/cert-manager/step-issuer.yaml` (ACME
-`ClusterIssuer step-ca-issuer`, pinned caBundle) and
-`gitops/infrastructure/wave-1/cert-manager-istio-csr/`. The root is injected into Talos via
-`infra/talos/patches/custom-ca.yaml`. Istio `STRICT` mTLS is Phase 5 of the plan (not started).
+Declared in GitOps:
+- `gitops/infrastructure/wave-0/cert-manager/step-issuer.yaml`: ACME `ClusterIssuer step-ca-issuer`
+  (`https://192.168.10.37:8443/acme/acme/directory`, pinned `caBundle`).
+- `gitops/infrastructure/wave-0/cert-manager/istio-ca-issuer.yaml`: `ClusterIssuer istio-ca`, a CA issuer backed by an
+  `istio-ca` intermediate Secret in `cert-manager` that is created by hand (not in Git) and signed by this root.
+- `gitops/infrastructure/wave-1/cert-manager-istio-csr/`: istio-csr, mesh workload certificates via `istio-ca`; the root
+  PEM comes from Secret `istio-root-ca` in `cert-manager`.
+- `gitops/infrastructure/wave-0/crossplane/homelab-root-ca.crt`: public root for Crossplane's package manager;
+  `gitops/bootstrap/argocd/caddy-local-ca-cm.yaml`: Argo CD's repo-server trusts Caddy's local CA to pull charts from Zot.
+
+The Talos nodes do **not** have the root injected: there is no trusted-roots patch under `infra/talos/` (the earlier
+`patches/custom-ca.yaml` died with talhelper). Nodes pull images from Zot over plain HTTP through the registry mirror in
+`infra/talos/all/10-all-nodes.yaml`. Istio `STRICT` mTLS is Phase 5 of the plan (not started: no `PeerAuthentication` in Git).
+Overview: `infra/docs/ARCHITECTURE.md`, `infra/docs/CILIUM_ISTIO_AMBIENT_SETUP.md`.

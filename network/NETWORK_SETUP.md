@@ -1,3 +1,10 @@
+---
+components: [opnsense, network, vlans, dns, adguard]
+status: historical
+updated: 2026-12-28
+---
+> **Historical.** Replaced by the Ansible vars (`infra/ansible/vars/vlans.yaml`, `interfaces.yaml`, `dhcp.yaml`, `firewall.yaml`), [ADGUARD_SETUP.md](./ADGUARD_SETUP.md) for DNS, and [UNIFI_MAIN_SWITCH_MIGRATION.md](./UNIFI_MAIN_SWITCH_MIGRATION.md) for the switch topology. The CUDY switch, `192.168.1.1/16` addressing and Talos node IPs below are outdated; see `CLAUDE.md` "Cluster Details" for current IPs.
+
 # Network Infrastructure Setup
 
 OPNsense firewall/router configuration and network architecture documentation.

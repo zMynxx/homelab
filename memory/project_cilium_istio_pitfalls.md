@@ -1,9 +1,11 @@
 ---
-name: cilium-istio-ambient-pitfalls
-description: Critical pitfalls discovered during Cilium + Istio Ambient setup on Talos — Kyverno blocking cert-manager, istiod Certificate issuer bug, bpf.masquerade breaking Istio health checks
-metadata:
-  type: project
+type: pitfall
+components: [cilium, istio, kyverno, cert-manager, talos]
+status: current
+date: 2026-09-01
 ---
+
+> Note: `infra/k8s/...` paths below now live under `gitops/`; `longhorn-system`/`longhorn-mount` in the Kyverno exemption list are historical — storage is now Piraeus/LINSTOR (see CLAUDE.md pitfall #6).
 
 **What**: Three cascading issues that silently broke Istio Ambient for 27h
 

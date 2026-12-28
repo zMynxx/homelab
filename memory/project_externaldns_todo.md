@@ -1,9 +1,11 @@
 ---
-name: project-externaldns-todo
-description: ExternalDNS AdGuard Home integration — pending tasks to finish the setup
-metadata:
-  type: project
+type: todo
+components: [externaldns, adguard, argocd, kyverno]
+status: historical
+date: 2026-09-13
 ---
+
+> Note: all paths below are under `infra/k8s/`, which has moved to `gitops/`. Remaining ExternalDNS work is tracked in `project_homelab_todo.md` (item 9).
 
 ExternalDNS is deployed as an ArgoCD app (chart 1.22.0, webhook provider for AdGuard Home). App and values are in git but the integration is not yet functional.
 

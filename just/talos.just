@@ -29,7 +29,7 @@ talos-generate:
 	  talosctl validate --mode metal --config "$cfg"
 	done
 
-# Image factory schematic IDs of all nodes, computed offline. Expect ce4c9805… (VMs) and dfa8408d… (RK1s).
+# Image factory schematic IDs of all nodes, computed offline. Expect ce4c9805… (VMs) and 33d0b178… (RK1s).
 talos-schematic-ids:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -115,20 +115,26 @@ talos-kubeconfig validity="24h":
 	install -m 600 "$TMP.merged" "$HOME/.kube/config"
 	echo "kubeconfig merged (valid {{validity}}). Context: $(kubectl config current-context)"
 
-# Install/upgrade Cilium CNI (run immediately after talos-kubeconfig — nodes won't Ready without it)
+# Bootstrap-only: Cilium is the CNI, so it must exist before ArgoCD can run; afterwards ArgoCD (gitops/apps/cilium.yaml)
+# owns it. Run immediately after talos-kubeconfig — nodes won't Ready without it.
+# Chart version and values come from gitops/infrastructure/cilium/ (single source of truth); the chart is pulled
+# straight from upstream (quay.io) because the zot cache used by ArgoCD may not be reachable yet.
 # kube-proxy is disabled in Talos; Cilium replaces it via eBPF (kubeProxyReplacement=true).
 # Istio Ambient runs alongside via istio-cni (cni.exclusive=false, socketLB.hostNamespaceOnly=true).
 talos-cilium:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	helm repo add cilium https://helm.cilium.io/ 2>/dev/null || true
-	helm repo update cilium
-	helm upgrade --install cilium cilium/cilium \
+	CILIUM_DIR="{{HOMELAB_DIR}}/gitops/infrastructure/cilium"
+	VERSION=$(awk '$1 == "version:" {print $2; exit}' "$CILIUM_DIR/kustomization.yaml")
+	[[ -n "$VERSION" ]] || { echo "Could not read the Cilium chart version from $CILIUM_DIR/kustomization.yaml"; exit 1; }
+	helm upgrade --install cilium oci://quay.io/cilium/charts/cilium \
+	  --version "$VERSION" \
+	  --kube-context "{{KUBE_CONTEXT}}" \
 	  --namespace kube-system \
 	  --wait --timeout 5m \
-	  -f infra/k8s/cilium/values.yaml
-	echo "Cilium installed."
-	kubectl get nodes -o wide
+	  -f "$CILIUM_DIR/values.yaml"
+	echo "Cilium $VERSION installed."
+	kubectl --context "{{KUBE_CONTEXT}}" get nodes -o wide
 
 # Check cluster health (Talos + Kubernetes + etcd)
 talos-health:
@@ -200,43 +206,9 @@ talos-reset:
 	echo "Run before re-bootstrapping:"
 	echo "  rm -rf infra/talos/output infra/talos/talosconfig"
 
-# ── Post-bootstrap platform components ─────────────────────────────────────
-
-# Spegel — node-local P2P image mirror (containerd hits localhost:5001 first)
-talos-spegel:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	# Spegel is an OCI-only chart (no classic repo).
-	helm upgrade --install spegel oci://ghcr.io/spegel-org/helm-charts/spegel \
-	  --version 0.7.4 \
-	  --namespace spegel --create-namespace \
-	  --wait --timeout 5m \
-	  -f infra/k8s/spegel/values.yaml
-	echo "Spegel installed. Verify: kubectl -n spegel get ds"
-
-# Zot — in-cluster pull-through registry cache (+ TLS cert from step-ca)
-talos-zot:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	# cert-manager must be installed (it is) so the Certificate below provisions.
-	kubectl apply -f infra/k8s/zot/certificate.yaml
-	kubectl apply -f infra/k8s/zot/configmap.yaml
-	kubectl apply -f infra/k8s/zot/deployment.yaml
-	kubectl apply -f infra/k8s/zot/service.yaml
-	echo "Zot applied. Verify: kubectl -n registry get pods,certificate,svc"
-
-# Kyverno — admission policy engine (CKS security layer)
-talos-kyverno:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	helm repo add kyverno https://kyverno.github.io/kyverno/ 2>/dev/null || true
-	helm repo update kyverno
-	helm upgrade --install kyverno kyverno/kyverno \
-	  --namespace kyverno --create-namespace \
-	  --wait --timeout 5m \
-	  -f infra/k8s/kyverno/values.yaml
-	kubectl apply -f infra/k8s/kyverno/policies/baseline.yaml
-	echo "Kyverno installed. Verify: kubectl -n kyverno get pods"
+# ── Operations ─────────────────────────────────────────────────────────────
+# Spegel, Kyverno (+ policies) and the rest of the platform are deployed by ArgoCD from gitops/; zot is a Proxmox LXC
+# (`just ansible-zot`). Only Cilium is installed imperatively (talos-cilium), because ArgoCD needs a CNI first.
 
 # istio-cni can fail to re-enroll ambient pods after a node reboot ("failed to reconcile inpod rules"); their
 # traffic then bypasses ztunnel and the deny-all AuthorizationPolicies reject it (e.g. Argo CD login EOF to Dex).

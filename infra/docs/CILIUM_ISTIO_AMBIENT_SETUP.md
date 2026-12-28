@@ -1,214 +1,178 @@
-# Cilium + Istio Ambient Setup on Talos (Turing Pi 2)
-
-Verified working: Cilium 1.20.6, Istio 1.31.4, Talos v1.15.0, Kubernetes v1.38.0, cert-manager v1.21.1, cert-manager-istio-csr v0.17.0.
-
 ---
-
-## Architecture
-
-```
-Talos (kube-proxy disabled)
-  └── Cilium (eBPF kube-proxy replacement, L3/L4)
-        └── Istio Ambient (ztunnel L4 mTLS, waypoints L7)
-              └── cert-manager-istio-csr (workload cert signing)
-                    └── ClusterIssuer istio-ca (intermediate CA)
-                          └── Homelab Root CA (offline, YubiKey)
-```
-
-Cilium owns service routing via eBPF. Istio Ambient owns mTLS and L7 policy. They coexist without CNI chaining (`cni.exclusive: false`).
-
+components: [cilium, istio, kyverno, cert-manager, talos, argocd]
+status: current
+updated: 2026-12-28
 ---
+# Cilium + Istio Ambient on Talos
 
-## Bootstrap Order
+How the CNI and the mesh are configured today, in what order they come up, and what to check when
+Ambient breaks. Versions and IPs: `CLAUDE.md` ("Cluster Details" is authoritative). Everything here is
+declared in `gitops/`; the pitfalls are numbered as in `CLAUDE.md` ("Critical Pitfalls" #2–#5).
 
-This order is mandatory. Deviating from it causes cascading failures.
+```
+Talos (kube-proxy disabled, no Flannel)           infra/talos/control-plane/{10-controlplane,20-no-cni}.yaml
+  └── Cilium (eBPF kube-proxy replacement, LB IPAM + L2)   gitops/infrastructure/cilium/
+        └── Istio Ambient (istio-cni, ztunnel L4 mTLS)     gitops/infrastructure/istio/
+              └── cert-manager-istio-csr (workload certs)  gitops/infrastructure/wave-1/cert-manager-istio-csr/
+                    └── ClusterIssuer istio-ca (intermediate)  gitops/infrastructure/wave-0/cert-manager/istio-ca-issuer.yaml
+                          └── Homelab Root CA (offline, YubiKey)  infra/tinyca/
+```
 
-1. Talos nodes up, kubeconfig retrieved
-2. Cilium installed (`just talos-cilium`)
-3. cert-manager installed
-4. Kyverno installed with correct namespace exemptions (see below)
-5. PKI secrets created (`istio-ca` TLS Secret, `istio-root-ca` Secret)
-6. cert-manager-istio-csr installed
-7. Istio Ambient installed via `istioctl install -f infra/k8s/istio/istio-ambient-csr.yaml`
+Cilium owns service routing and L3/L4 policy. Istio Ambient owns mTLS and L7. They coexist without CNI
+chaining.
 
----
+## Bootstrap order
 
-## Cilium Configuration
+Cilium is the only part installed imperatively; ArgoCD adopts it afterwards.
 
-Talos disables kube-proxy (`cluster.proxy.disabled: true`), so Cilium **must** replace it.
+1. **Talos**: `just talos-apply`, `just talos-bootstrap`, `just talos-kubeconfig` (see `infra/talos/README.md`).
+   Nodes stay `NotReady` until a CNI exists.
+2. **Cilium**: `just talos-cilium` (`just/talos.just`) runs `helm upgrade --install cilium` in `kube-system`
+   with `gitops/infrastructure/cilium/values.yaml`. Bootstrap only: from here on the same chart and values
+   are synced by the ArgoCD Application `cilium` (`gitops/apps/cilium.yaml`, `gitops/infrastructure/cilium/kustomization.yaml`).
+3. **ArgoCD** (`gitops/bootstrap/argocd/`), then the root app-of-apps `gitops/bootstrap/root.yaml`
+   (applied once; it points at `gitops/apps/`). There is no `just` recipe for this step.
+4. ArgoCD syncs the rest by wave (`gitops/apps/infrastructure.yaml`, directory `gitops/infrastructure/wave-N/*`):
+   - wave 0: `kyverno`, `cert-manager`, `istio-ingress`, `piraeus`, `spegel`, … plus the single Applications
+     `cilium`, `istio` (`gitops/apps/istio.yaml`) and `kyverno-policies`
+   - wave 1: `cert-manager-istio-csr`, `hubble-ui`, …
+5. **By hand, not in Git** (the `istio-ca` ClusterIssuer is not Ready without them, see `istio-ca-issuer.yaml`):
+   - TLS Secret `istio-ca` in `cert-manager` (the intermediate CA, signed by the Homelab Root CA)
+   - Secret `istio-root-ca` in `cert-manager` (root PEM as `ca.pem`, mounted by istio-csr, see its `values.yaml`)
 
-Key settings:
+istiod and ztunnel point at istio-csr (`caAddress`), so a fresh `istio` app only turns Healthy once step 5 is
+done and istio-csr (wave 1) is serving.
 
-| Setting | Value | Reason |
-|---------|-------|--------|
-| `kubeProxyReplacement` | `true` | Talos disables kube-proxy; Cilium must own service routing |
-| `bpf.masquerade` | `false` | **Critical for Istio Ambient**: ztunnel health checks fail with BPF masquerade active; use iptables SNAT instead |
-| `socketLB.hostNamespaceOnly` | `true` | Prevents Cilium socket-LB from intercepting pod connections and bypassing ztunnel |
-| `cni.exclusive` | `false` | Allows istio-cni to install alongside Cilium |
-| `l7Proxy` | `false` | Istio owns L7; Cilium operates at L3/L4 only |
-| `securityContext.privileged` | `true` | Talos requires privileged for BPF map/program operations |
-| `cgroup.autoMount.enabled` | `false` | Talos manages cgroups at `/sys/fs/cgroup` |
+## Cilium (`gitops/infrastructure/cilium/values.yaml`)
 
-Install via the justfile recipe which reads `infra/k8s/cilium/values.yaml`:
+| Setting | Value | Why |
+|---|---|---|
+| `kubeProxyReplacement` | `true` | Talos runs no kube-proxy (`KubeProxyConfig enabled: false`); pitfall #2 |
+| `k8sServiceHost` / `k8sServicePort` | VIP `192.168.30.99` / `6443` | agents reach the API through the control-plane VIP (`infra/talos/control-plane/05-vip.yaml`) |
+| `routingMode` / `autoDirectNodeRoutes` | `native` / `true` | no tunnel; all nodes share VLAN 30 |
+| `ipv4NativeRoutingCIDR` | `10.244.0.0/16` | pod CIDR (`CLAUDE.md`) |
+| `ipam.mode` | `kubernetes` | node pod CIDRs come from the Kubernetes controller manager |
+| `bpf.masquerade` / `enableIPv4Masquerade` | `false` / `true` | BPF masquerade rewrites ztunnel's TPROXY mark and breaks Ambient health checks; iptables SNAT instead (pitfall #3) |
+| `socketLB.hostNamespaceOnly` | `true` | socket-LB inside pods would bypass ztunnel |
+| `cni.exclusive` | `false` | lets istio-cni install its own plugin next to Cilium |
+| `l7Proxy` | `false` | Istio does L7; Cilium stays L3/L4 |
+| `l2announcements.enabled` | `true` | ARP for LoadBalancer IPs |
+| `securityContext.privileged`, `cgroup.autoMount.enabled: false`, `cgroup.hostRoot: /sys/fs/cgroup` | | Talos needs a privileged agent for BPF and manages cgroups itself |
+| `hubble.relay`, `hubble.ui.enabled: false` | | Relay stays with the agents; the UI is its own app (`gitops/infrastructure/wave-1/hubble-ui/`) |
+
+**LB IPAM + L2** (replaces any external load-balancer controller): `gitops/infrastructure/cilium/lb-ipam-pool.yaml`
+defines `CiliumLoadBalancerIPPool homelab-pool` = `192.168.30.200`–`.215` and `CiliumL2AnnouncementPolicy homelab-l2`.
+The DHCP range on VLAN 30 stops at `.199` (`infra/ansible/vars/dhcp.yaml`), so the pool cannot collide with leases.
+Services pick an address with the `lbipam.cilium.io/ips` annotation, e.g. the ingress gateway gets
+`192.168.30.201` (`gitops/infrastructure/wave-0/istio-ingress/values.yaml`).
+
+The kernel modules and sysctls Cilium needs are in `infra/talos/all/10-all-nodes.yaml`.
+
+## Istio Ambient (`gitops/infrastructure/istio/`)
+
+Helm charts, not IstioOperator/`istioctl`. `kustomization.yaml` renders four charts from
+`https://blob.istio.io/istio-release/charts` into `istio-system`, all pinned to the same version:
+`base`, `istiod`, `cni` (release `istio-cni`) and `ztunnel`. Upgrade **one minor at a time**, bumping all four
+together, then `kubectl -n istio-ingress rollout restart deploy/istio-ingressgateway`.
+
+| File | Key settings |
+|---|---|
+| `values-istiod.yaml` | `profile: ambient`; `global.caAddress: cert-manager-istio-csr.cert-manager.svc:443`; `pilot.env.ENABLE_CA_SERVER: "false"` and `ISTIO_META_CERT_SIGNER: istio-ca` (istiod's built-in CA is off); `meshConfig.trustDomain: cluster.local`; `extensionProviders` `otel-tracing` and `oauth2-proxy` (ext-authz to LXC 102) |
+| `values-ztunnel.yaml` | `profile: ambient`, same `caAddress` |
+| `values-cni.yaml` | `profile: ambient` |
+| `values-base.yaml` | `defaultRevision: ""` (istiod's own validator is used) |
+| `telemetry.yaml` | mesh-wide `Telemetry` sampling 10% to `otel-tracing` (Envoy only; ztunnel emits no spans) |
+| `namespace.yaml` | `istio-system`, opted out of the Zot image rewrite (`registry.homelab.internal/rewrite: disabled`) |
+
+`gitops/apps/istio.yaml` ignores the webhook `failurePolicy` / `caBundle` fields istiod rewrites at runtime.
+
+**Mesh enrollment**: the Kyverno `MutatingPolicy add-istio-ambient-label` (`gitops/infrastructure/kyverno-policies/istio-ambient.yaml`)
+labels every **new** namespace `istio.io/dataplane-mode: ambient`, except an explicit exclusion list (system,
+Piraeus, Kyverno, the AI gateway namespaces, …). Existing namespaces keep their enrolment. No
+`PeerAuthentication` exists: mTLS between enrolled pods is used but not enforced
+(`docs/plans/2026-12-09-stepca-oidc-ssh-mtls.md`, Phase 5).
+
+**NetworkPolicies**: Cilium enforces pod-level policies against HBONE (port 15008) before ztunnel decrypts it, so
+`allow-hbone-in-networkpolicies` (same directory) adds a 15008 ingress rule to every NetworkPolicy created in an
+Ambient namespace.
+
+**Ingress**: `gitops/infrastructure/wave-0/istio-ingress/` — gateway chart (2 replicas, LB IP `192.168.30.201`),
+`Gateway main` for `*.opnsense.internal`, wildcard `Certificate istio-ingress-tls` issued by `ClusterIssuer istio-ca`.
+
+## Certificates
+
+`istio-csr` (`gitops/infrastructure/wave-1/cert-manager-istio-csr/values.yaml`) signs workload certs through
+`ClusterIssuer istio-ca` (both `app.certmanager.issuer` and `app.runtimeConfiguration.issuer`), trusts the root
+from Secret `istio-root-ca`, and accepts CSRs from `istio-system/ztunnel` (`caTrustedNodeAccounts`). The
+`istio-ca` issuer is a CA issuer backed by the intermediate Secret (`istio-ca-issuer.yaml`); a second
+`ClusterIssuer step-ca-issuer` (`step-issuer.yaml`) talks ACME to step-ca on the Raspberry Pi. PKI details:
+`infra/tinyca/README.md`.
+
+## Troubleshooting
+
+Cross-check `CLAUDE.md` pitfalls #2–#5 and `memory/project_cilium_istio_pitfalls.md` (the five issues that broke
+Ambient for 27 h).
+
+**Cilium / nodes**
 ```bash
-just talos-cilium
+kubectl -n kube-system exec ds/cilium -- cilium-dbg status | grep KubeProxyReplacement   # Expected: True
 ```
+Services unreachable on a fresh cluster → `kubeProxyReplacement` is not `true` (pitfall #2). Ambient health checks
+failing → `bpf.masquerade` got switched on (pitfall #3).
 
-Verify kube-proxy replacement is active after install:
+**Pods missing, no events (ReplicaSet `DESIRED=1, CURRENT=0`)** — admission block, not scheduling. Kyverno 1.20
+runs only CEL policies (`policies.kyverno.io/v1`); `gitops/infrastructure/kyverno-policies/baseline.yaml` is in
+`Audit` today with system namespaces exempted via `namespaceSelector`. If a policy is ever switched to Deny, a
+missing exemption blocks pods silently. See `CLAUDE.md` pitfall #1.
+
+**`istiod` / istio-csr certificates**
+- The `istiod` Certificate (created by istio-csr, `app.certmanager.issuer`) must reference `kind: ClusterIssuer`, never
+  `Issuer`: a namespaced Issuer in `cert-manager` cannot sign for `istio-system` (pitfall #4). The chart default is
+  `Issuer`; the values file overrides it.
+  ```bash
+  kubectl get certificate -n istio-system -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.issuerRef}{"\n"}{end}'
+  kubectl get clusterissuer istio-ca   # READY must be True; needs Secret istio-ca in cert-manager
+  ```
+- Renewals failing with "Referenced Issuer not found" → same cause (`memory/project_argocd_dragonfly_longhorn.md`).
+- istio-csr `0/1 Ready` with `watcher channel closed; will retry`: usually self-heals once cert-manager is healthy;
+  otherwise `kubectl -n cert-manager rollout restart deploy/cert-manager-istio-csr`.
+
+**ztunnel `tcp connect error` to `istiod:15012`** (pitfall #5) — not a network or Cilium problem. Chain:
+`istiod-tls` Secret missing → istiod reads an empty optional mount → `could not decode pem` → istiod never starts
+gRPC TLS on :15012.
 ```bash
-kubectl -n kube-system exec ds/cilium -- cilium-dbg status | grep KubeProxyReplacement
-# Expected: KubeProxyReplacement: True
+kubectl -n istio-system logs deploy/istiod | grep -iE "pem|cert|tls|error"
+kubectl -n istio-system get secret istiod-tls
+kubectl -n cert-manager get pods            # controller/istio-csr running? if no pod: Kyverno admission
+kubectl -n istio-system rollout restart deploy/istiod   # after the Secret exists
 ```
 
----
+**HBONE `Connection refused` on 15008 for a pod ztunnel knows** — stale TPROXY rules after many restarts of that
+pod; `kubectl rollout restart` its workload (`memory/project_argocd_dragonfly_longhorn.md`).
 
-## Kyverno — Critical: Exempt System Namespaces Before Everything Else
-
-**This is the #1 bootstrap pitfall.** Kyverno policies (`require-non-root`, `disallow-privileged`, `require-resource-limits`) are in `Enforce` mode with `ADMISSION: true`. Without namespace exemptions, they silently block pod creation for cert-manager, istiod, ztunnel, and Cilium.
-
-The ReplicaSet shows `DESIRED=1, CURRENT=0` with no pods and no `FailedCreate` events — only background scan `PolicyViolation` warnings. This makes it look like a scheduling problem when it's actually an admission block.
-
-Apply Kyverno first:
-```bash
-just talos-kyverno
-```
-
-The policy file at `infra/k8s/kyverno/policies/baseline.yaml` uses `exclude.any` format and exempts these namespaces from the container security/resource policies:
-
-```
-disk-wipe, kube-system, cert-manager, istio-system, cilium,
-spegel, registry, kyverno, piraeus-datastore
-```
-
-If cert-manager or istiod pods ever have `0/1` replicas with no pod appearing at all, check Kyverno admission first:
-```bash
-kubectl describe replicaset -n cert-manager <rs-name> | grep Events -A 20
-# PolicyViolation + no SuccessfulCreate/FailedCreate = Kyverno blocking admission
-```
-
----
-
-## cert-manager + istio-csr
-
-### PKI Hierarchy
-```
-Homelab Root CA (EC P-384, offline YubiKey)
-  └── istio-ca (Intermediate CA, signed by Root CA)
-        └── Istio workload certs (ztunnel, waypoints, workloads)
-```
-
-### Required Secrets (create before cert-manager-istio-csr)
-
-**`istio-ca`** TLS Secret in `cert-manager` namespace — the intermediate CA key/cert that backs the `ClusterIssuer istio-ca`:
-```bash
-kubectl create secret tls istio-ca -n cert-manager \
-  --cert=<istio-ca.crt> --key=<istio-ca.key>
-```
-
-**`istio-root-ca`** Opaque Secret in `cert-manager` namespace — the Homelab Root CA PEM, mounted by istio-csr for trust bundle:
-```bash
-kubectl create secret generic istio-root-ca -n cert-manager \
-  --from-file=ca.pem=<homelab-root-ca.crt>
-```
-
-### istiod Certificate — Use ClusterIssuer, Not Issuer
-
-**Critical**: the `istiod` Certificate in `istio-system` namespace must reference `Kind: ClusterIssuer`, NOT `Kind: Issuer`. A namespace-scoped Issuer in `cert-manager` cannot sign Certificates in `istio-system`.
-
-If the `istiod-tls` Secret never gets created, check this first:
-```bash
-kubectl get certificate istiod -n istio-system -o jsonpath='{.spec.issuerRef}'
-# Must show: {"group":"cert-manager.io","kind":"ClusterIssuer","name":"istio-ca"}
-```
-
-If wrong, patch it:
-```bash
-kubectl patch certificate istiod -n istio-system --type=merge \
-  -p '{"spec":{"issuerRef":{"kind":"ClusterIssuer","name":"istio-ca","group":"cert-manager.io"}}}'
-# Then delete the temporary key secret to unblock cert-manager:
-kubectl delete secret istiod-tvrk9 -n istio-system 2>/dev/null || true
-```
-
-### cert-manager-istio-csr Crash Loop
-
-istio-csr uses `--serving-certificate-duration=1h`. If the pod restarts during renewal, the watcher channel closes and the renewal fails. The pod will be in `Running` (not CrashLoopBackOff) but `0/1 Ready`, logging:
-
-```
-failed to fetch initial serving certificate in 10s: ... watcher channel closed; will retry
-```
-
-This usually self-heals once cert-manager is healthy. If it persists after cert-manager controller is confirmed running, restart the deployment:
-```bash
-kubectl rollout restart deployment/cert-manager-istio-csr -n cert-manager
-```
-
----
-
-## Istio Ambient
-
-Install with:
-```bash
-istioctl install -f infra/k8s/istio/istio-ambient-csr.yaml
-```
-
-The `caAddress: cert-manager-istio-csr.cert-manager.svc:443` routes Istio's CA gRPC calls to istio-csr.
-
-### ztunnel Not Ready
-
-ztunnel connects to istiod at `istiod.istio-system.svc.cluster.local:15012` (gRPC XDS). If it shows `0/1` with `tcp connect error` in logs, istiod is not serving on port 15012. This is almost always because `istiod-tls` Secret doesn't exist.
-
-Debug chain:
-```bash
-# 1. Check istiod logs for cert errors
-kubectl -n istio-system logs deploy/istiod | grep -i "pem\|cert\|tls\|error"
-# "could not decode pem" → istiod-tls Secret is missing or empty
-
-# 2. Check istiod-tls Secret
-kubectl get secret istiod-tls -n istio-system
-
-# 3. Check istiod Certificate
-kubectl get certificate istiod -n istio-system
-# If READY=False, fix the issuerRef (see above)
-
-# 4. Check cert-manager controller is running
-kubectl get pods -n cert-manager | grep -v cainjector | grep -v webhook | grep -v istio-csr
-# If no pod → Kyverno blocking (see Kyverno section above)
-```
-
-After fixing istiod-tls, restart istiod so it picks up the new Secret:
-```bash
-kubectl rollout restart deployment/istiod -n istio-system
-```
-
----
+**`istio` app `Progressing` after a worker reboot** — dead `ContainerStatusUnknown` DaemonSet pods keep ztunnel at
+5/6 ready; delete them (`CLAUDE.md`, "Upgrade pitfalls").
 
 ## Verification
 
 ```bash
-# Cilium: eBPF kube-proxy replacement active
 kubectl -n kube-system exec ds/cilium -- cilium-dbg status | grep KubeProxyReplacement
-
-# cert-manager: controller running and signing
-kubectl get pods -n cert-manager
-kubectl get certificate -A
-
-# Istio Ambient: all components ready
-kubectl get pods -n istio-system
-# Expected: istio-cni-node (3/3), istiod (1/1), ztunnel (3/3)
-
-# ztunnel cert chain
-kubectl -n istio-system exec ds/ztunnel -- cat /var/run/secrets/istio/root-cert.pem | openssl x509 -noout -subject -issuer
+kubectl get ciliumloadbalancerippool,ciliuml2announcementpolicy
+kubectl get clusterissuer; kubectl get certificate -A
+kubectl -n istio-system get pods        # istiod, istio-cni-node and ztunnel (one per worker) all Ready
+kubectl -n argocd get applications cilium istio cert-manager-istio-csr
 ```
 
----
+## Reference files
 
-## Reference Files
-
-| File | Purpose |
-|------|---------|
-| `infra/k8s/cilium/values.yaml` | Cilium Helm values |
-| `infra/k8s/istio/istio-ambient-csr.yaml` | IstioOperator for Ambient mode |
-| `infra/k8s/kyverno/policies/baseline.yaml` | Kyverno ClusterPolicies with namespace exemptions |
-| `infra/talos/patches/all-nodes.yaml` | Talos patches (kube-proxy disabled, kernel modules) |
-| `just/talos.just` | All bootstrap recipes |
-| `infra/tinyca/pki/pki-export/pki-export.sops.yaml` | SOPS-encrypted Root CA export |
+| Path | Purpose |
+|---|---|
+| `gitops/infrastructure/cilium/values.yaml`, `lb-ipam-pool.yaml`, `kustomization.yaml` | Cilium chart, LB IPAM pool, L2 policy |
+| `gitops/infrastructure/istio/` | Istio Ambient charts + values, `Telemetry` |
+| `gitops/infrastructure/wave-1/cert-manager-istio-csr/values.yaml` | istio-csr |
+| `gitops/infrastructure/wave-0/cert-manager/` | cert-manager, `istio-ca` and `step-ca-issuer` ClusterIssuers |
+| `gitops/infrastructure/wave-0/istio-ingress/` | ingress gateway, wildcard cert |
+| `gitops/infrastructure/kyverno-policies/` | baseline (CEL), Ambient enrolment, HBONE NetworkPolicy patch, Zot rewrite |
+| `gitops/apps/cilium.yaml`, `gitops/apps/istio.yaml`, `gitops/bootstrap/root.yaml` | ArgoCD wiring |
+| `infra/talos/control-plane/10-controlplane.yaml`, `20-no-cni.yaml`, `all/10-all-nodes.yaml` | kube-proxy off, Flannel off, kernel modules |
+| `just/talos.just` | `talos-cilium` (bootstrap-only Cilium install) |

@@ -1,0 +1,74 @@
+---
+# The namespace is default-allow otherwise, and the hub holds every synced memory and prompt, so:
+#  - engram-cloud pods take traffic from the Istio ingress gateway only (the dashboard has no
+#    login of its own beyond the token; Caddy's `vpn: true` is the network gate in front).
+#  - the CNPG instance (cnpg.io/cluster=engram-pg) takes SQL from engram-cloud, plus what CNPG
+#    itself needs: the operator in cnpg-system (instance manager status 8000, SQL 5432) and
+#    sibling instances (replication 5432, status 8000). Same shape as
+#    wave-1/agent-substrate/substrate-postgres-networkpolicy.yaml.
+# Kubelet probes come from the node and are not subject to these policies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: engram-cloud-ingress-only
+  namespace: engram
+  labels:
+    app.kubernetes.io/name: engram
+    app.kubernetes.io/part-of: ai-infrastructure
+    app.kubernetes.io/managed-by: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app: engram-cloud
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-ingress
+      ports:
+        - port: 18080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: engram-pg
+  namespace: engram
+  labels:
+    app.kubernetes.io/name: engram
+    app.kubernetes.io/part-of: ai-infrastructure
+    app.kubernetes.io/managed-by: argocd
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: engram-pg
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: engram-cloud
+      ports:
+        - port: 5432
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 8000
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: engram-pg
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 8000
+          protocol: TCP

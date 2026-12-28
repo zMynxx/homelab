@@ -1,3 +1,10 @@
+---
+components: [talos, cilium, istio, kyverno, spegel, zot, longhorn]
+status: historical
+updated: 2026-12-25
+---
+> Historical (Talos v1.13, control planes on the RK1s, Longhorn). Current: `infra/docs/ARCHITECTURE.md`, `infra/docs/CILIUM_ISTIO_AMBIENT_SETUP.md`, `infra/talos/README.md`, `CLAUDE.md` (the `infra/k8s/` paths and `just` recipes named below, e.g. `talos-kyverno`, `talos-spegel`, `talos-zot`, were removed or moved to Argo CD).
+
 # Talos + Cilium + Istio Ambient Setup - Complete Documentation
 
 ## Cluster Overview

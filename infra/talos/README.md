@@ -1,3 +1,8 @@
+---
+components: [talos, topf, turingpi]
+status: current
+updated: 2026-12-26
+---
 # Talos Linux
 ----
 

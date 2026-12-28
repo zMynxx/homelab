@@ -7,14 +7,16 @@ This directory contains physical infrastructure setup and cluster configuration.
 ### Kubernetes Cluster
 - **talos/** - Talos Linux cluster configuration
   - TuringPi2 with RK1 ARM64 nodes
-  - Ansible playbooks for cluster bootstrapping
-  - Declarative OS configuration
+  - Declarative machine configs managed with topf
 
 ### PKI / Certificate Authority
 - **tinyca/** - Step-CA (smallstep) certificate authority setup
   - Raspberry Pi deployment
   - YubiKey-backed root certificate
   - External root of trust for the cluster
+
+### Ansible
+- **ansible/** - Proxmox, OPNsense and LXC app automation (playbooks, roles, vars)
 
 ### Documentation
 - **docs/** - Architecture documentation and design decisions
@@ -28,4 +30,4 @@ This directory contains physical infrastructure setup and cluster configuration.
 
 ## Current Focus
 
-Active development is on the Talos Kubernetes cluster and Step-CA PKI infrastructure. Legacy Proxmox/Terraform/Ansible configurations have been moved to `old/` directory for reference.
+Active development is on the Talos Kubernetes cluster, Step-CA PKI infrastructure and Ansible-managed Proxmox/LXC services. Kubernetes manifests live in `gitops/`.
