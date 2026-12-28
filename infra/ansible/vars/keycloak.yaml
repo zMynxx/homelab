@@ -8,9 +8,12 @@
 #                                               browser flow that denies everyone else, also for
 #                                               users already signed in to Keycloak through another app
 #   pkce (optional)                             true enforces PKCE S256
+#   public (optional)                           true makes it a public client (no secret; use with pkce)
+#   audience (optional)                         adds this value to the access token's `aud` (protocol mapper)
 #   attributes (optional)                       extra client attributes (string values), merged over the role's own
 # The client secret is generated in inventory/host_vars/keycloak/secrets.sops.yaml
-# (keycloak_secret_client_secrets.<client_id>) and pushed to Keycloak; apps read it from there.
+# (keycloak_secret_client_secrets.<client_id>) and pushed to Keycloak; apps read it from there
+# (public clients have none).
 keycloak_clients:
   - client_id: homarr
     name: Homarr
@@ -112,3 +115,24 @@ keycloak_clients:
     root_url: https://firewall.opnsense.internal
     redirect_uris: [https://firewall.opnsense.internal/api/openidconnect/auth/callback/opnsense]
     access_groups: [opnsense-users, opnsense-admins]
+
+  # MCP front door of the shared AI gateway (https://ai.opnsense.internal/mcp, agentgateway: gitops/
+  # ai-infrastructure/wave-1/agentgateway/mcp.yaml). The gateway is the OAuth resource server: it
+  # validates the access token this client obtains (issuer = this realm, `aud` must contain agw-mcp,
+  # groups claim from the realm's `groups` scope) and authorizes per group and tool.
+  # One pre-registered PUBLIC client with PKCE S256 for opencode on a laptop: opencode listens on
+  # 127.0.0.1:19876 for the browser redirect (OAuth callback_port default; `/mcp/oauth/callback` is
+  # the path of its v1 config format and default, `/callback` the one of the v2 `mcp.servers` format),
+  # so no secret has to be shared with every developer. Another harness gets a client of its own
+  # with `audience: agw-mcp` (the audience, not the client id, is what the gateway checks).
+  # Group gate (login denied for everyone else): the groups the gateway lets use MCP.
+  - client_id: agw-mcp-opencode
+    name: AI gateway MCP (opencode)
+    public: true
+    pkce: true
+    audience: agw-mcp
+    root_url: https://ai.opnsense.internal
+    redirect_uris:
+      - http://127.0.0.1:19876/mcp/oauth/callback
+      - http://127.0.0.1:19876/callback
+    access_groups: [agentgateway-users, agentgateway-admins]

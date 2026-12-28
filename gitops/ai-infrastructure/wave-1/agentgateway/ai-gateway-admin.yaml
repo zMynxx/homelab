@@ -37,6 +37,8 @@ spec:
 #   80     data plane (Gateway listener `http`): in-cluster LLM clients (opencode, kagent agents
 #          through Substrate's egress gateway, ...) and the Istio ingress gateway (ai.opnsense.internal)
 #          from anywhere; the gateway itself requires an API key (llm-access.yaml)
+#   8080   MCP front door (Gateway listener `mcp`, mcp.yaml): the Istio ingress gateway for
+#          ai.opnsense.internal/mcp and in-cluster MCP clients; the gateway itself requires a Keycloak JWT
 #   15020  Prometheus metrics
 #   15021  readiness probe (/healthz/ready); the kubelet is let in by Cilium anyway
 #   15000  admin UI/API: istio-ingress gateway pods only
@@ -60,6 +62,8 @@ spec:
   ingress:
     - ports:
         - port: 80
+          protocol: TCP
+        - port: 8080
           protocol: TCP
         - port: 15020
           protocol: TCP

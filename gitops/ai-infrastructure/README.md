@@ -44,12 +44,14 @@ for charts; Kyverno `zot-image-rewrite` rewrites pod images, Git keeps upstream 
 flowchart LR
   laptop[Laptop LAN / phone VPN] -->|TLS| caddy[Caddy on OPNsense<br/>SSO for kagent / agentgateway admin]
   caddy --> ing[istio-ingress 192.168.30.201]
-  ing -->|ai.opnsense.internal<br/>Bearer key| gw
+  ing -->|ai.opnsense.internal/v1<br/>Bearer key| gw
+  ing -->|ai.opnsense.internal/mcp<br/>Keycloak JWT, listener mcp| gw
   ing --> oc[opencode<br/>gVisor]
   ing --> kui[kagent UI]
   ing --> agwadmin[agentgateway admin UI]
   oc -->|svc-opencode key| gw[ai-gateway<br/>agentgateway-system]
   kui --> kctl[kagent-controller] -->|mTLS gRPC| api[ate-api-server]
+  gw -->|MCP: kagent-mcp, X-User-Id from the token| kctl
   api --> actor[kagent agent actors<br/>gVisor, WorkerPool agents]
   actor -->|atenet-egress, svc-kagent key| gw
   gw -->|model = claude-* / gpt-5.5<br/>group agentgateway-cloud| cloud[Anthropic / OpenAI]
@@ -68,7 +70,8 @@ flowchart LR
 | agentgateway admin UI (read-only) | `https://agentgateway.opnsense.internal` | LAN + VPN; Keycloak SSO, group `agentgateway-admins` |
 | Model API (OpenAI-compatible; local + cloud models) | `https://ai.opnsense.internal/v1` | LAN + VPN; `Authorization: Bearer <personal key>` (see [Onboarding a developer](#onboarding-a-developer)), no SSO |
 | Model API, in-cluster | `http://ai-gateway.agentgateway-system.svc.cluster.local/v1` | in-cluster; service key required (opencode: `svc-opencode`, kagent: `svc-kagent`) |
-| kagent A2A | `http://kagent-controller.kagent:8083/agents/<ns>/<agent>` | in-cluster only |
+| MCP (kagent's agents as tools) | `https://ai.opnsense.internal/mcp` | LAN + VPN; Keycloak OAuth (client `agw-mcp-opencode`), groups `agentgateway-users` / `agentgateway-admins`, see [MCP front door](#mcp-front-door) |
+| kagent A2A | `http://kagent-controller.kagent:8083/agents/<ns>/<agent>` | only from the kagent UI, Substrate's egress gateway and the ai-gateway (NetworkPolicy); from a laptop/debug shell: `kubectl -n kagent port-forward svc/kagent-controller 8083` |
 
 Model access is by group, carried in the API key's metadata (not by Keycloak): `agentgateway-users`
 = local models, `agentgateway-cloud` = also the cloud models. Both also get the Defguard VPN rule `ai`.
@@ -145,7 +148,8 @@ Agents are YAML (`Agent`, `AgentTemplate`, `ModelConfig`, `RemoteMCPServer`, …
 ModelConfig `qwen-local` (and the chart's `default-model-config`) point at ai-gateway with the service
 key `svc-kagent` (SopsSecret `kagent-llm-key`).
 `hello-agent` is the smoke-test agent. Auth mode is `insecure`: kagent cannot tell users apart
-(see #208 for the follow-up).
+(see #208 for the follow-up) and trusts `?user_id=` / `X-User-Id`, so `wave-2/kagent/controller-networkpolicy.yaml`
+admits only the UI, Substrate's egress gateway (agents) and the ai-gateway (MCP) to the controller.
 
 ### opencode
 
@@ -167,7 +171,7 @@ personal API key.
 
 1. **Identity.** Add the person to `infra/ansible/vars/identities.yaml` (`agentgateway-users`,
    plus `agentgateway-cloud` if they may use the cloud models) so they get the VPN rule `ai` and
-   an LLDAP username.
+   an LLDAP username. The same group lets them log in to the [MCP front door](#mcp-front-door).
 2. **Key.** On a machine with the repo: `just ai-key-create <lldap-username> agentgateway-users[,agentgateway-cloud]`.
    It writes the raw key once to a `0600` file under `$TMPDIR/ai-keys/` (only the path is printed) and
    adds the hash to `wave-1/agentgateway/llm-api-keys.yaml`. Commit and merge that file (the
@@ -210,6 +214,59 @@ personal API key.
    `Retry-After`), and a budget of 200,000 cloud-model tokens per day (UTC; also 429 once used up; the
    request that crosses it still completes); a request to a model outside your groups gets 403, a
    missing or revoked key 401.
+
+## MCP front door
+
+`https://ai.opnsense.internal/mcp` is kagent's own MCP server (Streamable HTTP) behind the ai-gateway:
+`kagent_list_agents`, `kagent_invoke_agent`, sessions, tasks and checkpoints, so any harness that
+speaks MCP can delegate to the team's agents. Tool names carry the target prefix (`kagent_`).
+
+- **Authentication:** Keycloak OAuth. The gateway is the resource server (`wave-1/agentgateway/mcp.yaml`):
+  no token gets `401` with `WWW-Authenticate: Bearer resource_metadata="https://ai.opnsense.internal/.well-known/oauth-protected-resource/mcp"`;
+  that document names Keycloak (realm `homelab`) as the authorization server, so clients log in at
+  Keycloak directly and send the access token (audience `agw-mcp`). The LLM API keys do **not** work
+  here, and Keycloak tokens do not work on `/v1`: the two live on separate Gateway listeners (`http`
+  80 / `mcp` 8080; `mcp.yaml` explains why a route-level override of the Gateway-wide key policy is
+  impossible).
+- **Authorization:** members of `agentgateway-users` and `agentgateway-admins` only (everybody else gets no
+  Keycloak login and, with someone else's token, `403`). Users get the read/invoke tools (list agents,
+  invoke an agent, own sessions/tasks/checkpoints); deleting, sandbox tools, prompts and resources are
+  admins only. New kagent tools are admin-only until added to the list in `mcp.yaml` (`mcp-tools`).
+- **Identity:** the gateway sets `X-User-Id` to the token's `preferred_username` (the LLDAP username)
+  and drops the client's; kagent sessions started here belong to that name. They do not appear in the
+  kagent UI's lists (the UI's principal is `admin@kagent.dev`).
+- **Keycloak client:** `agw-mcp-opencode` in `infra/ansible/vars/keycloak.yaml`: public, PKCE S256, login
+  limited to the two groups, redirect `http://127.0.0.1:19876/mcp/oauth/callback` (and `/callback`).
+  Another harness needs a client of its own with `audience: agw-mcp` (no secret to share: public clients).
+- **Trust:** the *controller* fetches Keycloak's signing keys over HTTPS using the homelab CA
+  (`mcp-keycloak-jwks.yaml`: ConfigMap `homelab-root-ca` + AgentgatewayBackend `keycloak-jwks`); the proxy
+  never calls Keycloak. If the fetch fails the policy stays installed with no keys, i.e. every token is
+  rejected (fail closed); look at `kubectl -n agentgateway-system describe agentgatewaypolicy mcp-access`.
+
+### opencode
+
+Add to `~/.config/opencode/opencode.jsonc` (opencode 2.x reads this `mcp.<name>` form; in the newer
+`mcp.servers.<name>` form the fields are `client_id` and `redirect_uri` instead of `clientId`/`redirectUri`):
+
+```jsonc
+{
+  "mcp": {
+    "homelab-agents": {
+      "type": "remote",
+      "url": "https://ai.opnsense.internal/mcp",
+      "oauth": { "clientId": "agw-mcp-opencode" }   // public client: no secret; callback 127.0.0.1:19876
+    }
+  }
+}
+```
+
+Then `opencode mcp auth homelab-agents` (or `/mcps` in the TUI): the browser opens Keycloak, log in with
+the LLDAP account, and opencode stores and refreshes the token (re-run after a refresh token expires).
+Tools show up as `homelab-agents_kagent_invoke_agent` etc. Keep the callback port free; opencode listens on
+19876 by default and the Keycloak client only registers that port.
+**Fallback:** a harness without MCP OAuth support has none today: the route accepts only Keycloak
+access tokens (5 minutes by default) and there is no static MCP key. Pasting a token into a `headers.Authorization`
+works only for tests (see Operations).
 
 ## Usage and budgets
 
@@ -291,8 +348,21 @@ curl -s https://ai.opnsense.internal/v1/models -H "Authorization: Bearer $AGW_AP
 just ai-key-create alice agentgateway-users            # add `,agentgateway-cloud` for cloud models
 just ai-key-revoke alice
 
-# Talk to a kagent agent (A2A v1, insecure auth mode)
-curl -s http://kagent-controller.kagent:8083/agents/kagent/hello-agent \
+# MCP front door (expect 401 + resource_metadata / metadata JSON / 401 for an LLM key). Add -k or
+# --cacert <homelab root CA> if the laptop does not trust the Caddy CA.
+curl -si -X POST https://ai.opnsense.internal/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{}' | head -5
+curl -s https://ai.opnsense.internal/.well-known/oauth-protected-resource/mcp
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://ai.opnsense.internal/mcp -H "Authorization: Bearer $AGW_API_KEY" -H 'content-type: application/json' -d '{}'   # 401
+# Same, with a token (a Keycloak access token of a group member, e.g. copied from a debug proxy): tools/list
+curl -s -X POST https://ai.opnsense.internal/mcp -H "Authorization: Bearer $KC_TOKEN" -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+# Proxy logs: every MCP call is one line with mcp.method.name, mcp.target, jwt.sub and user_id
+kubectl -n agentgateway-system logs deploy/ai-gateway --since=10m | grep 'protocol=mcp'
+
+# Talk to a kagent agent (A2A v1, insecure auth mode); the controller is only reachable from the UI,
+# Substrate's egress gateway and the ai-gateway, so go through a port-forward:
+#   kubectl -n kagent port-forward svc/kagent-controller 8083 &   (then use http://localhost:8083)
+curl -s http://localhost:8083/agents/kagent/hello-agent \
   -H 'content-type: application/json' -H 'A2A-Version: 1.0' -H 'X-User-Id: lior' \
   -d '{"jsonrpc":"2.0","id":"1","method":"SendMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"text":"hi"}]}}}'
 
@@ -323,5 +393,4 @@ kubectl -n agentgateway-system logs deploy/ai-gateway -f
 
 - opencode as a Substrate actor (idle snapshots): needs a template/actor reconciler, a suspend
   driver, an mTLS front proxy for browsers, and proof that Bun survives a gVisor memory snapshot.
-- MCP front door (phase 3).
 - Real kagent auth, and #208.

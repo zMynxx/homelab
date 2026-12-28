@@ -1,0 +1,66 @@
+---
+# Trust anchor and endpoint for fetching Keycloak's signing keys (JWKS), used by the MCP front door
+# (mcp.yaml, jwtAuthentication.providers[].jwks.remote).
+#
+# WHO FETCHES: the agentgateway CONTROLLER (agentgateway-system/agentgateway), not the proxy. It
+# resolves `jwks.remote.backendRef`, fetches the key set over HTTPS, and pushes it to the proxy
+# inline (controller/pkg/agentgateway/remotehttp, v1.8.1). So only the controller pod needs to
+# resolve and reach keycloak.opnsense.internal; the ai-gateway proxy pods never talk to Keycloak
+# (their NetworkPolicy is ingress-only anyway).
+#
+# WHY A BACKEND: a bare `jwks.remote.url` is fetched with the controller's system roots only, and
+# keycloak.opnsense.internal is served by Caddy with the homelab's own CA (Homelab Root CA, the
+# same root that gitops/bootstrap/argocd/caddy-local-ca-cm.yaml gives Argo CD). A static
+# AgentgatewayBackend can carry `policies.tls.caCertificateRefs`, which the fetch honors, so the
+# CA is trusted for this one connection and nowhere else. The certificate below is public (a root
+# certificate), identical to gitops/platform/wave-1/teleport-kube-agent/caddy-local-ca.crt; renew
+# it there and here together (valid until 2036-04-19).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: homelab-root-ca
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+data:
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIBtjCCATugAwIBAgIRAISlerkmkI8HyqSbZfZO16gwCgYIKoZIzj0EAwMwGjEY
+    MBYGA1UEAxMPSG9tZWxhYiBSb290IENBMB4XDTI2MDQyMjIwMTY1MVoXDTM2MDQx
+    OTIwMTY1MVowGjEYMBYGA1UEAxMPSG9tZWxhYiBSb290IENBMHYwEAYHKoZIzj0C
+    AQYFK4EEACIDYgAE554p1NOMNCDZKJOTKsAynkzvWxH1YHHu3ay63JMgT3M//PTY
+    kSD6Fi00lbid2uSqdHD+J5zxPqi/tVjemkOrJLAYYqIvf3lckrYnOqgM5YRcfCsf
+    ibNKTGvC/4KQ2w4Ao0UwQzAOBgNVHQ8BAf8EBAMCAQYwEgYDVR0TAQH/BAgwBgEB
+    /wIBATAdBgNVHQ4EFgQUsbtAHT117QffrMsEux/sSexNGcgwCgYIKoZIzj0EAwMD
+    aQAwZgIxAPUTufJ8ylqJK7bqNHdAlTwjUiDhKpy6mC82Zu52nvvLTTRiu+Y60SGR
+    Ac5ol0xaeAIxAPN42GZRu9gxHztqsE0rNY/2hrXolHvmmHzmBYEFssP3C0Iq6s0r
+    1fb2YpNusr0l2A==
+    -----END CERTIFICATE-----
+---
+# Keycloak (realm homelab) as a JWKS endpoint: https://keycloak.opnsense.internal:443, TLS verified
+# against homelab-root-ca above; SNI and the expected certificate name are the host. Referenced
+# only by the JWT provider in mcp.yaml (the path `realms/homelab/protocol/openid-connect/certs`
+# is set there); nothing routes traffic to it.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: keycloak-jwks
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  static:
+    host: keycloak.opnsense.internal
+    port: 443
+  policies:
+    tls:
+      caCertificateRefs:
+        - kind: ConfigMap
+          name: homelab-root-ca

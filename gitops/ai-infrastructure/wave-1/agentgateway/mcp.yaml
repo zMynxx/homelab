@@ -1,0 +1,233 @@
+---
+# MCP front door of the shared ai-gateway: https://ai.opnsense.internal/mcp is kagent's MCP server
+# (list/invoke the team's agents, sessions, checkpoints) behind Keycloak OAuth. The gateway is the
+# OAuth 2.1 resource server; clients (opencode, ...) log in at Keycloak with a pre-registered
+# public client (infra/ansible/vars/keycloak.yaml `agw-mcp-opencode`) and send the access token.
+#
+#   client -> Caddy `ai` (TLS, no SSO) -> istio-ingress -> VirtualService `ai` (ai-gateway-ingress.yaml;
+#   /mcp and /.well-known/oauth-protected-resource go to port 8080) -> Gateway listener `mcp` ->
+#   HTTPRoute mcp -> AgentgatewayBackend kagent-mcp -> http://kagent-controller.kagent:8083/mcp
+#
+# WHY A LISTENER OF ITS OWN (ai-gateway.yaml): the LLM policies (llm-access: apiKeyAuthentication +
+# group authorization + rate limits; model-routing) are attached to the listener `http` (sectionName),
+# so none of them runs for this route. On one listener that is not possible to undo from the route
+# (source v1.8.1, store/binds.rs): fields merge with the more specific attachment (route) replacing
+# the broader one (Gateway) PER FIELD, so a route-level jwtAuthentication would sit next to the
+# Gateway's apiKeyAuthentication (a request would need BOTH credentials; there is no way to unset the
+# inherited field), and `authorization` rules of all attachment levels are ANDed, so llm-access's
+# `apiKey.groups` rule would be evaluated for MCP requests too and deny them. Separate listeners mean
+# the two credential types never meet: /mcp cannot be reached with an LLM API key (an `sk-`/hash key
+# is not a JWT: 401 here) and /v1 cannot be reached with a Keycloak token (not a known key: 401).
+# The Gateway-level `frontend` policy (ai-gateway-observability.yaml) is the only one still shared.
+#
+# AUTHENTICATION (policy mcp-access, on the HTTPRoute): `jwtAuthentication` with the `mcp` extension.
+#   - issuer https://keycloak.opnsense.internal/realms/homelab (Keycloak's external URL: what `iss`
+#     says), audience `agw-mcp` (protocol mapper of the Keycloak client), signature keys fetched
+#     from Keycloak's JWKS by the controller (mcp-keycloak-jwks.yaml explains trust and path).
+#   - without/with an invalid token: 401 + `WWW-Authenticate: Bearer ... resource_metadata=
+#     "https://ai.opnsense.internal/.well-known/oauth-protected-resource/mcp"`; that URL is served by
+#     the gateway itself (the route matches /.well-known/oauth-protected-resource*) and names Keycloak
+#     as the authorization server. Clients then talk to Keycloak directly (authorize, token,
+#     refresh); the gateway never proxies Keycloak. No `provider: Keycloak` and no `clientId`: with
+#     either, the gateway advertises ITSELF as authorization server and proxies Keycloak's discovery
+#     document and dynamic client registration, which makes the PROXY (not the controller) call
+#     Keycloak over TLS with its default trust store (no way to give it the homelab CA declaratively),
+#     and we use pre-registered clients anyway (no open DCR). Consequence: clients that only support
+#     dynamic client registration or the gateway-hosted /.well-known/oauth-authorization-server need
+#     their own client in keycloak.yaml.
+#   - `resource` is pinned to the public URL: behind Caddy and Istio the proxy only sees
+#     http://ai.opnsense.internal and would otherwise derive a wrong scheme.
+#   - the validated token is NOT forwarded to kagent (preserveToken defaults to false).
+#
+# AUTHORIZATION, two layers:
+#   1. HTTP, on the route (mcp-access): the `groups` claim (the realm's `groups` scope, plain LLDAP
+#      names) must contain agentgateway-users or agentgateway-admins, else 403. Keycloak already
+#      refuses the login of everybody else (access_groups of the client), this also covers tokens
+#      of other clients of the realm that happen to carry audience agw-mcp.
+#   2. Per tool, on the backend (mcp-tools, `backend.mcp.authorization`): agentgateway-users get the
+#      read/invoke tools (list_agents, invoke_agent, sessions, tasks, checkpoints); destructive and
+#      sandbox tools (delete_*, *_sandbox*) and prompts/resources are agentgateway-admins only.
+#      The rule is a Require (default deny): a tool that kagent adds later is admin-only until it is
+#      listed here. `tools/list` is filtered by the same rule, so a user does not even see them.
+#
+# IDENTITY TOWARDS KAGENT: kagent runs auth mode `insecure`: its principal is `?user_id=` or the
+# `X-User-Id` header, else the shared `admin@kagent.dev`, and it forwards nothing else. The route
+# transformation `set`s X-User-Id from the validated token, `jwt.preferred_username` (= LLDAP
+# username, the same convention as the API keys' user_id; `sub`, which is a required claim, as a
+# fallback), which overwrites whatever the client sent (a `remove` is no use here: it runs AFTER
+# `set` and would delete the new value; if the expression ever failed the header would be dropped,
+# never kept). The MCP backend builds its own upstream URL, so a client's `?user_id=` is dropped too. Only the gateway and the kagent UI may reach the
+# controller (wave-2/kagent/controller-networkpolicy.yaml), otherwise this header would be spoofable.
+# Sessions started here are owned by the username, the UI's by `admin@kagent.dev`: they do not show
+# up in each other's lists.
+#
+# Tool names are prefixed with the target name (`prefixMode: Always`): clients see
+# `kagent_invoke_agent`, `kagent_list_agents`, ..., and further MCP targets can be added later
+# without renames. The authorization rule below sees the un-prefixed name.
+#
+# The backend lives here, not in ns kagent: it reaches the controller by DNS name (static host),
+# the route and the listener are in this namespace (listener `mcp` only admits routes of its own
+# namespace), so no ReferenceGrant is needed.
+#
+# Checked with the agentgateway 1.8.1 binary in standalone mode (local `mcpAuthentication` builds the
+# same route-level JwtAuthentication+mcp object as this CR) against a fake MCP server and a local
+# JWKS: no/invalid/expired/wrong-audience/wrong-issuer token -> 401 + WWW-Authenticate with the
+# resource_metadata URL; the metadata document without a token; a user in neither group, or a token
+# without a groups claim -> 403; per-tool rule (tools/list filtered, admin-only tools hidden);
+# upstream sees X-User-Id = preferred_username (client value and `?user_id=` gone) and no
+# Authorization header; an LLM API key on the MCP listener -> 401, a Keycloak JWT on the model API
+# listener -> 401. The controller's translation of these CRs, the JWKS fetch and the Keycloak flow are
+# verified live after merge.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: kagent-mcp
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  mcp:
+    # kagent serves MCP stateless (no Mcp-Session-Id), so the gateway keeps no sessions either: any
+    # proxy replica can serve any request.
+    sessionRouting: Stateless
+    failureMode: FailClosed
+    prefixMode: Always
+    targets:
+      - name: kagent
+        static:
+          host: kagent-controller.kagent.svc.cluster.local
+          port: 8083
+          path: /mcp
+          protocol: StreamableHTTP
+---
+# /mcp is the MCP endpoint. /.well-known/oauth-protected-resource[/mcp] must be on the same route
+# so the request reaches the jwtAuthentication policy, which answers it itself (the backend is never
+# called for it).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mcp
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+      sectionName: mcp
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /mcp
+        - path:
+            type: PathPrefix
+            value: /.well-known/oauth-protected-resource
+      backendRefs:
+        - group: agentgateway.dev
+          kind: AgentgatewayBackend
+          name: kagent-mcp
+---
+# Route-level (PostRouting) traffic policy: authentication, group gate, caller identity.
+# Evaluation order in the proxy: jwt -> authorization -> transformation. The metadata endpoint is
+# answered by the jwt step before authorization, so unauthenticated discovery works.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-access
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: mcp
+  traffic:
+    jwtAuthentication:
+      mode: Strict
+      providers:
+        - issuer: https://keycloak.opnsense.internal/realms/homelab
+          audiences:
+            - agw-mcp
+          validation:
+            requiredClaims:
+              - exp
+              - sub
+          jwks:
+            remote:
+              backendRef:
+                group: agentgateway.dev
+                kind: AgentgatewayBackend
+                name: keycloak-jwks
+                namespace: agentgateway-system
+              jwksPath: realms/homelab/protocol/openid-connect/certs
+              cacheDuration: 5m
+      mcp:
+        resourceMetadata:
+          resource: https://ai.opnsense.internal/mcp
+          bearerMethodsSupported:
+            - header
+    authorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - >-
+            "agentgateway-users" in jwt.groups || "agentgateway-admins" in jwt.groups
+    transformation:
+      request:
+        set:
+          - name: x-user-id
+            value: default(jwt.preferred_username, jwt.sub)
+---
+# Backend-level MCP authorization (per tool). Targets the AgentgatewayBackend; evaluated for every
+# tool/prompt/resource access and used to filter the lists. `mcp.tool.name` is the tool's own
+# (un-prefixed) name.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: mcp-tools
+  namespace: agentgateway-system
+  labels:
+    app.kubernetes.io/name: ai-gateway
+    app.kubernetes.io/part-of: agentgateway
+    app.kubernetes.io/managed-by: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  targetRefs:
+    - group: agentgateway.dev
+      kind: AgentgatewayBackend
+      name: kagent-mcp
+  backend:
+    mcp:
+      authorization:
+        action: Require
+        policy:
+          matchExpressions:
+            - >-
+              "agentgateway-admins" in jwt.groups
+              || ("agentgateway-users" in jwt.groups
+                  && mcp.tool.name in [
+                    "list_agents", "invoke_agent",
+                    "list_sessions", "create_session", "get_session", "rename_session",
+                    "list_tasks", "get_task",
+                    "create_session_checkpoint", "list_session_checkpoints", "get_session_checkpoint", "fork_session"
+                  ])

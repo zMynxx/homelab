@@ -1,6 +1,6 @@
 # Plan: agentgateway as the team's AI front door
 
-**Status:** approved — phase 1 merged (#213); phase 2 implemented (`feat/ai-gateway-usage`), awaiting merge and live verification; local-model token accounting implemented on `feat/llm-aware-local-pools`, awaiting merge and live verification
+**Status:** approved — phases 1 and 2 merged (#213, #217) and local-model token accounting merged (#218), all verified live; phase 3 (MCP front door) implemented on `feat/ai-mcp-front-door`, awaiting merge, the Keycloak run and live verification
 **Date:** 2026-12-27
 **Owner:** Lior
 **Scope:** `gitops/ai-infrastructure/wave-1/agentgateway`, Keycloak/LLDAP groups, Caddy route,
@@ -40,7 +40,7 @@ point. The in-cluster opencode server is an optional remote harness, not the tea
 | In-cluster consumers | Service keys too (opencode server, kagent ModelConfig) | All traffic attributable and rate-limited; one auth policy |
 | Cloud model access before budgets | Only group `agentgateway-cloud` | Request rate limits alone don't protect the bill |
 | Cloud providers | Anthropic + OpenAI, API keys as SopsSecrets | — |
-| MCP credentials | Keycloak OIDC JWT; agentgateway as MCP OAuth resource server (`jwtAuthentication.mcp`, provider `Keycloak`) | Standard MCP auth; per-group tool authz on `jwt.groups` |
+| MCP credentials | Keycloak OIDC JWT; agentgateway as MCP OAuth resource server (`jwtAuthentication.mcp`, **no** `provider: Keycloak`: clients get Keycloak itself as authorization server and use a pre-registered public client) | Standard MCP auth; per-group tool authz on `jwt.groups`. `provider` would make the proxy fetch Keycloak's discovery document and proxy dynamic client registration over TLS with its default trust store, which cannot trust the homelab CA declaratively |
 
 Groups: `agentgateway-users` (local models), `agentgateway-cloud` (cloud models, new),
 `agentgateway-admins` (admin UI).
@@ -113,14 +113,60 @@ Still open in this phase:
 
 ### Phase 3 — MCP front door
 
-- Keycloak clients (`agw-mcp` audience + groups mapper `full.path=false`; pre-registered client
-  IDs instead of open DCR), `jwtAuthentication.mcp` policy on the MCP route.
-- AgentgatewayBackend `mcp` with kagent's Streamable HTTP endpoint
-  (`kagent-controller.kagent:8083/mcp`, `prefixMode: Always`), per-group tool authorization,
-  client `X-User-Id` stripped and set from `jwt.sub`.
-- NetworkPolicy: only agentgateway and the kagent UI may reach kagent-controller (closes
-  `X-User-Id` spoofing in kagent's insecure auth mode).
-- Verify opencode's remote-MCP OAuth; fallback is a static header.
+Implemented on `feat/ai-mcp-front-door` (awaiting merge; live verification below):
+
+- **Separate Gateway listener.** `ai-gateway` gets a second listener `mcp` (port 8080, routes of its own
+  namespace only); `llm-access` and `model-routing` now target the listener `http` (`sectionName`).
+  Reason, from the v1.8.1 source (`store/binds.rs`, `RoutePolicies`): policy fields merge across
+  attachment levels with the more specific one (route) replacing the broader one (Gateway) per field,
+  and `authorization` rules of all levels are ANDed, so on a shared listener an MCP route could neither
+  drop the Gateway's `apiKeyAuthentication` (a request would need an API key AND a JWT) nor llm-access's
+  `apiKey.groups` rule or rate limits. With separate listeners the credentials never meet: an LLM key on
+  `/mcp` is 401, a Keycloak token on `/v1` is 401. Only the Gateway-wide `frontend` policy
+  (observability, now `default(apiKey.user_id, jwt.preferred_username)`) is shared. The VirtualService
+  `ai` sends `/mcp` and `/.well-known/oauth-protected-resource` to port 8080, the rest to 80; the
+  NetworkPolicy admits 8080.
+- **Backend and route** (`wave-1/agentgateway/mcp.yaml`): AgentgatewayBackend `kagent-mcp` (static host
+  `kagent-controller.kagent.svc.cluster.local:8083/mcp`, StreamableHTTP, `prefixMode: Always`, stateless like
+  kagent's server) and HTTPRoute `mcp` in `agentgateway-system` (no ReferenceGrant: the backend is
+  reached by DNS name, the route is in the listener's namespace). kagent exposes `list_agents`,
+  `invoke_agent`, `list_sessions`, session/task/checkpoint tools and sandbox tools.
+- **Authentication:** route policy `mcp-access`, `jwtAuthentication` (issuer
+  `https://keycloak.opnsense.internal/realms/homelab`, audience `agw-mcp`, required `exp`+`sub`) with the
+  `mcp` extension (protected-resource metadata, `WWW-Authenticate`); `resource` pinned to
+  `https://ai.opnsense.internal/mcp`. JWKS: fetched by the controller through AgentgatewayBackend
+  `keycloak-jwks` with the homelab root CA from ConfigMap `homelab-root-ca`
+  (`mcp-keycloak-jwks.yaml`); a failing fetch leaves the policy with no keys (fail closed).
+- **Authorization:** HTTP gate on the route (`agentgateway-users` or `agentgateway-admins` in `jwt.groups`),
+  and per-tool Require rule on the backend (`mcp-tools`): users get the list/invoke/session/task/checkpoint
+  tools, admins everything; default deny for unlisted tools, prompts and resources. `tools/list` is
+  filtered. `X-User-Id` is `set` from `jwt.preferred_username` (overwrites the client's; `remove` runs
+  after `set` in this transformation, so it must not be used), `?user_id=` never reaches kagent, the token is
+  not forwarded.
+- **Keycloak:** public client `agw-mcp-opencode` (PKCE S256, redirect `http://127.0.0.1:19876/mcp/oauth/callback`
+  and `/callback`, login limited to the two groups) with an audience protocol mapper (`agw-mcp`); the
+  `groups` claim already exists (the realm's `groups` scope, `full.path=false`, default scope of every
+  client). The `keycloak` role gained `public: true` and `audience:` per client (no secret handling for
+  public clients, idempotent mapper reconcile).
+- **NetworkPolicy** `wave-2/kagent/controller-networkpolicy.yaml`: the controller admits only kagent-ui,
+  itself, the ai-gateway proxy pods (8083) and `ate-system/atenet-egress` (8083, 8444). Client set from the
+  controller's gRPC log (UI + two generations of atenet-egress), a live Hubble capture (kubelet probes,
+  self connection, replies) and the manifests (agents reach the controller through the egress gateway
+  only). Closes `X-User-Id` spoofing from other pods.
+- Docs: `gitops/ai-infrastructure/README.md` (MCP front door, opencode snippet, test commands).
+
+Verified with the agentgateway 1.8.1 binary (standalone, local JWKS, fake MCP server; same route-level
+JwtAuthentication+mcp object): 401 + `WWW-Authenticate` with the metadata URL, metadata document without
+a token, bad audience/issuer/expired/no `sub` -> 401, wrong group or no `groups` claim -> 403, tool list and
+call filtered per group, upstream sees only `X-User-Id=<username>`, an LLM key on the MCP listener -> 401 and a
+Keycloak JWT on the model listener -> 401.
+
+Post-merge (live): `just ansible-keycloak --check` then without; sync agentgateway and kagent; run the test
+plan in the PR (401 matrix first: **the LLM paths must still answer 401 without a key** since `llm-access`
+changed its target; then the OAuth login from opencode, `kagent_list_agents`, `kagent_invoke_agent`,
+a non-member, `hubble observe --verdict DROPPED` on the controller during an agent run).
+
+- Fallback for harnesses without MCP OAuth: none yet (no static MCP key; Keycloak tokens are short lived).
 
 ### Phase 4 — shared agent config
 
@@ -138,21 +184,32 @@ Still open in this phase:
 
 ## 4. Open questions / unverified
 
-- Field placement of auth + authz + rate limit next to the `model-routing` PreRouting policy: implemented as a
-  second, PostRouting policy `llm-access` on the Gateway (phases are independent; CEL and ordering
-  verified with the agentgateway 1.8.1 binary in standalone mode, controller translation to be verified live).
-- Local `rateLimit` `tokens` semantics (docs conflict) — superseded: token budgets use the global service
-  (verified end to end with the 1.8.1 binary, envoyproxy/ratelimit and Dragonfly).
-- Controller translation of `frontend.metrics`/`accessLog` CEL (`apiKey.user_id`, routing header) and of
-  nested `conditional[].policy.{local,global}` (CRD dry-run only; the CEL, the Tokens descriptor and the
-  429 after the budget were exercised end to end in standalone mode), to be confirmed live after merge.
-- `InferencePool` as a `custom` provider `backendRef`: schema accepted, source and docs show EPP picking
-  and token accounting together, token side reproduced with the 1.8.1 binary; the EPP side (prefix
-  affinity through the backend) and the local budget 429 are confirmed live after merge (test plan in
-  the PR).
+Confirmed live (phase 2 and the local pools):
+
+- Field placement of auth + authz + rate limit next to the `model-routing` PreRouting policy: second,
+  PostRouting policy `llm-access` on the Gateway; the controller translated both and both attach.
+- Controller translation of `frontend.metrics`/`accessLog` CEL (`apiKey.user_id`, routing header) and of the
+  nested `conditional[].policy.{local,global}` of `llm-access`: confirmed.
+- Local `rateLimit` `tokens` semantics: superseded by the global service (Dragonfly counter equals the
+  metric sum, so the local models' tokens are charged).
+- `InferencePool` as a `custom` provider `backendRef`: EPP prefix affinity confirmed (6/6 requests on the same
+  pod, the EPP logs show the exchange); the local-pool token budget is charged. The 429 after the budget is
+  only reproduced standalone (no live user has spent a local budget).
+
+Still open:
+
+- Phase 3 live: controller translation of `mcp-access` / `mcp-tools` (policy ACCEPTED/ATTACHED), the
+  controller's JWKS fetch with the homelab CA (`describe agentgatewaypolicy mcp-access`), `llm-access` /
+  `model-routing` attaching to the listener `http` (LLM paths 401 without a key), Keycloak accepting the
+  opencode client and the RFC 8707 `resource` parameter opencode may send, the `groups`/`preferred_username`
+  claims in the access token, opencode 2.x remote-MCP OAuth with a pre-registered client, the kagent
+  `tasks/*` MCP extension (denied for users, not used by opencode as far as known), and that no
+  legitimate kagent-controller client is missing from the NetworkPolicy.
 - Claude Code `count_tokens` on a Completions-only custom backend.
-- opencode, Cursor and OpenChamber remote-MCP OAuth support.
+- Cursor and OpenChamber remote-MCP OAuth support (opencode's is handled above).
 - `InferencePool` as an `AgentgatewayModel` custom backend.
+- `agentgateway-users` has no members in `identities.yaml` (only `agentgateway-cloud` and `-admins` have
+  `lior`): add people there before expecting them to use MCP (the group gates the Keycloak login).
 
 Sources: agentgateway v1.8.1 CRD types (`controller/api/v1alpha1/agentgateway/`) and
 docs (`agentgateway.dev/docs/kubernetes/latest`: virtual keys, budget limits, custom providers,

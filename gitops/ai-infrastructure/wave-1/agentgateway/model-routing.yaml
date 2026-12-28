@@ -11,7 +11,8 @@
 # This policy only sets `transformation` in the PreRouting phase. Authentication, model authorization
 # and rate limits are the separate PostRouting policy `llm-access` (llm-access.yaml); the phases are
 # independent, see the header there before adding fields to either policy.
-# PreRouting policies must target the Gateway (or a Listener) in its own namespace.
+# PreRouting policies must target the Gateway (or a Listener) in its own namespace. This one targets
+# the listener `http` (the model API), not the MCP listener: MCP request bodies carry no `model`.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata:
@@ -29,6 +30,7 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: ai-gateway
+      sectionName: http
   traffic:
     phase: PreRouting
     transformation:

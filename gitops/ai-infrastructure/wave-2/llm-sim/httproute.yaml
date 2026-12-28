@@ -29,6 +29,7 @@ spec:
       kind: Gateway
       name: ai-gateway
       namespace: agentgateway-system
+      sectionName: http   # never the keyless-for-LLM `mcp` listener
   rules:
     - matches:
         - path:
