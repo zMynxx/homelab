@@ -81,6 +81,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: ai-gateway
+      # Listener `http` only: the `mcp` listener admits routes from this namespace and has no API
+      # key auth (llm-access targets `http`), so an unpinned LLM route would be open on :8080.
+      sectionName: http
   rules:
     - matches:
         - path:
@@ -140,6 +143,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: Gateway
       name: ai-gateway
+      # Listener `http` only: the `mcp` listener admits routes from this namespace and has no API
+      # key auth (llm-access targets `http`), so an unpinned LLM route would be open on :8080.
+      sectionName: http
   rules:
     - matches:
         - path:
